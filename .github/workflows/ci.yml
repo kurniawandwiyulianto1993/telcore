@@ -43,6 +43,15 @@ jobs:
       - name: Cache Cargo registry & target
         uses: Swatinem/rust-cache@v2
 
+      - name: Apply PostgreSQL migrations for SQLx compile-time checks
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          fi
+          for f in crates/db/migrations/*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+
       - name: Start NATS JetStream container
         run: |
           docker rm -f telcore-ci-nats >/dev/null 2>&1 || true

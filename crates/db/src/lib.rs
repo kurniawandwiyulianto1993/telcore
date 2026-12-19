@@ -1,3 +1,6 @@
+pub mod branches;
+pub mod secrets;
+
 use rust_decimal::Decimal;
 use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool};
 use thiserror::Error;
@@ -34,6 +37,12 @@ pub enum DbError {
     MissingEnv(&'static str),
     #[error("invalid configuration value for {key}: {value}")]
     InvalidConfig { key: &'static str, value: String },
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("validation error: {0}")]
+    Validation(String),
+    #[error("secret store error: {0}")]
+    Secret(#[from] telcore_core::SecretError),
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("migration error: {0}")]
