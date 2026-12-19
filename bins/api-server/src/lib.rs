@@ -1,14 +1,15 @@
 pub mod outbox_dispatcher;
 
 use axum::{
+    body::Bytes,
     extract::{MatchedPath, Path, Query, Request, State},
-    http::{header, HeaderName, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Extension, Json, Router,
 };
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use metrics_exporter_prometheus::PrometheusHandle;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -17,9 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use telcore_core::{
     generate_refresh_token, hash_refresh_token, validate_customer_identity, validate_storage_key,
-    verify_password, AddonKind, AuthContext, AuthzError, BranchCode, CatalogCode, ContactPerson,
-    CustomerCode, CustomerType, JwtService, LoginRateLimiter, RateLimitDecision, SecretString,
-    SlaTier, SubscriptionStatus, TraceId, TRACE_ID_HEADER,
+    verify_password, verify_webhook_signature, AddonKind, AuthContext, AuthzError, BranchCode,
+    CatalogCode, ContactPerson, CustomerCode, CustomerType, JwtService, LoginRateLimiter,
+    PaymentChannel, RateLimitDecision, SecretString, SlaTier, SubscriptionStatus, TraceId,
+    TRACE_ID_HEADER,
 };
 use telcore_db::{
     audit::{AuditLogFilter, AuditRepo, NewAuditLog},
@@ -34,6 +36,10 @@ use telcore_db::{
         NewServiceLocationInput, UpdateCustomerInput,
     },
     outbox::{NewOutboxEvent, OutboxRepo},
+    payments::{
+        CreateManualPaymentInput, CreatePaymentChannelInput, CustomerDepositLedgerRecord,
+        GatewayWebhookSettlementInput, PaymentRepo, VerifyManualPaymentInput,
+    },
     DbError,
 };
 use telcore_events::JetStreamBus;
@@ -49,6 +55,7 @@ pub struct AppState {
     pub metrics: PrometheusHandle,
     pub jwt: Option<JwtService>,
     pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
+    pub payment_webhook_secret: Option<SecretString>,
 }
 
 impl AppState {
@@ -64,7 +71,13 @@ impl AppState {
             metrics,
             jwt,
             rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
+            payment_webhook_secret: None,
         }
+    }
+
+    pub fn with_payment_webhook_secret(mut self, secret: SecretString) -> Self {
+        self.payment_webhook_secret = Some(secret);
+        self
     }
 }
 
@@ -75,6 +88,7 @@ pub struct ApiConfig {
     pub nats_url: String,
     pub jwt_secret: SecretString,
     pub jwt_ttl_seconds: i64,
+    pub payment_webhook_secret: Option<SecretString>,
 }
 
 impl ApiConfig {
@@ -104,12 +118,21 @@ impl ApiConfig {
         let jwt_ttl_seconds = lookup("JWT_TTL_SECONDS")
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(900);
+        let payment_webhook_secret =
+            match lookup("PAYMENT_WEBHOOK_SECRET").filter(|s| !s.trim().is_empty()) {
+                Some(secret) => Some(SecretString::new(secret)?),
+                None if is_production => None,
+                None => Some(SecretString::new(
+                    "telcore-dev-webhook-secret-change-in-production".to_string(),
+                )?),
+            };
         Ok(Self {
             bind_addr,
             database_url,
             nats_url,
             jwt_secret,
             jwt_ttl_seconds,
+            payment_webhook_secret,
         })
     }
 
@@ -253,6 +276,22 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/subscriptions/{id}/transition",
             post(transition_subscription_handler),
         )
+        .route(
+            "/api/v1/invoices/{id}/payment-channels",
+            post(create_payment_channel_handler),
+        )
+        .route(
+            "/api/v1/invoices/{id}/manual-payments",
+            post(create_manual_payment_handler),
+        )
+        .route(
+            "/api/v1/payments/{id}/verify",
+            post(verify_manual_payment_handler),
+        )
+        .route(
+            "/api/v1/customers/{id}/deposit",
+            get(get_customer_deposit_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -263,6 +302,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/metrics", get(metrics_handler))
         .route("/api/v1/auth/login", post(login_handler))
         .route("/api/v1/auth/refresh", post(refresh_handler))
+        .route("/api/v1/webhooks/payments", post(payment_webhook_handler))
         .merge(auth_protected_routes)
         .merge(branch_routes)
         .layer(middleware::from_fn(trace_and_metrics_middleware))
@@ -358,6 +398,10 @@ fn required_permission_for_route(
         ("POST", "/api/v1/subscriptions") | ("POST", "/api/v1/subscriptions/{id}/transition") => {
             Some("subscription:write")
         }
+        ("POST", "/api/v1/invoices/{id}/payment-channels")
+        | ("POST", "/api/v1/invoices/{id}/manual-payments") => Some("payment:write"),
+        ("POST", "/api/v1/payments/{id}/verify") => Some("payment:verify"),
+        ("GET", "/api/v1/customers/{id}/deposit") => Some("payment:read"),
         _ => Some("admin:unknown"),
     }
 }
@@ -2115,6 +2159,261 @@ async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uui
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CreatePaymentChannelRequest {
+    pub channel: String,
+    pub bank_code: Option<String>,
+    pub provider: String,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PaymentWebhookPayload {
+    pub invoice_id: Uuid,
+    pub channel: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub idempotency_key: String,
+    pub external_reference: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateManualPaymentRequest {
+    pub amount: Decimal,
+    pub currency: String,
+    pub bank_name: String,
+    pub external_reference: Option<String>,
+    pub proof_storage_key: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VerifyManualPaymentRequest {
+    pub approve: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CustomerDepositResponse {
+    pub customer_id: Uuid,
+    pub balance: Decimal,
+    pub ledger: Vec<CustomerDepositLedgerRecord>,
+}
+
+async fn create_payment_channel_handler(
+    State(state): State<AppState>,
+    Path(invoice_id): Path<Uuid>,
+    Json(payload): Json<CreatePaymentChannelRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let channel = match PaymentChannel::parse(&payload.channel) {
+        Ok(c) => c,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+
+    match PaymentRepo::upsert_payment_channel(
+        pool,
+        CreatePaymentChannelInput {
+            invoice_id,
+            channel,
+            bank_code: payload.bank_code,
+            provider: payload.provider,
+            expires_at: payload.expires_at,
+        },
+    )
+    .await
+    {
+        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn payment_webhook_handler(
+    State(state): State<AppState>,
+    Extension(trace_id): Extension<TraceId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(secret) = state.payment_webhook_secret.as_ref() else {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "payment webhook secret not configured",
+        );
+    };
+
+    let Some(signature) = headers
+        .get("x-payment-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return error_response(
+            StatusCode::UNAUTHORIZED,
+            "missing payment webhook signature",
+        );
+    };
+
+    if !verify_webhook_signature(secret, &body, signature) {
+        return error_response(
+            StatusCode::UNAUTHORIZED,
+            "invalid payment webhook signature",
+        );
+    }
+
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let payload: PaymentWebhookPayload = match serde_json::from_slice(&body) {
+        Ok(p) => p,
+        Err(err) => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                format!("invalid webhook JSON payload: {err}"),
+            );
+        }
+    };
+
+    let channel = match PaymentChannel::parse(&payload.channel) {
+        Ok(c) => c,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+
+    match PaymentRepo::settle_gateway_payment(
+        pool,
+        GatewayWebhookSettlementInput {
+            invoice_id: payload.invoice_id,
+            channel,
+            amount: payload.amount,
+            currency: payload.currency,
+            idempotency_key: payload.idempotency_key,
+            external_reference: payload.external_reference,
+            trace_id: trace_id.as_str().to_string(),
+        },
+    )
+    .await
+    {
+        Ok(res) => (StatusCode::OK, Json(res)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn create_manual_payment_handler(
+    State(state): State<AppState>,
+    Path(invoice_id): Path<Uuid>,
+    Json(payload): Json<CreateManualPaymentRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match PaymentRepo::create_manual_payment(
+        pool,
+        CreateManualPaymentInput {
+            invoice_id,
+            amount: payload.amount,
+            currency: payload.currency,
+            bank_name: payload.bank_name,
+            external_reference: payload.external_reference,
+            proof_storage_key: payload.proof_storage_key,
+            idempotency_key: payload.idempotency_key,
+        },
+    )
+    .await
+    {
+        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn verify_manual_payment_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(payment_id): Path<Uuid>,
+    Json(payload): Json<VerifyManualPaymentRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let res = match PaymentRepo::verify_manual_payment(
+        pool,
+        VerifyManualPaymentInput {
+            payment_id,
+            approve: payload.approve,
+            verified_by: auth_ctx.user_id,
+            notes: payload.notes,
+            trace_id: trace_id.as_str().to_string(),
+        },
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => return map_db_error(err),
+    };
+
+    let action = if payload.approve {
+        "payment.manual_approved"
+    } else {
+        "payment.manual_rejected"
+    };
+    let _ = AuditRepo::append(
+        pool,
+        NewAuditLog {
+            actor_id: Some(auth_ctx.user_id),
+            actor_username: Some(auth_ctx.username),
+            branch_id: None,
+            action: action.to_string(),
+            resource_type: "payment".to_string(),
+            resource_id: payment_id.to_string(),
+            ip_address: None,
+            request_id: trace_id.as_str().to_string(),
+            before_payload: None,
+            after_payload: serde_json::to_value(&res).ok(),
+        },
+    )
+    .await;
+
+    (StatusCode::OK, Json(res)).into_response()
+}
+
+async fn get_customer_deposit_handler(
+    State(state): State<AppState>,
+    Path(customer_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let balance = match PaymentRepo::get_customer_deposit_balance(pool, customer_id).await {
+        Ok(b) => b,
+        Err(err) => return map_db_error(err),
+    };
+    let ledger = match PaymentRepo::list_customer_deposit_ledger(pool, customer_id).await {
+        Ok(l) => l,
+        Err(err) => return map_db_error(err),
+    };
+
+    (
+        StatusCode::OK,
+        Json(CustomerDepositResponse {
+            customer_id,
+            balance,
+            ledger,
+        }),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3403,5 +3702,369 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(ok_trans.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn payment_webhook_signature_idempotency_and_manual_verification_http(pool: PgPool) {
+        use chrono::NaiveDate;
+        use telcore_core::{
+            calculate_invoice_draft, compute_webhook_signature, resolve_billing_period,
+        };
+        use telcore_db::billing::BillingRepo;
+
+        let wh_secret = SecretString::new("whsec_live_test_secret_999").expect("wh secret");
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('JKT-P', 'Jakarta Payment') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let pw_hash =
+            hash_password(&SecretString::new("PaymentPass#2026").expect("pw")).expect("hash");
+
+        let _finance = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "pay.finance".to_string(),
+                email: "finance-pay@telcore.local".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Finance Billing".to_string(),
+                role_slugs: vec!["finance_billing".to_string()],
+                branch_ids: vec![branch_id],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("finance");
+
+        let _sales = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "pay.sales".to_string(),
+                email: "sales-pay@telcore.local".to_string(),
+                password_hash: pw_hash,
+                full_name: "Sales CS".to_string(),
+                role_slugs: vec!["sales_cs".to_string()],
+                branch_ids: vec![branch_id],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("sales");
+
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        )
+        .with_payment_webhook_secret(wh_secret.clone());
+
+        let login = |id: &str| {
+            let st = state.clone();
+            let body =
+                serde_json::json!({"identifier": id, "password": "PaymentPass#2026"}).to_string();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(body))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                serde_json::from_slice::<TokenResponse>(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tokens")
+            }
+        };
+
+        let finance_bearer = format!("Bearer {}", login("pay.finance").await.access_token);
+        let sales_bearer = format!("Bearer {}", login("pay.sales").await.access_token);
+
+        let customer_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customers (customer_code, customer_type, full_name, nik, email, phone, billing_address)
+            VALUES ('CUST-WH-01', 'residential', 'Dewi Webhook', '3174011203900088', 'dewi@example.com', '081288889999', 'Jl. Webhook 1')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("customer");
+
+        let loc_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+            VALUES ($1, $2, 'Rumah Dewi', 'Jl. Webhook 1')
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+
+        let pkg_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PKG-WH-50', 'Home 50Mbps', 50, 25, 'IDR', 0.0000, 250000.0000, 'bronze', 'prof-50m')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        let sub1_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-WH-01', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1)
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub1");
+
+        let sub2_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-WH-02', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1)
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub2");
+
+        // Issue 2 invoices via BillingRepo
+        let run_date = NaiveDate::from_ymd_opt(2026, 3, 1).expect("date");
+        let chunk = BillingRepo::fetch_active_billable_chunk(&pool, None, 10)
+            .await
+            .expect("chunk");
+        let drafts: Vec<_> = chunk
+            .iter()
+            .map(|item| {
+                let period = resolve_billing_period(
+                    item.billing_model,
+                    item.billing_cycle_type,
+                    item.activation_date,
+                    run_date,
+                )
+                .expect("resolve")
+                .expect("period");
+                calculate_invoice_draft(item, period, run_date, 14).expect("draft")
+            })
+            .collect();
+        let run = BillingRepo::create_billing_run(&pool, run_date, "trace-wh-seed")
+            .await
+            .expect("run");
+        BillingRepo::insert_invoices_batch(&pool, run.id, &drafts, "trace-wh-seed", false)
+            .await
+            .expect("insert");
+
+        let inv1_id = BillingRepo::list_invoices_for_subscription(&pool, sub1_id)
+            .await
+            .expect("inv1")[0]
+            .id;
+        let inv2_id = BillingRepo::list_invoices_for_subscription(&pool, sub2_id)
+            .await
+            .expect("inv2")[0]
+            .id;
+
+        // 1. Create Dynamic VA payment channel for inv1
+        let ch_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/invoices/{inv1_id}/payment-channels"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &finance_bearer)
+                    .body(Body::from(
+                        r#"{"channel":"va_dynamic","bank_code":"BCA","provider":"xendit"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ch_resp.status(), StatusCode::CREATED);
+
+        // 2. Webhook with INVALID signature must be rejected (HTTP 401)
+        let wh_body = serde_json::json!({
+            "invoice_id": inv1_id,
+            "channel": "va_dynamic",
+            "amount": "250000.0000",
+            "currency": "IDR",
+            "idempotency_key": "wh-http-evt-001",
+            "external_reference": "PG-TX-001"
+        })
+        .to_string();
+
+        let bad_sig_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", "0000badsignature")
+                    .body(Body::from(wh_body.clone()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bad_sig_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. Webhook with VALID HMAC-SHA256 signature settles invoice & emits invoice.paid
+        let valid_sig = compute_webhook_signature(&wh_secret, wh_body.as_bytes());
+        let ok_wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", &valid_sig)
+                    .body(Body::from(wh_body.clone()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ok_wh_resp.status(), StatusCode::OK);
+        let wh_json: serde_json::Value = serde_json::from_slice(
+            &ok_wh_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(wh_json["duplicate"], false);
+        assert_eq!(wh_json["invoice_status"], "paid");
+
+        // 4. Duplicate webhook replay returns 200 with duplicate=true and zero double mutation
+        let dup_wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", &valid_sig)
+                    .body(Body::from(wh_body))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dup_wh_resp.status(), StatusCode::OK);
+        let dup_json: serde_json::Value = serde_json::from_slice(
+            &dup_wh_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(dup_json["duplicate"], true);
+
+        // 5. Manual bank transfer submission by sales_cs -> pending_verification
+        let manual_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/invoices/{inv2_id}/manual-payments"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "amount": "250000.0000",
+                            "currency": "IDR",
+                            "bank_name": "BCA",
+                            "external_reference": "TRF-MANUAL-001",
+                            "proof_storage_key": "proofs/2026/03/trf-001.jpg",
+                            "idempotency_key": "manual-pay-001"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(manual_resp.status(), StatusCode::CREATED);
+        let manual_json: serde_json::Value = serde_json::from_slice(
+            &manual_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let manual_pay_id = manual_json["id"].as_str().expect("id").to_string();
+        assert_eq!(manual_json["status"], "pending_verification");
+
+        // 6. sales_cs CANNOT verify manual payment -> 403 Forbidden
+        let sales_verify = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/payments/{manual_pay_id}/verify"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        r#"{"approve":true,"notes":"trying to self-approve"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sales_verify.status(), StatusCode::FORBIDDEN);
+
+        // 7. finance_billing verifies manual payment -> 200 OK & invoice becomes paid
+        let fin_verify = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/payments/{manual_pay_id}/verify"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &finance_bearer)
+                    .body(Body::from(
+                        r#"{"approve":true,"notes":"verified mutation"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(fin_verify.status(), StatusCode::OK);
+        let verify_json: serde_json::Value = serde_json::from_slice(
+            &fin_verify
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(verify_json["invoice_status"], "paid");
     }
 }

@@ -43,6 +43,8 @@ pub struct InvoiceRecord {
     pub subtotal_amount: Decimal,
     pub discount_amount: Decimal,
     pub total_amount: Decimal,
+    pub paid_amount: Decimal,
+    pub deposit_applied_amount: Decimal,
     pub status: String,
     pub is_prorated: bool,
     pub billable_days: i32,
@@ -717,6 +719,214 @@ impl BillingRepo {
             .await?;
         }
 
+        // Auto-apply positive customer deposit balances to newly issued invoices.
+        let inserted_customer_ids: Vec<Uuid> = {
+            let mut set = HashSet::new();
+            for d in &new_drafts {
+                if inserted_map.contains_key(d.idempotency_key.as_str()) {
+                    set.insert(d.customer_id);
+                }
+            }
+            let mut ids: Vec<Uuid> = set.into_iter().collect();
+            ids.sort();
+            ids
+        };
+
+        if !inserted_customer_ids.is_empty() {
+            let candidates = sqlx::query!(
+                r#"
+                SELECT DISTINCT ON (customer_id)
+                    customer_id,
+                    balance_after
+                FROM customer_deposit_ledger
+                WHERE customer_id = ANY($1::uuid[])
+                ORDER BY customer_id, created_at DESC, id DESC
+                "#,
+                &inserted_customer_ids,
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+
+            let mut positive_customer_ids: Vec<Uuid> = candidates
+                .into_iter()
+                .filter(|r| r.balance_after > Decimal::ZERO)
+                .map(|r| r.customer_id)
+                .collect();
+            positive_customer_ids.sort();
+
+            if !positive_customer_ids.is_empty() {
+                // Lock customer rows in deterministic UUID order to prevent concurrent deposit races
+                sqlx::query!(
+                    r#"
+                    SELECT id
+                    FROM customers
+                    WHERE id = ANY($1::uuid[])
+                    ORDER BY id ASC
+                    FOR UPDATE
+                    "#,
+                    &positive_customer_ids,
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+
+                let locked_balances = sqlx::query!(
+                    r#"
+                    SELECT DISTINCT ON (customer_id)
+                        customer_id,
+                        balance_after,
+                        currency
+                    FROM customer_deposit_ledger
+                    WHERE customer_id = ANY($1::uuid[])
+                    ORDER BY customer_id, created_at DESC, id DESC
+                    "#,
+                    &positive_customer_ids,
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+
+                let mut deposit_map: HashMap<Uuid, (Decimal, String)> = locked_balances
+                    .into_iter()
+                    .filter(|r| r.balance_after > Decimal::ZERO)
+                    .map(|r| (r.customer_id, (r.balance_after, r.currency)))
+                    .collect();
+
+                for d in &new_drafts {
+                    let Some((invoice_id, invoice_number)) =
+                        inserted_map.get(d.idempotency_key.as_str())
+                    else {
+                        continue;
+                    };
+                    let inv_currency = format!("{:?}", d.currency);
+                    let Some((available, dep_currency)) = deposit_map.get_mut(&d.customer_id)
+                    else {
+                        continue;
+                    };
+                    if *available <= Decimal::ZERO
+                        || *dep_currency != inv_currency
+                        || d.total_amount.amount() <= Decimal::ZERO
+                    {
+                        continue;
+                    }
+
+                    let offset = (*available).min(d.total_amount.amount());
+                    let new_balance = *available - offset;
+                    *available = new_balance;
+
+                    let new_status = if offset >= d.total_amount.amount() {
+                        "paid"
+                    } else {
+                        "partially_paid"
+                    };
+
+                    let pay_idem = format!("deposit-offset:{invoice_id}");
+                    let pay_notes = format!("Auto-applied customer deposit to {invoice_number}");
+                    let payment_id: Uuid = sqlx::query_scalar!(
+                        r#"
+                        INSERT INTO payments (
+                            invoice_id,
+                            customer_id,
+                            channel,
+                            amount,
+                            applied_amount,
+                            overpayment_amount,
+                            currency,
+                            status,
+                            idempotency_key,
+                            verification_notes
+                        )
+                        VALUES ($1, $2, 'customer_deposit', $3, $3, 0, $4, 'settled', $5, $6)
+                        RETURNING id
+                        "#,
+                        invoice_id,
+                        d.customer_id,
+                        offset,
+                        inv_currency,
+                        pay_idem,
+                        pay_notes,
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+
+                    let ledger_idem = format!("deposit-debit:{invoice_id}");
+                    let ledger_notes = format!("Auto-offset invoice {invoice_number}");
+                    sqlx::query!(
+                        r#"
+                        INSERT INTO customer_deposit_ledger (
+                            customer_id,
+                            invoice_id,
+                            payment_id,
+                            entry_type,
+                            amount,
+                            balance_after,
+                            currency,
+                            idempotency_key,
+                            notes
+                        )
+                        VALUES ($1, $2, $3, 'debit_invoice_offset', $4, $5, $6, $7, $8)
+                        "#,
+                        d.customer_id,
+                        invoice_id,
+                        payment_id,
+                        offset,
+                        new_balance,
+                        inv_currency,
+                        ledger_idem,
+                        ledger_notes,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+
+                    sqlx::query!(
+                        r#"
+                        UPDATE invoices
+                        SET paid_amount = paid_amount + $2,
+                            deposit_applied_amount = deposit_applied_amount + $2,
+                            status = $3,
+                            updated_at = NOW()
+                        WHERE id = $1
+                        "#,
+                        invoice_id,
+                        offset,
+                        new_status,
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+
+                    if new_status == "paid" {
+                        let paid_payload = json!({
+                            "invoice_id": invoice_id,
+                            "invoice_number": invoice_number,
+                            "customer_id": d.customer_id,
+                            "payment_id": payment_id,
+                            "channel": "customer_deposit",
+                            "paid_amount": offset.to_string(),
+                            "total_amount": d.total_amount.amount().to_string(),
+                            "currency": inv_currency,
+                        });
+                        sqlx::query!(
+                            r#"
+                            INSERT INTO outbox_events (
+                                aggregate_type,
+                                aggregate_id,
+                                event_type,
+                                subject,
+                                trace_id,
+                                payload,
+                                max_attempts
+                            )
+                            VALUES ('invoice', $1, 'invoice.paid', 'telcore.billing.invoice.paid', $2, $3, 5)
+                            "#,
+                            invoice_id.to_string(),
+                            trace_id,
+                            paid_payload,
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                }
+            }
+        }
+
         tx.commit().await?;
 
         Ok(BatchInsertSummary {
@@ -750,6 +960,8 @@ impl BillingRepo {
                 subtotal_amount,
                 discount_amount,
                 total_amount,
+                paid_amount,
+                deposit_applied_amount,
                 status,
                 is_prorated,
                 billable_days,
@@ -842,6 +1054,8 @@ impl BillingRepo {
                 i.subtotal_amount,
                 i.discount_amount,
                 i.total_amount,
+                i.paid_amount,
+                i.deposit_applied_amount,
                 i.status,
                 i.is_prorated,
                 i.billable_days,
@@ -893,6 +1107,8 @@ impl BillingRepo {
                 subtotal_amount: r.subtotal_amount,
                 discount_amount: r.discount_amount,
                 total_amount: r.total_amount,
+                paid_amount: r.paid_amount,
+                deposit_applied_amount: r.deposit_applied_amount,
                 status: r.status,
                 is_prorated: r.is_prorated,
                 billable_days: r.billable_days,

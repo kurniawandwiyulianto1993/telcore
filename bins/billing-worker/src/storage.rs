@@ -1,6 +1,6 @@
 use futures::future::BoxFuture;
 use std::path::PathBuf;
-use telcore_core::validate_storage_key;
+use telcore_core::{validate_storage_key, SecretString};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -32,7 +32,7 @@ pub struct S3StorageConfig {
     pub bucket: String,
     pub region: String,
     pub access_key: String,
-    pub secret_key: String,
+    pub secret_key: SecretString,
 }
 
 /// Local filesystem object storage adapter (used for local dev & deterministic integration tests).
@@ -85,5 +85,26 @@ impl ObjectStorage for LocalFsObjectStorage {
             let data = tokio::fs::read(&path).await?;
             Ok(data)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s3_storage_config_debug_redacts_secret_key() {
+        let cfg = S3StorageConfig {
+            endpoint: "https://minio.internal:9000".to_string(),
+            bucket: "telcore-invoices".to_string(),
+            region: "ap-southeast-3".to_string(),
+            access_key: "AKIA_TEST".to_string(),
+            secret_key: SecretString::new("SUPER_SECRET_MINIO_KEY_999").expect("secret"),
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(
+            !rendered.contains("SUPER_SECRET_MINIO_KEY_999"),
+            "S3StorageConfig Debug output must redact secret_key"
+        );
     }
 }

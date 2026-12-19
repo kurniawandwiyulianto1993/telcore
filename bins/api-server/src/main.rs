@@ -30,6 +30,9 @@ async fn main() -> anyhow::Result<()> {
     events
         .ensure_stream("TELCORE_CRM", vec!["telcore.crm.>".to_string()])
         .await?;
+    events
+        .ensure_stream("TELCORE_BILLING", vec!["telcore.billing.>".to_string()])
+        .await?;
 
     let dispatcher = OutboxDispatcher::new(db.clone(), OutboxRetryPolicy::default());
     let dispatcher_bus = events.clone();
@@ -48,12 +51,11 @@ async fn main() -> anyhow::Result<()> {
 
     let jwt = JwtService::new(config.jwt_secret.clone(), config.jwt_ttl_seconds)?;
 
-    let app = build_router(AppState::with_default_limiter(
-        Some(db),
-        Some(events),
-        metrics,
-        Some(jwt),
-    ));
+    let mut app_state = AppState::with_default_limiter(Some(db), Some(events), metrics, Some(jwt));
+    if let Some(secret) = config.payment_webhook_secret.clone() {
+        app_state = app_state.with_payment_webhook_secret(secret);
+    }
+    let app = build_router(app_state);
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(bind_addr = %config.bind_addr, "api-server listening");
