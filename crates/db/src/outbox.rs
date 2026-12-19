@@ -40,53 +40,272 @@ pub struct OutboxRepo;
 
 impl OutboxRepo {
     pub async fn enqueue_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _input: NewOutboxEvent,
+        tx: &mut Transaction<'_, Postgres>,
+        input: NewOutboxEvent,
     ) -> Result<OutboxEventRecord, DbError> {
-        todo!("implement OutboxRepo::enqueue_in_tx")
+        let max_attempts = input.max_attempts.max(1);
+        let row = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            INSERT INTO outbox_events (
+                aggregate_type,
+                aggregate_id,
+                event_type,
+                subject,
+                trace_id,
+                payload,
+                max_attempts
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING
+                id,
+                aggregate_type,
+                aggregate_id,
+                event_type,
+                subject,
+                trace_id,
+                payload,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                last_error,
+                published_at,
+                dlq_at,
+                created_at,
+                updated_at
+            "#,
+            input.aggregate_type,
+            input.aggregate_id,
+            input.event_type,
+            input.subject,
+            input.trace_id,
+            input.payload,
+            max_attempts,
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(row)
     }
 
     pub async fn enqueue(
-        _pool: &PgPool,
-        _input: NewOutboxEvent,
+        pool: &PgPool,
+        input: NewOutboxEvent,
     ) -> Result<OutboxEventRecord, DbError> {
-        todo!("implement OutboxRepo::enqueue")
+        let mut tx = pool.begin().await?;
+        let row = Self::enqueue_in_tx(&mut tx, input).await?;
+        tx.commit().await?;
+        Ok(row)
     }
 
     pub async fn fetch_due_pending(
-        _pool: &PgPool,
-        _now: DateTime<Utc>,
-        _limit: i64,
+        pool: &PgPool,
+        now: DateTime<Utc>,
+        limit: i64,
     ) -> Result<Vec<OutboxEventRecord>, DbError> {
-        todo!("implement OutboxRepo::fetch_due_pending")
+        let capped = limit.clamp(1, 500);
+        let rows = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            SELECT
+                id,
+                aggregate_type,
+                aggregate_id,
+                event_type,
+                subject,
+                trace_id,
+                payload,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                last_error,
+                published_at,
+                dlq_at,
+                created_at,
+                updated_at
+            FROM outbox_events
+            WHERE status = 'pending'
+              AND next_attempt_at <= $1
+            ORDER BY next_attempt_at ASC, created_at ASC
+            LIMIT $2
+            "#,
+            now,
+            capped,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
-    pub async fn mark_published(_pool: &PgPool, _id: Uuid) -> Result<bool, DbError> {
-        todo!("implement OutboxRepo::mark_published")
+    pub async fn mark_published(pool: &PgPool, id: Uuid) -> Result<bool, DbError> {
+        let res = sqlx::query!(
+            r#"
+            UPDATE outbox_events
+            SET status = 'published',
+                published_at = NOW(),
+                last_error = NULL,
+                updated_at = NOW()
+            WHERE id = $1 AND status = 'pending'
+            "#,
+            id,
+        )
+        .execute(pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
     }
 
     pub async fn record_failure(
-        _pool: &PgPool,
-        _id: Uuid,
-        _error_message: &str,
-        _next_attempt_at: DateTime<Utc>,
-        _move_to_dlq: bool,
+        pool: &PgPool,
+        id: Uuid,
+        error_message: &str,
+        next_attempt_at: DateTime<Utc>,
+        move_to_dlq: bool,
     ) -> Result<Option<OutboxEventRecord>, DbError> {
-        todo!("implement OutboxRepo::record_failure")
+        let row = if move_to_dlq {
+            sqlx::query_as!(
+                OutboxEventRecord,
+                r#"
+                UPDATE outbox_events
+                SET attempt_count = attempt_count + 1,
+                    status = 'dlq',
+                    last_error = $2,
+                    dlq_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = $1 AND status = 'pending'
+                RETURNING
+                    id,
+                    aggregate_type,
+                    aggregate_id,
+                    event_type,
+                    subject,
+                    trace_id,
+                    payload,
+                    status,
+                    attempt_count,
+                    max_attempts,
+                    next_attempt_at,
+                    last_error,
+                    published_at,
+                    dlq_at,
+                    created_at,
+                    updated_at
+                "#,
+                id,
+                error_message,
+            )
+            .fetch_optional(pool)
+            .await?
+        } else {
+            sqlx::query_as!(
+                OutboxEventRecord,
+                r#"
+                UPDATE outbox_events
+                SET attempt_count = attempt_count + 1,
+                    last_error = $2,
+                    next_attempt_at = $3,
+                    updated_at = NOW()
+                WHERE id = $1 AND status = 'pending'
+                RETURNING
+                    id,
+                    aggregate_type,
+                    aggregate_id,
+                    event_type,
+                    subject,
+                    trace_id,
+                    payload,
+                    status,
+                    attempt_count,
+                    max_attempts,
+                    next_attempt_at,
+                    last_error,
+                    published_at,
+                    dlq_at,
+                    created_at,
+                    updated_at
+                "#,
+                id,
+                error_message,
+                next_attempt_at,
+            )
+            .fetch_optional(pool)
+            .await?
+        };
+        Ok(row)
     }
 
-    pub async fn list_dlq(
-        _pool: &PgPool,
-        _limit: i64,
-    ) -> Result<Vec<OutboxEventRecord>, DbError> {
-        todo!("implement OutboxRepo::list_dlq")
+    pub async fn list_dlq(pool: &PgPool, limit: i64) -> Result<Vec<OutboxEventRecord>, DbError> {
+        let capped = limit.clamp(1, 500);
+        let rows = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            SELECT
+                id,
+                aggregate_type,
+                aggregate_id,
+                event_type,
+                subject,
+                trace_id,
+                payload,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                last_error,
+                published_at,
+                dlq_at,
+                created_at,
+                updated_at
+            FROM outbox_events
+            WHERE status = 'dlq'
+            ORDER BY dlq_at DESC NULLS LAST, created_at DESC
+            LIMIT $1
+            "#,
+            capped,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
     pub async fn requeue_dlq(
-        _pool: &PgPool,
-        _id: Uuid,
+        pool: &PgPool,
+        id: Uuid,
     ) -> Result<Option<OutboxEventRecord>, DbError> {
-        todo!("implement OutboxRepo::requeue_dlq")
+        let row = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            UPDATE outbox_events
+            SET status = 'pending',
+                attempt_count = 0,
+                next_attempt_at = NOW(),
+                dlq_at = NULL,
+                last_error = NULL,
+                updated_at = NOW()
+            WHERE id = $1 AND status = 'dlq'
+            RETURNING
+                id,
+                aggregate_type,
+                aggregate_id,
+                event_type,
+                subject,
+                trace_id,
+                payload,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                last_error,
+                published_at,
+                dlq_at,
+                created_at,
+                updated_at
+            "#,
+            id,
+        )
+        .fetch_optional(pool)
+        .await?;
+        Ok(row)
     }
 }
 

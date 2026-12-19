@@ -1,5 +1,7 @@
-use api_server::{build_router, ApiConfig, AppState};
-use telcore_core::JwtService;
+use api_server::{build_router, outbox_dispatcher::OutboxDispatcher, ApiConfig, AppState};
+use chrono::Utc;
+use std::time::Duration;
+use telcore_core::{JwtService, OutboxRetryPolicy};
 use telcore_db::{create_pool, run_migrations, DbConfig};
 use telcore_events::{
     observability::{init_json_tracing, init_prometheus_recorder},
@@ -22,6 +24,25 @@ async fn main() -> anyhow::Result<()> {
     run_migrations(&db).await?;
 
     let events = JetStreamBus::connect(&config.nats_url).await?;
+    events
+        .ensure_stream("TELCORE_PLATFORM", vec!["telcore.platform.>".to_string()])
+        .await?;
+
+    let dispatcher = OutboxDispatcher::new(db.clone(), OutboxRetryPolicy::default());
+    let dispatcher_bus = events.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            if let Err(err) = dispatcher
+                .dispatch_once(&dispatcher_bus, Utc::now(), 50)
+                .await
+            {
+                tracing::error!(error = %err, "outbox dispatcher polling error");
+            }
+        }
+    });
+
     let jwt = JwtService::new(config.jwt_secret.clone(), config.jwt_ttl_seconds)?;
 
     let app = build_router(AppState::with_default_limiter(

@@ -20,8 +20,10 @@ use telcore_core::{
     TRACE_ID_HEADER,
 };
 use telcore_db::{
+    audit::{AuditLogFilter, AuditRepo, NewAuditLog},
     auth::{AuthRepo, RefreshRotationOutcome},
     branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
+    outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 use telcore_events::JetStreamBus;
@@ -66,25 +68,30 @@ pub struct ApiConfig {
 }
 
 impl ApiConfig {
-    pub fn from_lookup<F>(_lookup: F) -> Result<Self, anyhow::Error>
+    pub fn from_lookup<F>(lookup: F) -> Result<Self, anyhow::Error>
     where
         F: Fn(&str) -> Option<String>,
     {
-        todo!("implement ApiConfig::from_lookup with production fail-fast for JWT_SECRET")
-    }
+        let env_mode = lookup("TELCORE_ENV")
+            .unwrap_or_else(|| "development".to_string())
+            .trim()
+            .to_ascii_lowercase();
+        let is_production = matches!(env_mode.as_str(), "production" | "prod");
 
-    pub fn from_env() -> Result<Self, anyhow::Error> {
-        let bind_addr =
-            std::env::var("API_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
-        let nats_url =
-            std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
-        let raw_jwt_secret = std::env::var("JWT_SECRET")
-            .unwrap_or_else(|_| "telcore-dev-jwt-secret-change-in-production".to_string());
+        let bind_addr = lookup("API_BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".to_string());
+        let database_url = lookup("DATABASE_URL")
+            .unwrap_or_else(|| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
+        let nats_url = lookup("NATS_URL").unwrap_or_else(|| "nats://127.0.0.1:4222".to_string());
+
+        let raw_jwt_secret = match lookup("JWT_SECRET").filter(|s| !s.trim().is_empty()) {
+            Some(secret) => secret,
+            None if is_production => {
+                anyhow::bail!("JWT_SECRET must be set when TELCORE_ENV is production");
+            }
+            None => "telcore-dev-jwt-secret-change-in-production".to_string(),
+        };
         let jwt_secret = SecretString::new(raw_jwt_secret)?;
-        let jwt_ttl_seconds = std::env::var("JWT_TTL_SECONDS")
-            .ok()
+        let jwt_ttl_seconds = lookup("JWT_TTL_SECONDS")
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(900);
         Ok(Self {
@@ -94,6 +101,10 @@ impl ApiConfig {
             jwt_secret,
             jwt_ttl_seconds,
         })
+    }
+
+    pub fn from_env() -> Result<Self, anyhow::Error> {
+        Self::from_lookup(|key| std::env::var(key).ok())
     }
 }
 
@@ -281,6 +292,9 @@ fn required_permission_for_route(
     match (method.as_str(), matched_path) {
         ("POST", "/api/v1/auth/logout") => None,
         ("POST", "/api/v1/auth/users/{id}/force-logout") => Some("session:revoke"),
+        ("GET", "/api/v1/audit-logs") => Some("audit:read"),
+        ("GET", "/api/v1/admin/outbox/dlq") => Some("outbox:read"),
+        ("POST", "/api/v1/admin/outbox/dlq/{id}/requeue") => Some("outbox:requeue"),
         ("GET", "/api/v1/branches") | ("GET", "/api/v1/branches/{id}") => Some("branch:read"),
         ("POST", "/api/v1/branches")
         | ("PATCH", "/api/v1/branches/{id}")
@@ -311,15 +325,12 @@ async fn rbac_authorization_middleware(
         .map(|mp| mp.as_str().to_string())
         .unwrap_or_else(|| req.uri().path().to_string());
 
-    // When JWT service is not configured in branch-only unit tests, allow branch routes through.
+    // Fail-closed: protected routes require an active JWT service.
     let Some(jwt) = state.jwt.as_ref() else {
-        if matched_path.starts_with("/api/v1/auth/") {
-            return error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "auth service not configured",
-            );
-        }
-        return next.run(req).await;
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "auth service not configured",
+        );
     };
 
     let pool = match require_db(&state) {
@@ -615,6 +626,8 @@ async fn logout_handler(
 
 async fn force_logout_handler(
     State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
     Path(user_id): Path<Uuid>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -623,11 +636,33 @@ async fn force_logout_handler(
     };
 
     match AuthRepo::force_logout_user(pool, user_id, "admin_force_logout").await {
-        Ok(revoked_sessions) => (
-            StatusCode::OK,
-            Json(ForceLogoutResponse { revoked_sessions }),
-        )
-            .into_response(),
+        Ok(revoked_sessions) => {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: Some(auth_ctx.user_id),
+                    actor_username: Some(auth_ctx.username),
+                    branch_id: None,
+                    action: "auth.force_logout".to_string(),
+                    resource_type: "user_session".to_string(),
+                    resource_id: user_id.to_string(),
+                    ip_address: None,
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: None,
+                    after_payload: Some(serde_json::json!({
+                        "target_user_id": user_id,
+                        "revoked_sessions": revoked_sessions,
+                    })),
+                },
+            )
+            .await;
+
+            (
+                StatusCode::OK,
+                Json(ForceLogoutResponse { revoked_sessions }),
+            )
+                .into_response()
+        }
         Err(err) => map_db_error(err),
     }
 }
@@ -640,21 +675,87 @@ pub struct AuditLogQuery {
 }
 
 async fn list_audit_logs_handler(
-    State(_state): State<AppState>,
-    Query(_query): Query<AuditLogQuery>,
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Query(query): Query<AuditLogQuery>,
 ) -> Response {
-    todo!("implement list_audit_logs_handler")
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AuditRepo::list(
+        pool,
+        AuditLogFilter {
+            request_id: query.request_id,
+            resource_type: query.resource_type,
+            branch_id: None,
+            limit: query.limit.unwrap_or(50),
+        },
+    )
+    .await
+    {
+        Ok(mut rows) => {
+            if !auth_ctx.all_branches {
+                rows.retain(|row| {
+                    row.branch_id
+                        .map(|bid| auth_ctx.can_access_branch(bid))
+                        .unwrap_or(false)
+                });
+            }
+            (StatusCode::OK, Json(rows)).into_response()
+        }
+        Err(err) => map_db_error(err),
+    }
 }
 
-async fn list_outbox_dlq_handler(State(_state): State<AppState>) -> Response {
-    todo!("implement list_outbox_dlq_handler")
+async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match OutboxRepo::list_dlq(pool, 100).await {
+        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
+        Err(err) => map_db_error(err),
+    }
 }
 
 async fn requeue_outbox_dlq_handler(
-    State(_state): State<AppState>,
-    Path(_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(id): Path<Uuid>,
 ) -> Response {
-    todo!("implement requeue_outbox_dlq_handler")
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match OutboxRepo::requeue_dlq(pool, id).await {
+        Ok(Some(event)) => {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: Some(auth_ctx.user_id),
+                    actor_username: Some(auth_ctx.username),
+                    branch_id: None,
+                    action: "outbox.dlq_requeued".to_string(),
+                    resource_type: "outbox_event".to_string(),
+                    resource_id: event.id.to_string(),
+                    ip_address: None,
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: Some(serde_json::json!({"status": "dlq"})),
+                    after_payload: Some(serde_json::json!({"status": event.status})),
+                },
+            )
+            .await;
+
+            (StatusCode::OK, Json(event)).into_response()
+        }
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "dlq event not found"),
+        Err(err) => map_db_error(err),
+    }
 }
 
 fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
@@ -687,6 +788,8 @@ fn require_db(state: &AppState) -> Result<&PgPool, Response> {
 
 async fn create_branch_handler(
     State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateBranchRequest>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -699,8 +802,13 @@ async fn create_branch_handler(
         Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
     };
 
-    match BranchRepo::create(
-        pool,
+    let mut tx = match pool.begin().await {
+        Ok(tx) => tx,
+        Err(err) => return map_db_error(DbError::Sqlx(err)),
+    };
+
+    let branch = match BranchRepo::create_in_tx(
+        &mut tx,
         CreateBranchInput {
             code,
             name: payload.name,
@@ -710,9 +818,55 @@ async fn create_branch_handler(
     )
     .await
     {
-        Ok(branch) => (StatusCode::CREATED, Json(branch)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(b) => b,
+        Err(err) => return map_db_error(err),
+    };
+
+    let after_json = serde_json::to_value(&branch).ok();
+    if let Err(err) = AuditRepo::append_in_tx(
+        &mut tx,
+        NewAuditLog {
+            actor_id: Some(auth_ctx.user_id),
+            actor_username: Some(auth_ctx.username),
+            branch_id: Some(branch.id),
+            action: "branch.created".to_string(),
+            resource_type: "branch".to_string(),
+            resource_id: branch.id.to_string(),
+            ip_address: None,
+            request_id: trace_id.as_str().to_string(),
+            before_payload: None,
+            after_payload: after_json.clone(),
+        },
+    )
+    .await
+    {
+        return map_db_error(err);
     }
+
+    if let Some(payload_json) = after_json {
+        if let Err(err) = OutboxRepo::enqueue_in_tx(
+            &mut tx,
+            NewOutboxEvent {
+                aggregate_type: "branch".to_string(),
+                aggregate_id: branch.id.to_string(),
+                event_type: "branch.created".to_string(),
+                subject: "telcore.platform.branch.created".to_string(),
+                trace_id: trace_id.as_str().to_string(),
+                payload: payload_json,
+                max_attempts: 5,
+            },
+        )
+        .await
+        {
+            return map_db_error(err);
+        }
+    }
+
+    if let Err(err) = tx.commit().await {
+        return map_db_error(DbError::Sqlx(err));
+    }
+
+    (StatusCode::CREATED, Json(branch)).into_response()
 }
 
 async fn list_branches_handler(
@@ -954,7 +1108,54 @@ mod tests {
 
     #[sqlx::test(migrations = "../../crates/db/migrations")]
     async fn branches_crud_http_api_and_matched_path_metrics(pool: PgPool) {
-        let state = AppState::with_default_limiter(Some(pool), None, test_metrics_handle(), None);
+        let pw_hash =
+            hash_password(&SecretString::new("AdminPass#2026").expect("pw")).expect("hash");
+        let _admin = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "branch.admin".to_string(),
+                email: "branch.admin@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Branch Admin".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin user");
+
+        let state = AppState::with_default_limiter(
+            Some(pool),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"branch.admin","password":"AdminPass#2026"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("login resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let tokens: TokenResponse = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("tokens");
+        let bearer = format!("Bearer {}", tokens.access_token);
 
         // 1. Create branch
         let create_resp = build_router(state.clone())
@@ -963,6 +1164,7 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/branches")
                     .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &bearer)
                     .body(Body::from(
                         r#"{"code":"mdn-01","name":"Cabang Medan","region":"Sumut"}"#,
                     ))
@@ -989,6 +1191,7 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/branches")
                     .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &bearer)
                     .body(Body::from(r#"{"code":"MDN-01","name":"Cabang Duplikat"}"#))
                     .expect("request"),
             )
@@ -1001,6 +1204,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri(format!("/api/v1/branches/{branch_id}"))
+                    .header(header::AUTHORIZATION, &bearer)
                     .body(Body::empty())
                     .expect("request"),
             )
@@ -1014,6 +1218,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/api/v1/branches/{branch_id}/deactivate"))
+                    .header(header::AUTHORIZATION, &bearer)
                     .body(Body::empty())
                     .expect("request"),
             )
@@ -1387,8 +1592,8 @@ mod tests {
     ) {
         use telcore_db::outbox::{NewOutboxEvent, OutboxRepo};
 
-        let pw_hash = hash_password(&SecretString::new("Password#2026").expect("pw"))
-            .expect("hash");
+        let pw_hash =
+            hash_password(&SecretString::new("Password#2026").expect("pw")).expect("hash");
 
         let _admin = AuthRepo::create_user(
             &pool,
@@ -1491,7 +1696,12 @@ mod tests {
             .expect("resp");
         assert_eq!(audit_resp.status(), StatusCode::OK);
         let audit_json: Vec<serde_json::Value> = serde_json::from_slice(
-            &audit_resp.into_body().collect().await.expect("b").to_bytes(),
+            &audit_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
         )
         .expect("audit json");
         assert_eq!(audit_json.len(), 1);
@@ -1568,5 +1778,4 @@ mod tests {
             .expect("resp");
         assert_eq!(admin_requeue.status(), StatusCode::OK);
     }
-
 }

@@ -53,12 +53,62 @@ impl OutboxDispatcher {
     /// Runs a single polling tick: fetches due pending outbox rows and publishes them.
     pub async fn dispatch_once<P: OutboxPublisher>(
         &self,
-        _publisher: &P,
-        _now: DateTime<Utc>,
-        _batch_size: i64,
+        publisher: &P,
+        now: DateTime<Utc>,
+        batch_size: i64,
     ) -> Result<DispatchStats, telcore_db::DbError> {
-        let _ = (&self.pool, &self.policy);
-        todo!("implement OutboxDispatcher::dispatch_once with exponential backoff and DLQ")
+        let events = OutboxRepo::fetch_due_pending(&self.pool, now, batch_size).await?;
+        let mut stats = DispatchStats::default();
+
+        for event in events {
+            let envelope = Self::build_envelope(&event);
+            match publisher.publish_event(&event.subject, &envelope).await {
+                Ok(()) => {
+                    OutboxRepo::mark_published(&self.pool, event.id).await?;
+                    stats.published += 1;
+                }
+                Err(err_msg) => {
+                    let next_attempt_num = event.attempt_count + 1;
+                    let move_to_dlq = self
+                        .policy
+                        .should_dead_letter(next_attempt_num, event.max_attempts);
+                    let delay = self.policy.backoff_delay(next_attempt_num);
+                    let next_attempt_at = now + delay;
+
+                    OutboxRepo::record_failure(
+                        &self.pool,
+                        event.id,
+                        &err_msg,
+                        next_attempt_at,
+                        move_to_dlq,
+                    )
+                    .await?;
+
+                    if move_to_dlq {
+                        tracing::error!(
+                            event_id = %event.id,
+                            subject = %event.subject,
+                            trace_id = %event.trace_id,
+                            attempts = next_attempt_num,
+                            "outbox event moved to DLQ after exhausting retries"
+                        );
+                        stats.dead_lettered += 1;
+                    } else {
+                        tracing::warn!(
+                            event_id = %event.id,
+                            subject = %event.subject,
+                            trace_id = %event.trace_id,
+                            attempts = next_attempt_num,
+                            retry_in_secs = delay.num_seconds(),
+                            "outbox publish failed; scheduled exponential backoff retry"
+                        );
+                        stats.retried += 1;
+                    }
+                }
+            }
+        }
+
+        Ok(stats)
     }
 
     pub fn build_envelope(event: &OutboxEventRecord) -> EventEnvelope<Value> {
@@ -111,9 +161,12 @@ mod tests {
         let subject = format!("telcore.outbox_test.{suffix}.branch_created");
         let durable = format!("outbox_test_consumer_{suffix}");
 
-        bus.ensure_stream(&stream_name, vec![format!("telcore.outbox_test.{suffix}.>")])
-            .await
-            .expect("ensure stream");
+        bus.ensure_stream(
+            &stream_name,
+            vec![format!("telcore.outbox_test.{suffix}.>")],
+        )
+        .await
+        .expect("ensure stream");
 
         let ev = OutboxRepo::enqueue(
             &pool,

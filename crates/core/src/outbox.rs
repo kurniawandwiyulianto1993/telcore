@@ -21,13 +21,21 @@ impl Default for OutboxRetryPolicy {
 impl OutboxRetryPolicy {
     /// Computes exponential backoff delay for the given 1-based attempt number:
     /// `base_delay_seconds * 2^(attempt - 1)` clamped to `max_delay_seconds`.
-    pub fn backoff_delay(&self, _attempt: i32) -> Duration {
-        todo!("implement OutboxRetryPolicy::backoff_delay")
+    pub fn backoff_delay(&self, attempt: i32) -> Duration {
+        let base = self.base_delay_seconds.max(1);
+        let max_delay = self.max_delay_seconds.max(base);
+        let shift = u32::try_from(attempt.saturating_sub(1).max(0))
+            .unwrap_or(0)
+            .min(30);
+        let multiplier = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
+        let delay = base.saturating_mul(multiplier).min(max_delay);
+        Duration::seconds(delay)
     }
 
     /// Returns `true` when `attempt_count` has reached or exceeded `max_attempts`.
-    pub fn should_dead_letter(&self, _attempt_count: i32, _max_attempts: i32) -> bool {
-        todo!("implement OutboxRetryPolicy::should_dead_letter")
+    pub fn should_dead_letter(&self, attempt_count: i32, max_attempts: i32) -> bool {
+        let limit = max_attempts.max(1);
+        attempt_count >= limit
     }
 }
 
