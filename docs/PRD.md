@@ -2,7 +2,7 @@
 
 | Atribut | Detail |
 |---|---|
-| **Nama Produk** | ISP-ERP (Integrated BSS, OSS & Back-Office System) |
+| **Nama Produk** | Telcore (Integrated BSS, OSS & Back-Office System) |
 | **Versi Dokumen** | 1.0 (Master Specification) |
 | **Target Arsitektur** | Modular Monolith + Event-Driven Workers (Ekosistem Rust: Axum, SQLx, PostgreSQL, NATS JetStream, Vite + React SPA) |
 | **Target Pengguna** | Operasional ISP Residensial (FTTH/Broadband) dan Korporat (Dedicated/B2B) |
