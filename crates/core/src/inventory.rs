@@ -114,27 +114,91 @@ impl CpeStatus {
     }
 }
 
-pub fn normalize_serial_number(_raw: &str) -> Result<String, InventoryError> {
-    todo!("implement normalize_serial_number")
+/// Normalizes a device serial number (trimmed, uppercase, non-empty, ASCII printable, max 64 chars).
+pub fn normalize_serial_number(raw: &str) -> Result<String, InventoryError> {
+    let trimmed = raw.trim().to_ascii_uppercase();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(InventoryError::InvalidSerialNumber(raw.to_string()));
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(InventoryError::InvalidSerialNumber(raw.to_string()));
+    }
+    Ok(trimmed)
 }
 
-pub fn normalize_mac_address(_raw: &str) -> Result<String, InventoryError> {
-    todo!("implement normalize_mac_address")
+/// Normalizes a 48-bit MAC address into canonical uppercase colon-separated form (`AA:BB:CC:DD:EE:FF`).
+pub fn normalize_mac_address(raw: &str) -> Result<String, InventoryError> {
+    let hex_only: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, ':' | '-' | '.'))
+        .collect();
+    if hex_only.len() != 12 || !hex_only.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(InventoryError::InvalidMacAddress(raw.to_string()));
+    }
+    let upper = hex_only.to_ascii_uppercase();
+    let bytes = upper.as_bytes();
+    let mut parts = Vec::with_capacity(6);
+    for pair in bytes.as_chunks::<2>().0 {
+        parts.push(std::str::from_utf8(pair).expect("ascii hex"));
+    }
+    Ok(parts.join(":"))
 }
 
+/// Validates CPE device lifecycle state transitions and enforces subscription binding on install.
 pub fn validate_cpe_transition(
-    _from: CpeStatus,
-    _to: CpeStatus,
-    _subscription_id_present: bool,
+    from: CpeStatus,
+    to: CpeStatus,
+    subscription_id_present: bool,
 ) -> Result<(), InventoryError> {
-    todo!("implement validate_cpe_transition")
+    let allowed = matches!(
+        (from, to),
+        (CpeStatus::InWarehouse, CpeStatus::Reserved)
+            | (CpeStatus::InWarehouse, CpeStatus::WithTechnician)
+            | (CpeStatus::InWarehouse, CpeStatus::Rma)
+            | (CpeStatus::InWarehouse, CpeStatus::Scrap)
+            | (CpeStatus::Reserved, CpeStatus::WithTechnician)
+            | (CpeStatus::Reserved, CpeStatus::InWarehouse)
+            | (CpeStatus::WithTechnician, CpeStatus::Installed)
+            | (CpeStatus::WithTechnician, CpeStatus::InWarehouse)
+            | (CpeStatus::Installed, CpeStatus::PulledReturned)
+            | (CpeStatus::PulledReturned, CpeStatus::InWarehouse)
+            | (CpeStatus::PulledReturned, CpeStatus::Rma)
+            | (CpeStatus::PulledReturned, CpeStatus::Scrap)
+            | (CpeStatus::Rma, CpeStatus::InWarehouse)
+            | (CpeStatus::Rma, CpeStatus::Scrap)
+    );
+    if !allowed {
+        return Err(InventoryError::IllegalCpeTransition {
+            from: from.as_str().to_string(),
+            to: to.as_str().to_string(),
+        });
+    }
+    if to == CpeStatus::Installed && !subscription_id_present {
+        return Err(InventoryError::MissingSubscriptionForInstall);
+    }
+    Ok(())
 }
 
+/// Computes exact `Decimal` stock valuation (`quantity * unit_cost`), rounded to 4 decimal places.
 pub fn calculate_stock_value(
-    _quantity: Decimal,
-    _unit_cost: Decimal,
+    quantity: Decimal,
+    unit_cost: Decimal,
 ) -> Result<Decimal, InventoryError> {
-    todo!("implement calculate_stock_value")
+    if quantity <= Decimal::ZERO {
+        return Err(InventoryError::InvalidValuation(
+            "quantity must be positive".into(),
+        ));
+    }
+    if unit_cost < Decimal::ZERO {
+        return Err(InventoryError::InvalidValuation(
+            "unit_cost cannot be negative".into(),
+        ));
+    }
+    Ok((quantity * unit_cost).round_dp(4))
 }
 
 #[cfg(test)]
@@ -168,7 +232,9 @@ mod tests {
 
     #[test]
     fn cpe_state_machine_enforces_lifecycle_and_subscription_binding() {
-        assert!(validate_cpe_transition(CpeStatus::InWarehouse, CpeStatus::Reserved, false).is_ok());
+        assert!(
+            validate_cpe_transition(CpeStatus::InWarehouse, CpeStatus::Reserved, false).is_ok()
+        );
         assert!(
             validate_cpe_transition(CpeStatus::Reserved, CpeStatus::WithTechnician, false).is_ok()
         );

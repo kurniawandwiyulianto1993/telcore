@@ -1,5 +1,6 @@
 mod crm_pipeline;
 mod dunning;
+mod inventory;
 mod network;
 pub mod outbox_dispatcher;
 mod provisioning;
@@ -462,6 +463,46 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/crm/baa",
             get(crm_pipeline::list_baa_handler).post(crm_pipeline::generate_baa_handler),
         )
+        .route(
+            "/api/v1/inventory/warehouses",
+            get(inventory::list_warehouses_handler).post(inventory::create_warehouse_handler),
+        )
+        .route(
+            "/api/v1/inventory/items",
+            get(inventory::list_items_handler).post(inventory::create_item_handler),
+        )
+        .route(
+            "/api/v1/inventory/balances",
+            get(inventory::list_balances_handler),
+        )
+        .route(
+            "/api/v1/inventory/ledger",
+            get(inventory::list_ledger_handler),
+        )
+        .route(
+            "/api/v1/inventory/stock/receive",
+            post(inventory::receive_stock_handler),
+        )
+        .route(
+            "/api/v1/inventory/stock/transfer",
+            post(inventory::transfer_stock_handler),
+        )
+        .route(
+            "/api/v1/inventory/stock/consume",
+            post(inventory::consume_stock_handler),
+        )
+        .route(
+            "/api/v1/inventory/devices",
+            get(inventory::list_devices_handler).post(inventory::register_device_handler),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/transition",
+            post(inventory::transition_device_handler),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/history",
+            get(inventory::list_device_history_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -629,6 +670,19 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/crm/leads/{id}/convert") => Some("crm_lead:write"),
         ("POST", "/api/v1/crm/service-changes") => Some("crm_service_change:write"),
         ("POST", "/api/v1/crm/baa") => Some("crm_baa:write"),
+        ("GET", "/api/v1/inventory/warehouses")
+        | ("GET", "/api/v1/inventory/items")
+        | ("GET", "/api/v1/inventory/balances")
+        | ("GET", "/api/v1/inventory/ledger")
+        | ("GET", "/api/v1/inventory/devices")
+        | ("GET", "/api/v1/inventory/devices/{id}/history") => Some("inventory:read"),
+        ("POST", "/api/v1/inventory/warehouses")
+        | ("POST", "/api/v1/inventory/items")
+        | ("POST", "/api/v1/inventory/stock/receive")
+        | ("POST", "/api/v1/inventory/stock/transfer")
+        | ("POST", "/api/v1/inventory/stock/consume")
+        | ("POST", "/api/v1/inventory/devices")
+        | ("POST", "/api/v1/inventory/devices/{id}/transition") => Some("inventory:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -6836,5 +6890,324 @@ mod tests {
             b"%PDF-1.4
 "
         ));
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn inventory_cpe_consumables_ledger_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+        let wh_hash = hash_password(&SecretString::new("InvWh!2026").expect("pw")).expect("hash");
+        let aud_hash = hash_password(&SecretString::new("InvAud!2026").expect("pw")).expect("hash");
+
+        let tech_user = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "inv_wh_admin".to_string(),
+                email: "inv_wh@telcore.local".to_string(),
+                password_hash: wh_hash,
+                full_name: "Warehouse Admin".to_string(),
+                role_slugs: vec!["warehouse_procurement".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("wh user");
+        let _aud_user = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "inv_auditor".to_string(),
+                email: "inv_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Inventory Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud user");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let wh_bearer = login("inv_wh_admin", "InvWh!2026").await;
+        let aud_bearer = login("inv_auditor", "InvAud!2026").await;
+
+        // Auditor can read warehouses (200) but CANNOT create warehouse (403)
+        let aud_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"code":"WH-BLK","name":"Blocked","warehouse_kind":"central"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        // Warehouse admin creates central warehouse & technician van stock
+        let wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"code":"WH-HQ-HTTP","name":"Gudang Pusat","warehouse_kind":"central"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(wh_resp.status(), StatusCode::CREATED);
+        let wh_json: serde_json::Value =
+            serde_json::from_slice(&wh_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let wh_id = wh_json["id"].as_str().expect("wh_id");
+
+        let van_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"code":"VAN-HTTP-1","name":"Van Teknisi 1","warehouse_kind":"van_stock","technician_user_id":"{}"}}"#,
+                        tech_user.id
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(van_resp.status(), StatusCode::CREATED);
+        let van_json: serde_json::Value =
+            serde_json::from_slice(&van_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let van_id = van_json["id"].as_str().expect("van_id");
+
+        // Create consumable item & receive -> transfer -> consume
+        let cable_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/items")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"sku":"DC-HTTP-1C","name":"Dropcore 1 Core","item_kind":"consumable","category":"dropcore_cable","uom":"meter","standard_unit_cost":"2500.0000"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cable_resp.status(), StatusCode::CREATED);
+        let cable_json: serde_json::Value = serde_json::from_slice(
+            &cable_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let cable_id = cable_json["id"].as_str().expect("cable_id");
+
+        let recv_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/stock/receive")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"warehouse_id":"{wh_id}","item_id":"{cable_id}","quantity":"300.0000"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(recv_resp.status(), StatusCode::CREATED);
+        let recv_json: serde_json::Value =
+            serde_json::from_slice(&recv_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert!(recv_json["journal_entry_id"].as_str().is_some());
+
+        let xfer_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/stock/transfer")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"from_warehouse_id":"{wh_id}","to_warehouse_id":"{van_id}","item_id":"{cable_id}","quantity":"100.0000"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(xfer_resp.status(), StatusCode::CREATED);
+
+        let cons_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/stock/consume")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"warehouse_id":"{van_id}","item_id":"{cable_id}","quantity":"40.0000"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cons_resp.status(), StatusCode::CREATED);
+        let cons_json: serde_json::Value =
+            serde_json::from_slice(&cons_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert!(cons_json["journal_entry_id"].as_str().is_some());
+
+        // Create serialized ONT item, register device, test duplicate SN conflict (409), transition & check history
+        let ont_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/items")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"sku":"ONT-HTTP-ZTE","name":"ZTE F609","item_kind":"serialized","category":"ont","standard_unit_cost":"350000.0000"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ont_resp.status(), StatusCode::CREATED);
+        let ont_json: serde_json::Value =
+            serde_json::from_slice(&ont_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let ont_id = ont_json["id"].as_str().expect("ont_id");
+
+        let dev_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/devices")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"item_id":"{ont_id}","warehouse_id":"{wh_id}","serial_number":"zteg-http-001","mac_address":"aa-bb-cc-11-22-33","ownership":"loaned"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dev_resp.status(), StatusCode::CREATED);
+        let dev_json: serde_json::Value =
+            serde_json::from_slice(&dev_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(dev_json["serial_number"], "ZTEG-HTTP-001");
+        assert_eq!(dev_json["mac_address"], "AA:BB:CC:11:22:33");
+        let dev_id = dev_json["id"].as_str().expect("dev_id");
+
+        let dup_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/devices")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"item_id":"{ont_id}","warehouse_id":"{wh_id}","serial_number":"ZTEG-HTTP-001"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dup_resp.status(), StatusCode::CONFLICT);
+
+        let res_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/inventory/devices/{dev_id}/transition"))
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"to_status":"reserved"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(res_resp.status(), StatusCode::OK);
+
+        let hist_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/inventory/devices/{dev_id}/history"))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(hist_resp.status(), StatusCode::OK);
+        let hist_json: Vec<serde_json::Value> =
+            serde_json::from_slice(&hist_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(hist_json.len(), 2);
+        assert_eq!(hist_json[0]["to_status"], "in_warehouse");
+        assert_eq!(hist_json[1]["to_status"], "reserved");
     }
 }

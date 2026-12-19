@@ -63,10 +63,9 @@ pub use customer::{
     CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,
 };
 pub use inventory::{
-    calculate_stock_value, normalize_mac_address, normalize_serial_number,
-    validate_cpe_transition, CpeOwnership, CpeStatus, InventoryError, InventoryItemKind,
-    WarehouseKind, COA_INSTALLATION_COGS, COA_INVENTORY, COA_INVENTORY_GRNI,
-    COA_INVENTORY_SCRAP_EXPENSE,
+    calculate_stock_value, normalize_mac_address, normalize_serial_number, validate_cpe_transition,
+    CpeOwnership, CpeStatus, InventoryError, InventoryItemKind, WarehouseKind,
+    COA_INSTALLATION_COGS, COA_INVENTORY, COA_INVENTORY_GRNI, COA_INVENTORY_SCRAP_EXPENSE,
 };
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
 pub use network::{
