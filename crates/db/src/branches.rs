@@ -36,8 +36,14 @@ pub struct UpdateBranchInput {
 
 fn map_pg_error(err: sqlx::Error) -> DbError {
     if let sqlx::Error::Database(ref db_err) = err {
-        if db_err.code().as_deref() == Some("23505") {
-            return DbError::Conflict("branch code already exists".to_string());
+        match db_err.code().as_deref() {
+            Some("23505") => return DbError::Conflict("branch code already exists".to_string()),
+            Some("23503") => {
+                return DbError::Conflict(
+                    "branch is still referenced by existing records".to_string(),
+                )
+            }
+            _ => {}
         }
     }
     DbError::Sqlx(err)
@@ -191,7 +197,8 @@ impl BranchRepo {
     pub async fn delete(pool: &PgPool, id: Uuid) -> Result<bool, DbError> {
         let result = sqlx::query!(r#"DELETE FROM branches WHERE id = $1"#, id)
             .execute(pool)
-            .await?;
+            .await
+            .map_err(map_pg_error)?;
         Ok(result.rows_affected() > 0)
     }
 }
@@ -271,5 +278,47 @@ mod tests {
             .await
             .expect("get")
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod fk_tests {
+    use super::*;
+    use crate::secrets::EncryptedSecretStore;
+    use telcore_core::{MasterKey, SecretKind, SecretString};
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn deleting_branch_with_referenced_secret_returns_conflict(pool: PgPool) {
+        let branch = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("POP-FK").expect("code"),
+                name: "POP With Secret".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("create branch");
+
+        let key =
+            MasterKey::parse("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                .expect("key");
+        let store = EncryptedSecretStore::new(pool.clone(), key);
+        store
+            .put_secret(
+                Some(branch.id),
+                "radius-fk-test",
+                SecretKind::RadiusSecret,
+                &SecretString::new("secret-value").expect("secret"),
+            )
+            .await
+            .expect("put secret");
+
+        let res = BranchRepo::delete(&pool, branch.id).await;
+        assert!(
+            matches!(res, Err(DbError::Conflict(_))),
+            "expected DbError::Conflict on FK violation (23503), got: {res:?}"
+        );
     }
 }
