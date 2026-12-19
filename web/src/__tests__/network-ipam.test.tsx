@@ -18,13 +18,28 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
       odps: [] as Array<Record<string, unknown>>,
       prefixes: [] as Array<Record<string, unknown>>,
       allocations: [] as Array<Record<string, unknown>>,
+      jobs: [
+        {
+          id: 'job-fail-1',
+          event_type: 'service.suspended',
+          username: 'cust1@telcore.id',
+          nas_ip: '10.250.0.10',
+          strategy: 'coa',
+          packet_type: 'coa_request',
+          status: 'failed',
+          attempts: 5,
+          max_attempts: 5,
+          nas_response_code: 'CoA-NAK',
+          nas_response_message: 'Session not found',
+        },
+      ] as Array<Record<string, unknown>>,
     };
 
     const nocProfile = {
       user_id: 'u-noc',
       username: 'noc.lead',
       roles: ['noc_engineer'],
-      permissions: ['branch:read', 'network:read', 'network:write', 'ipam:read', 'ipam:write'],
+      permissions: ['branch:read', 'network:read', 'network:write', 'network:coa_execute', 'ipam:read', 'ipam:write'],
       branch_ids: [],
       all_branches: true,
     };
@@ -116,6 +131,19 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (url.endsWith('/api/v1/network/provisioning-jobs') && method === 'GET') {
+        return new Response(JSON.stringify(state.jobs), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/v1/network/provisioning-jobs/job-fail-1/retry') && method === 'POST') {
+        state.jobs[0] = { ...state.jobs[0], status: 'queued', attempts: 0 };
+        return new Response(JSON.stringify(state.jobs[0]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.endsWith('/api/v1/ipam/allocations') && method === 'GET') {
         return new Response(JSON.stringify(state.allocations), {
           status: 200,
@@ -147,6 +175,11 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
     await user.type(screen.getByLabelText(/Nama Pool/i), 'POOL-JKT-STATIC');
     await user.click(screen.getByRole('button', { name: /Tambah Subnet IPAM/i }));
     expect((await screen.findAllByText(/103\.10\.20\.0\/24/i)).length).toBeGreaterThan(0);
+
+    // 3. Provisioning queue shows NAS response and allows NOC manual retry
+    await screen.findByText(/CoA-NAK: Session not found/i);
+    await user.click(screen.getByRole('button', { name: /Retry Manual/i }));
+    await screen.findByText(/Job provisioning dijadwalkan ulang/i);
   });
 
   it('renders read-only Network & IPAM page with zero mutation buttons for Auditor', async () => {
@@ -186,7 +219,7 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
     await screen.findByText(/Topologi Jaringan & IPAM/i);
 
     const mutationButtons = screen.queryAllByRole('button', {
-      name: /Tambah|Alokasi|Lepas|Simpan/i,
+      name: /Tambah|Alokasi|Lepas|Simpan|Retry/i,
     });
     expect(mutationButtons).toHaveLength(0);
   });

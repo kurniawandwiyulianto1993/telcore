@@ -1,5 +1,6 @@
 mod network;
 pub mod outbox_dispatcher;
+mod provisioning;
 mod radius;
 
 use axum::{
@@ -395,6 +396,20 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/radius/usage/{username}",
             get(radius::get_radius_usage_handler),
         )
+        .route(
+            "/api/v1/network/nas-coa-configs",
+            get(provisioning::list_nas_coa_configs_handler)
+                .post(provisioning::upsert_nas_coa_config_handler),
+        )
+        .route(
+            "/api/v1/network/provisioning-jobs",
+            get(provisioning::list_provisioning_jobs_handler)
+                .post(provisioning::enqueue_provisioning_job_handler),
+        )
+        .route(
+            "/api/v1/network/provisioning-jobs/{id}/retry",
+            post(provisioning::manual_retry_provisioning_job_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -540,6 +555,11 @@ fn required_permission_for_route(
         | ("GET", "/api/v1/radius/usage/{username}") => Some("radius:read"),
         ("POST", "/api/v1/radius/accounts")
         | ("POST", "/api/v1/radius/accounts/{subscription_id}/sync") => Some("radius:write"),
+        ("GET", "/api/v1/network/nas-coa-configs")
+        | ("GET", "/api/v1/network/provisioning-jobs") => Some("network:read"),
+        ("POST", "/api/v1/network/nas-coa-configs")
+        | ("POST", "/api/v1/network/provisioning-jobs")
+        | ("POST", "/api/v1/network/provisioning-jobs/{id}/retry") => Some("network:coa_execute"),
         _ => Some("admin:unknown"),
     }
 }
@@ -6125,5 +6145,205 @@ mod tests {
             .execute(&admin_pool)
             .await;
         admin_pool.close().await;
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn provisioning_queue_http_manual_retry_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+        use telcore_db::provisioning::{
+            claim_due_provisioning_jobs, mark_provisioning_job_failure,
+        };
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let noc_hash =
+            hash_password(&SecretString::new("ProvNoc!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "prov_noc".to_string(),
+                email: "prov_noc@telcore.local".to_string(),
+                password_hash: noc_hash,
+                full_name: "Provisioning NOC".to_string(),
+                role_slugs: vec!["noc_engineer".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc");
+
+        let aud_hash =
+            hash_password(&SecretString::new("ProvAud!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "prov_aud".to_string(),
+                email: "prov_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Provisioning Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let noc_bearer = login("prov_noc", "ProvNoc!2026").await;
+        let aud_bearer = login("prov_aud", "ProvAud!2026").await;
+
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('PRV-JKT', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let pid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('PRV-100', 'F100', 100, 100, 'IDR', 0, 350000, 'gold', 'prof-100m') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let cid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('PRV-C1', 'residential', 'Prov HTTP', '0812333444', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let lid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id",
+            cid,
+            bid
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('PRV-S1', $1, $2, $3, 'active') RETURNING id",
+            cid,
+            lid,
+            pid
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        // 1. NOC enqueues a provisioning job
+        let enq_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/provisioning-jobs")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"idempotency_key":"http-prov-001","trace_id":"trace-http-001","subscription_id":"{sub_id}","event_type":"service.suspended","username":"prov@telcore.id","nas_ip":"10.250.0.10","strategy":"coa","payload":{{}},"max_attempts":1}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(enq_resp.status(), StatusCode::CREATED);
+        let job: serde_json::Value =
+            serde_json::from_slice(&enq_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("job json");
+        let job_id = Uuid::parse_str(job["id"].as_str().expect("id")).expect("uuid");
+
+        // Simulate worker failure -> failed status with NAS response log
+        let _ = claim_due_provisioning_jobs(&pool, Utc::now(), 5)
+            .await
+            .expect("claim");
+        let _ = mark_provisioning_job_failure(
+            &pool,
+            job_id,
+            Some("CoA-NAK"),
+            Some("Session not found"),
+            "NAS returned CoA-NAK",
+            5,
+            60,
+        )
+        .await
+        .expect("fail");
+
+        // 2. Auditor can view queue (200 OK) but cannot trigger manual retry (403 Forbidden)
+        let aud_list = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/network/provisioning-jobs")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_list.status(), StatusCode::OK);
+
+        let aud_retry = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/network/provisioning-jobs/{job_id}/retry"))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_retry.status(), StatusCode::FORBIDDEN);
+
+        // 3. NOC triggers manual retry -> 200 OK, status reset to queued
+        let noc_retry = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/network/provisioning-jobs/{job_id}/retry"))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(noc_retry.status(), StatusCode::OK);
+        let retried: serde_json::Value =
+            serde_json::from_slice(&noc_retry.into_body().collect().await.expect("b").to_bytes())
+                .expect("retried json");
+        assert_eq!(retried["status"], "queued");
     }
 }
