@@ -1,3 +1,4 @@
+mod network;
 pub mod outbox_dispatcher;
 
 use axum::{
@@ -329,6 +330,46 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/accounting/ar-aging", get(ar_aging_handler))
         .route("/api/v1/accounting/export", get(export_accounting_handler))
+        .route(
+            "/api/v1/network/pops",
+            get(network::list_pops_handler).post(network::create_pop_handler),
+        )
+        .route(
+            "/api/v1/network/devices",
+            get(network::list_devices_handler).post(network::create_device_handler),
+        )
+        .route(
+            "/api/v1/network/pon-ports",
+            get(network::list_pon_ports_handler).post(network::create_pon_port_handler),
+        )
+        .route(
+            "/api/v1/network/odcs",
+            get(network::list_odcs_handler).post(network::create_odc_handler),
+        )
+        .route(
+            "/api/v1/network/odps",
+            get(network::list_odps_handler).post(network::create_odp_handler),
+        )
+        .route(
+            "/api/v1/network/odp-assignments",
+            get(network::list_odp_assignments_handler).post(network::assign_odp_port_handler),
+        )
+        .route(
+            "/api/v1/network/odp-assignments/{id}/release",
+            post(network::release_odp_assignment_handler),
+        )
+        .route(
+            "/api/v1/ipam/prefixes",
+            get(network::list_ipam_prefixes_handler).post(network::create_ipam_prefix_handler),
+        )
+        .route(
+            "/api/v1/ipam/allocations",
+            get(network::list_ipam_allocations_handler).post(network::allocate_ipam_handler),
+        )
+        .route(
+            "/api/v1/ipam/allocations/{id}/release",
+            post(network::release_ipam_allocation_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -452,6 +493,23 @@ fn required_permission_for_route(
         | ("GET", "/api/v1/accounting/reconciliation")
         | ("GET", "/api/v1/accounting/ar-aging") => Some("accounting:read"),
         ("GET", "/api/v1/accounting/export") => Some("accounting:export"),
+        ("GET", "/api/v1/network/pops")
+        | ("GET", "/api/v1/network/devices")
+        | ("GET", "/api/v1/network/pon-ports")
+        | ("GET", "/api/v1/network/odcs")
+        | ("GET", "/api/v1/network/odps")
+        | ("GET", "/api/v1/network/odp-assignments") => Some("network:read"),
+        ("POST", "/api/v1/network/pops")
+        | ("POST", "/api/v1/network/devices")
+        | ("POST", "/api/v1/network/pon-ports")
+        | ("POST", "/api/v1/network/odcs")
+        | ("POST", "/api/v1/network/odps")
+        | ("POST", "/api/v1/network/odp-assignments")
+        | ("POST", "/api/v1/network/odp-assignments/{id}/release") => Some("network:write"),
+        ("GET", "/api/v1/ipam/prefixes") | ("GET", "/api/v1/ipam/allocations") => Some("ipam:read"),
+        ("POST", "/api/v1/ipam/prefixes")
+        | ("POST", "/api/v1/ipam/allocations")
+        | ("POST", "/api/v1/ipam/allocations/{id}/release") => Some("ipam:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -5478,5 +5536,312 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(je_resp.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn oss_topology_and_ipam_http_api_conflict_and_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let noc_hash =
+            hash_password(&SecretString::new("NocPass!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "noc_http".to_string(),
+                email: "noc_http@telcore.local".to_string(),
+                password_hash: noc_hash,
+                full_name: "NOC Engineer".to_string(),
+                role_slugs: vec!["noc_engineer".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc user");
+
+        let aud_hash =
+            hash_password(&SecretString::new("AudPass!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "aud_net_http".to_string(),
+                email: "aud_net_http@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Auditor Net".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("auditor user");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let noc_bearer = login("noc_http", "NocPass!2026").await;
+        let aud_bearer = login("aud_net_http", "AudPass!2026").await;
+
+        // Seed branch + 2 subscriptions
+        let branch_id: Uuid = sqlx::query_scalar!(
+            r#"INSERT INTO branches (code, name) VALUES ('NET-JKT', 'Jakarta Network') RETURNING id"#
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let pkg_id: Uuid = sqlx::query_scalar!(
+            r#"INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+               VALUES ('NET-PKG', 'Fiber 50', 50, 50, 'IDR', 100000, 250000, 'gold', '50m') RETURNING id"#
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        let mut subs = Vec::new();
+        for i in 1..=2 {
+            let cid: Uuid = sqlx::query_scalar!(
+                r#"INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+                   VALUES ($1, 'residential', $2, $3, 'Jakarta') RETURNING id"#,
+                format!("NET-C{i}"),
+                format!("Cust {i}"),
+                format!("081111111{i}")
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("cust");
+            let lid: Uuid = sqlx::query_scalar!(
+                r#"INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+                   VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id"#,
+                cid,
+                branch_id
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("loc");
+            let sid: Uuid = sqlx::query_scalar!(
+                r#"INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+                   VALUES ($1, $2, $3, $4, 'active') RETURNING id"#,
+                format!("NET-S{i}"),
+                cid,
+                lid,
+                pkg_id
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("sub");
+            subs.push(sid);
+        }
+
+        // 1. NOC creates POP -> OLT -> ODC -> ODP
+        let pop_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/pops")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"branch_id":"{branch_id}","code":"POP-JKT-01","name":"POP Cyber","latitude":"-6.240000","longitude":"106.820000"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pop_resp.status(), StatusCode::CREATED);
+        let pop: serde_json::Value =
+            serde_json::from_slice(&pop_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("pop json");
+        let pop_id = pop["id"].as_str().expect("pop id");
+
+        let odc_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/odcs")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"pop_id":"{pop_id}","code":"ODC-01","name":"ODC Cyber","splitter_ratio":"1:4","port_capacity":4}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(odc_resp.status(), StatusCode::CREATED);
+        let odc: serde_json::Value =
+            serde_json::from_slice(&odc_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("odc json");
+        let odc_id = odc["id"].as_str().expect("odc id");
+
+        let odp_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/odps")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"odc_id":"{odc_id}","code":"ODP-01","name":"ODP Melati","splitter_ratio":"1:8","port_capacity":8}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(odp_resp.status(), StatusCode::CREATED);
+        let odp: serde_json::Value =
+            serde_json::from_slice(&odp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("odp json");
+        let odp_id = odp["id"].as_str().expect("odp id");
+
+        // Assign ODP port 1 to sub1 -> 201, duplicate port 1 to sub2 -> 409 Conflict
+        let assign1 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/odp-assignments")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{}","odp_id":"{odp_id}","port_number":1}}"#,
+                        subs[0]
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(assign1.status(), StatusCode::CREATED);
+
+        let assign2 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/odp-assignments")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{}","odp_id":"{odp_id}","port_number":1}}"#,
+                        subs[1]
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(assign2.status(), StatusCode::CONFLICT);
+
+        // 2. IPAM prefix & overlapping static IPv4 -> 409 Conflict
+        let pfx_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ipam/prefixes")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"branch_id":"{branch_id}","pop_id":"{pop_id}","name":"Static Pool","prefix":"103.10.20.0/24","purpose":"static_ipv4","pool_name":"POOL-JKT","gateway":"103.10.20.1"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pfx_resp.status(), StatusCode::CREATED);
+        let pfx: serde_json::Value =
+            serde_json::from_slice(&pfx_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("pfx json");
+        let pfx_id = pfx["id"].as_str().expect("pfx id");
+
+        let alloc1 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ipam/allocations")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"prefix_id":"{pfx_id}","subscription_id":"{}","allocated_cidr":"103.10.20.55/32","allocation_kind":"static_ipv4"}}"#,
+                        subs[0]
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(alloc1.status(), StatusCode::CREATED);
+
+        let alloc2 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ipam/allocations")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"prefix_id":"{pfx_id}","subscription_id":"{}","allocated_cidr":"103.10.20.55/32","allocation_kind":"static_ipv4"}}"#,
+                        subs[1]
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(alloc2.status(), StatusCode::CONFLICT);
+
+        // 3. Auditor is strictly read-only: GET 200, POST 403
+        let aud_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/ipam/prefixes")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/network/pops")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"branch_id":"{branch_id}","code":"POP-DENIED","name":"Denied"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
     }
 }

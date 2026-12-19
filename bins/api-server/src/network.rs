@@ -1,0 +1,245 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use telcore_db::network::{
+    allocate_ipam, assign_odp_port, create_device, create_ipam_prefix, create_odc, create_odp,
+    create_olt_pon_port, create_pop, list_devices, list_ipam_allocations, list_ipam_prefixes,
+    list_odcs, list_odp_assignments, list_odps, list_olt_pon_ports, list_pops,
+    release_ipam_allocation, release_odp_assignment, AllocateIpamInput, AssignOdpPortInput,
+    CreateDeviceInput, CreateIpamPrefixInput, CreateOdcInput, CreateOdpInput,
+    CreateOltPonPortInput, CreatePopInput,
+};
+use uuid::Uuid;
+
+use crate::{map_db_error, require_db, AppState};
+
+pub(crate) async fn list_pops_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_pops(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_pop_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreatePopInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_pop(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_devices_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_devices(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_device_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeviceInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_device(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_olt_pon_ports(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_pon_port_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreateOltPonPortInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_olt_pon_port(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_odcs_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_odcs(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_odc_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreateOdcInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_odc(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_odps_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_odps(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_odp_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreateOdpInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_odp(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_odp_assignments(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn assign_odp_port_handler(
+    State(state): State<AppState>,
+    Json(body): Json<AssignOdpPortInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match assign_odp_port(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn release_odp_assignment_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match release_odp_assignment(pool, id).await {
+        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_ipam_prefixes_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_ipam_prefixes(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_ipam_prefix_handler(
+    State(state): State<AppState>,
+    Json(body): Json<CreateIpamPrefixInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match create_ipam_prefix(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn list_ipam_allocations_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match list_ipam_allocations(pool).await {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn allocate_ipam_handler(
+    State(state): State<AppState>,
+    Json(body): Json<AllocateIpamInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match allocate_ipam(pool, body).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn release_ipam_allocation_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match release_ipam_allocation(pool, id).await {
+        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}

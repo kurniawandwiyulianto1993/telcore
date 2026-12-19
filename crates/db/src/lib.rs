@@ -6,6 +6,7 @@ pub mod billing;
 pub mod branches;
 pub mod catalog;
 pub mod customers;
+pub mod network;
 pub mod outbox;
 pub mod payments;
 pub mod secrets;

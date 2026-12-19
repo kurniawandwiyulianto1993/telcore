@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { to: '/payments', label: 'Pembayaran & Nota', perm: 'payment:read' },
   { to: '/ar-aging', label: 'AR Aging & Jurnal', perm: 'accounting:read' },
   { to: '/exports', label: 'Ekspor Pajak & Jurnal', perm: 'accounting:read' },
+  { to: '/network', label: 'Topologi & IPAM', perm: 'network:read' },
   { to: '/audit', label: 'Audit Log & DLQ', perm: 'audit:read' },
 ];
 
