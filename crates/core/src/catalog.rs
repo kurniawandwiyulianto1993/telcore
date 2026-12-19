@@ -113,12 +113,28 @@ impl SubscriptionStatus {
         }
     }
 
-    pub fn can_transition_to(&self, _next: Self) -> bool {
-        todo!("implement SubscriptionStatus::can_transition_to")
+    pub fn can_transition_to(&self, next: Self) -> bool {
+        use SubscriptionStatus::*;
+        matches!(
+            (self, next),
+            (Draft, Survey | Terminated)
+                | (Survey, PendingInstall | Terminated)
+                | (PendingInstall, Provisioning | Active | Terminated)
+                | (Provisioning, Active | Terminated)
+                | (Active, Suspended | Terminated)
+                | (Suspended, Active | Terminated)
+        )
     }
 
-    pub fn transition(self, _next: Self) -> Result<Self, CatalogError> {
-        todo!("implement SubscriptionStatus::transition")
+    pub fn transition(self, next: Self) -> Result<Self, CatalogError> {
+        if self.can_transition_to(next) {
+            Ok(next)
+        } else {
+            Err(CatalogError::IllegalTransition {
+                from: self.as_str(),
+                to: next.as_str(),
+            })
+        }
     }
 }
 
@@ -152,8 +168,16 @@ pub enum CatalogError {
 pub struct CatalogCode(String);
 
 impl CatalogCode {
-    pub fn parse(_raw: &str) -> Result<Self, CatalogError> {
-        todo!("implement CatalogCode::parse")
+    pub fn parse(raw: &str) -> Result<Self, CatalogError> {
+        let normalized = raw.trim().to_ascii_uppercase();
+        if !(3..=32).contains(&normalized.len())
+            || !normalized
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(CatalogError::InvalidCode);
+        }
+        Ok(Self(normalized))
     }
 
     pub fn as_str(&self) -> &str {
@@ -162,14 +186,28 @@ impl CatalogCode {
 }
 
 pub fn validate_package_spec(
-    _download_mbps: i32,
-    _upload_mbps: i32,
-    _fup_gb: Option<i32>,
-    _otc_amount: Decimal,
-    _mrc_amount: Decimal,
-    _radius_profile: &str,
+    download_mbps: i32,
+    upload_mbps: i32,
+    fup_gb: Option<i32>,
+    otc_amount: Decimal,
+    mrc_amount: Decimal,
+    radius_profile: &str,
 ) -> Result<(), CatalogError> {
-    todo!("implement validate_package_spec")
+    if download_mbps <= 0 || upload_mbps <= 0 {
+        return Err(CatalogError::InvalidBandwidth);
+    }
+    if let Some(fup) = fup_gb {
+        if fup <= 0 {
+            return Err(CatalogError::InvalidFup);
+        }
+    }
+    if otc_amount.is_sign_negative() || mrc_amount.is_sign_negative() {
+        return Err(CatalogError::NegativeAmount);
+    }
+    if radius_profile.trim().is_empty() {
+        return Err(CatalogError::EmptyField("radius_profile"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

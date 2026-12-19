@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
-use telcore_core::{AddonKind, CatalogCode, SlaTier, SubscriptionStatus};
+use telcore_core::{validate_package_spec, AddonKind, CatalogCode, SlaTier, SubscriptionStatus};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,68 +142,582 @@ pub struct TransitionSubscriptionInput {
     pub request_id: String,
 }
 
+fn map_catalog_pg_error(err: sqlx::Error) -> DbError {
+    if let sqlx::Error::Database(ref db_err) = err {
+        match db_err.code().as_deref() {
+            Some("23505") => {
+                return DbError::Conflict("duplicate package, add-on, or subscription code".into())
+            }
+            Some("23503") => {
+                return DbError::Validation(
+                    "referenced customer, location, package, or add-on not found".into(),
+                )
+            }
+            Some("23514") => {
+                return DbError::Validation(
+                    "check constraint violation on catalog/subscription".into(),
+                )
+            }
+            _ => {}
+        }
+    }
+    DbError::Sqlx(err)
+}
+
 pub struct CatalogRepo;
 
 impl CatalogRepo {
     pub async fn create_package_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _input: CreatePackageInput,
+        tx: &mut Transaction<'_, Postgres>,
+        input: CreatePackageInput,
     ) -> Result<ServicePackageRecord, DbError> {
-        todo!("implement CatalogRepo::create_package_in_tx")
+        let name = input.name.trim().to_string();
+        if name.is_empty() {
+            return Err(DbError::Validation("package name must not be empty".into()));
+        }
+        validate_package_spec(
+            input.download_mbps,
+            input.upload_mbps,
+            input.fup_gb,
+            input.otc_amount,
+            input.mrc_amount,
+            &input.radius_profile,
+        )
+        .map_err(|e| DbError::Validation(e.to_string()))?;
+
+        let row = sqlx::query_as!(
+            ServicePackageRecord,
+            r#"
+            INSERT INTO service_packages (
+                code,
+                name,
+                download_mbps,
+                upload_mbps,
+                burst_ratio,
+                fup_gb,
+                currency,
+                otc_amount,
+                mrc_amount,
+                sla_tier,
+                radius_profile
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            RETURNING
+                id,
+                code,
+                name,
+                download_mbps,
+                upload_mbps,
+                burst_ratio,
+                fup_gb,
+                currency,
+                otc_amount,
+                mrc_amount,
+                sla_tier,
+                radius_profile,
+                is_active,
+                created_at,
+                updated_at
+            "#,
+            input.code.as_str(),
+            name,
+            input.download_mbps,
+            input.upload_mbps,
+            input.burst_ratio,
+            input.fup_gb,
+            input.currency.trim().to_ascii_uppercase(),
+            input.otc_amount,
+            input.mrc_amount,
+            input.sla_tier.as_str(),
+            input.radius_profile.trim(),
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(map_catalog_pg_error)?;
+
+        Ok(row)
     }
 
     pub async fn find_package_for_update_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _id: Uuid,
+        tx: &mut Transaction<'_, Postgres>,
+        id: Uuid,
     ) -> Result<Option<ServicePackageRecord>, DbError> {
-        todo!("implement CatalogRepo::find_package_for_update_in_tx")
+        let row = sqlx::query_as!(
+            ServicePackageRecord,
+            r#"
+            SELECT
+                id,
+                code,
+                name,
+                download_mbps,
+                upload_mbps,
+                burst_ratio,
+                fup_gb,
+                currency,
+                otc_amount,
+                mrc_amount,
+                sla_tier,
+                radius_profile,
+                is_active,
+                created_at,
+                updated_at
+            FROM service_packages
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+            id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(row)
     }
 
     pub async fn update_package_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _id: Uuid,
-        _input: UpdatePackageInput,
+        tx: &mut Transaction<'_, Postgres>,
+        id: Uuid,
+        input: UpdatePackageInput,
     ) -> Result<Option<ServicePackageRecord>, DbError> {
-        todo!("implement CatalogRepo::update_package_in_tx")
+        let Some(existing) = Self::find_package_for_update_in_tx(tx, id).await? else {
+            return Ok(None);
+        };
+
+        let name = input
+            .name
+            .map(|n| n.trim().to_string())
+            .unwrap_or(existing.name);
+        let otc_amount = input.otc_amount.unwrap_or(existing.otc_amount);
+        let mrc_amount = input.mrc_amount.unwrap_or(existing.mrc_amount);
+        let burst_ratio = input.burst_ratio.unwrap_or(existing.burst_ratio);
+        let fup_gb = input.fup_gb.unwrap_or(existing.fup_gb);
+        let sla_tier = input
+            .sla_tier
+            .map(|s| s.as_str().to_string())
+            .unwrap_or(existing.sla_tier);
+        let radius_profile = input
+            .radius_profile
+            .map(|r| r.trim().to_string())
+            .unwrap_or(existing.radius_profile);
+        let is_active = input.is_active.unwrap_or(existing.is_active);
+
+        validate_package_spec(
+            existing.download_mbps,
+            existing.upload_mbps,
+            fup_gb,
+            otc_amount,
+            mrc_amount,
+            &radius_profile,
+        )
+        .map_err(|e| DbError::Validation(e.to_string()))?;
+
+        let updated = sqlx::query_as!(
+            ServicePackageRecord,
+            r#"
+            UPDATE service_packages
+            SET name = $2,
+                otc_amount = $3,
+                mrc_amount = $4,
+                burst_ratio = $5,
+                fup_gb = $6,
+                sla_tier = $7,
+                radius_profile = $8,
+                is_active = $9,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING
+                id,
+                code,
+                name,
+                download_mbps,
+                upload_mbps,
+                burst_ratio,
+                fup_gb,
+                currency,
+                otc_amount,
+                mrc_amount,
+                sla_tier,
+                radius_profile,
+                is_active,
+                created_at,
+                updated_at
+            "#,
+            id,
+            name,
+            otc_amount,
+            mrc_amount,
+            burst_ratio,
+            fup_gb,
+            sla_tier,
+            radius_profile,
+            is_active,
+        )
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_catalog_pg_error)?;
+
+        Ok(updated)
     }
 
     pub async fn list_packages(
-        _pool: &PgPool,
-        _only_active: Option<bool>,
+        pool: &PgPool,
+        only_active: Option<bool>,
     ) -> Result<Vec<ServicePackageRecord>, DbError> {
-        todo!("implement CatalogRepo::list_packages")
+        let rows = sqlx::query_as!(
+            ServicePackageRecord,
+            r#"
+            SELECT
+                id,
+                code,
+                name,
+                download_mbps,
+                upload_mbps,
+                burst_ratio,
+                fup_gb,
+                currency,
+                otc_amount,
+                mrc_amount,
+                sla_tier,
+                radius_profile,
+                is_active,
+                created_at,
+                updated_at
+            FROM service_packages
+            WHERE ($1::bool IS NULL OR is_active = $1)
+            ORDER BY code ASC
+            "#,
+            only_active,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
     pub async fn create_addon_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _input: CreateAddonInput,
+        tx: &mut Transaction<'_, Postgres>,
+        input: CreateAddonInput,
     ) -> Result<ServiceAddonRecord, DbError> {
-        todo!("implement CatalogRepo::create_addon_in_tx")
+        let name = input.name.trim().to_string();
+        if name.is_empty() {
+            return Err(DbError::Validation("add-on name must not be empty".into()));
+        }
+        if input.otc_amount.is_sign_negative() || input.mrc_amount.is_sign_negative() {
+            return Err(DbError::Validation(
+                "add-on amounts must be non-negative".into(),
+            ));
+        }
+
+        let row = sqlx::query_as!(
+            ServiceAddonRecord,
+            r#"
+            INSERT INTO service_addons (
+                code,
+                name,
+                addon_kind,
+                currency,
+                otc_amount,
+                mrc_amount
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING
+                id,
+                code,
+                name,
+                addon_kind,
+                currency,
+                otc_amount,
+                mrc_amount,
+                is_active,
+                created_at,
+                updated_at
+            "#,
+            input.code.as_str(),
+            name,
+            input.addon_kind.as_str(),
+            input.currency.trim().to_ascii_uppercase(),
+            input.otc_amount,
+            input.mrc_amount,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(map_catalog_pg_error)?;
+
+        Ok(row)
     }
 
-    pub async fn list_addons(_pool: &PgPool) -> Result<Vec<ServiceAddonRecord>, DbError> {
-        todo!("implement CatalogRepo::list_addons")
+    pub async fn list_addons(pool: &PgPool) -> Result<Vec<ServiceAddonRecord>, DbError> {
+        let rows = sqlx::query_as!(
+            ServiceAddonRecord,
+            r#"
+            SELECT
+                id,
+                code,
+                name,
+                addon_kind,
+                currency,
+                otc_amount,
+                mrc_amount,
+                is_active,
+                created_at,
+                updated_at
+            FROM service_addons
+            ORDER BY code ASC
+            "#,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
     pub async fn create_subscription_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _input: CreateSubscriptionInput,
+        tx: &mut Transaction<'_, Postgres>,
+        input: CreateSubscriptionInput,
     ) -> Result<SubscriptionRecord, DbError> {
-        todo!("implement CatalogRepo::create_subscription_in_tx")
+        if input.discount_amount.is_sign_negative() {
+            return Err(DbError::Validation(
+                "discount_amount must be non-negative".into(),
+            ));
+        }
+
+        let sub = sqlx::query_as!(
+            SubscriptionRecord,
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code,
+                customer_id,
+                service_location_id,
+                package_id,
+                status,
+                discount_amount,
+                effective_date
+            )
+            VALUES ($1, $2, $3, $4, 'draft', $5, $6)
+            RETURNING
+                id,
+                subscription_code,
+                customer_id,
+                service_location_id,
+                package_id,
+                status,
+                discount_amount,
+                effective_date,
+                created_at,
+                updated_at
+            "#,
+            input.subscription_code.as_str(),
+            input.customer_id,
+            input.service_location_id,
+            input.package_id,
+            input.discount_amount,
+            input.effective_date,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(map_catalog_pg_error)?;
+
+        for (addon_id, quantity) in input.addons {
+            if quantity <= 0 {
+                return Err(DbError::Validation(
+                    "addon quantity must be positive".into(),
+                ));
+            }
+            sqlx::query!(
+                r#"
+                INSERT INTO subscription_addons (subscription_id, addon_id, quantity)
+                VALUES ($1, $2, $3)
+                "#,
+                sub.id,
+                addon_id,
+                quantity,
+            )
+            .execute(&mut **tx)
+            .await
+            .map_err(map_catalog_pg_error)?;
+        }
+
+        sqlx::query!(
+            r#"
+            INSERT INTO subscription_status_history (
+                subscription_id,
+                from_status,
+                to_status,
+                effective_date,
+                reason,
+                changed_by,
+                request_id
+            )
+            VALUES ($1, NULL, 'draft', $2, 'subscription created', $3, $4)
+            "#,
+            sub.id,
+            input.effective_date,
+            input.changed_by,
+            input.request_id,
+        )
+        .execute(&mut **tx)
+        .await?;
+
+        Ok(sub)
     }
 
     pub async fn get_subscription_detail(
-        _pool: &PgPool,
-        _id: Uuid,
+        pool: &PgPool,
+        id: Uuid,
     ) -> Result<Option<SubscriptionDetail>, DbError> {
-        todo!("implement CatalogRepo::get_subscription_detail")
+        let subscription = sqlx::query_as!(
+            SubscriptionRecord,
+            r#"
+            SELECT
+                id,
+                subscription_code,
+                customer_id,
+                service_location_id,
+                package_id,
+                status,
+                discount_amount,
+                effective_date,
+                created_at,
+                updated_at
+            FROM subscriptions
+            WHERE id = $1
+            "#,
+            id,
+        )
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(subscription) = subscription else {
+            return Ok(None);
+        };
+
+        let addons = sqlx::query_as!(
+            SubscriptionAddonRecord,
+            r#"
+            SELECT id, subscription_id, addon_id, quantity, created_at
+            FROM subscription_addons
+            WHERE subscription_id = $1
+            ORDER BY created_at ASC
+            "#,
+            id,
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let status_history = sqlx::query_as!(
+            SubscriptionStatusHistoryRecord,
+            r#"
+            SELECT
+                id,
+                subscription_id,
+                from_status,
+                to_status,
+                effective_date,
+                reason,
+                changed_by,
+                request_id,
+                created_at
+            FROM subscription_status_history
+            WHERE subscription_id = $1
+            ORDER BY created_at ASC
+            "#,
+            id,
+        )
+        .fetch_all(pool)
+        .await?;
+
+        Ok(Some(SubscriptionDetail {
+            subscription,
+            addons,
+            status_history,
+        }))
     }
 
     pub async fn transition_subscription_in_tx(
-        _tx: &mut Transaction<'_, Postgres>,
-        _input: TransitionSubscriptionInput,
+        tx: &mut Transaction<'_, Postgres>,
+        input: TransitionSubscriptionInput,
     ) -> Result<Option<(SubscriptionRecord, SubscriptionRecord)>, DbError> {
-        todo!("implement CatalogRepo::transition_subscription_in_tx")
+        let existing = sqlx::query_as!(
+            SubscriptionRecord,
+            r#"
+            SELECT
+                id,
+                subscription_code,
+                customer_id,
+                service_location_id,
+                package_id,
+                status,
+                discount_amount,
+                effective_date,
+                created_at,
+                updated_at
+            FROM subscriptions
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+            input.subscription_id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        let Some(before) = existing else {
+            return Ok(None);
+        };
+
+        let current_status = SubscriptionStatus::parse(&before.status)
+            .map_err(|e| DbError::Validation(e.to_string()))?;
+        let next_status = current_status
+            .transition(input.target_status)
+            .map_err(|e| DbError::Validation(e.to_string()))?;
+
+        let after = sqlx::query_as!(
+            SubscriptionRecord,
+            r#"
+            UPDATE subscriptions
+            SET status = $2,
+                effective_date = $3,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING
+                id,
+                subscription_code,
+                customer_id,
+                service_location_id,
+                package_id,
+                status,
+                discount_amount,
+                effective_date,
+                created_at,
+                updated_at
+            "#,
+            input.subscription_id,
+            next_status.as_str(),
+            input.effective_date,
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+
+        sqlx::query!(
+            r#"
+            INSERT INTO subscription_status_history (
+                subscription_id,
+                from_status,
+                to_status,
+                effective_date,
+                reason,
+                changed_by,
+                request_id
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "#,
+            input.subscription_id,
+            current_status.as_str(),
+            next_status.as_str(),
+            input.effective_date,
+            input.reason,
+            input.changed_by,
+            input.request_id,
+        )
+        .execute(&mut **tx)
+        .await?;
+
+        Ok(Some((before, after)))
     }
 }
 
