@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod coa;
 pub mod crm_pipeline;
 pub mod customer;
+pub mod inventory;
 pub mod money;
 pub mod network;
 pub mod outbox;
@@ -60,6 +61,11 @@ pub use crm_pipeline::{
 pub use customer::{
     validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
     CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,
+};
+pub use inventory::{
+    calculate_stock_value, normalize_mac_address, normalize_serial_number, validate_cpe_transition,
+    CpeOwnership, CpeStatus, InventoryError, InventoryItemKind, WarehouseKind,
+    COA_INSTALLATION_COGS, COA_INVENTORY, COA_INVENTORY_GRNI, COA_INVENTORY_SCRAP_EXPENSE,
 };
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
 pub use network::{

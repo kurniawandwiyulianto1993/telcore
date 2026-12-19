@@ -24,6 +24,18 @@ pub use dunning::{
     CreatePromiseToPayInput, DunningCycleSummary, DunningExecutionRecord, DunningPolicyRecord,
     PromiseToPayRecord, RunDunningCycleInput, UpsertDunningPolicyInput,
 };
+pub mod inventory;
+
+pub use inventory::{
+    consume_consumable_stock, create_inventory_item, create_warehouse, list_inventory_items,
+    list_serialized_device_history, list_serialized_devices, list_stock_balances,
+    list_stock_ledger, list_warehouses, receive_consumable_stock, register_serialized_device,
+    transfer_consumable_stock, transition_serialized_device, ConsumeStockInput,
+    CreateInventoryItemInput, CreateWarehouseInput, InventoryItemRecord, ReceiveStockInput,
+    RegisterSerializedDeviceInput, SerializedDeviceHistoryRecord, SerializedDeviceRecord,
+    StockBalanceRecord, StockLedgerRecord, TransferStockInput, TransitionSerializedDeviceInput,
+    WarehouseRecord,
+};
 pub mod network;
 pub mod outbox;
 pub mod payments;
