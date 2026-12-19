@@ -1,6 +1,6 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -87,9 +87,57 @@ pub struct CidrPrefix {
     pub prefix_len: u8,
 }
 
+fn ipv4_mask(prefix_len: u8) -> u32 {
+    if prefix_len == 0 {
+        0
+    } else {
+        u32::MAX << (32 - prefix_len)
+    }
+}
+
+fn ipv6_mask(prefix_len: u8) -> u128 {
+    if prefix_len == 0 {
+        0
+    } else {
+        u128::MAX << (128 - prefix_len)
+    }
+}
+
 impl CidrPrefix {
-    pub fn parse(_input: &str) -> Result<Self, NetworkError> {
-        Err(NetworkError::InvalidCidr("not implemented".to_string()))
+    pub fn parse(input: &str) -> Result<Self, NetworkError> {
+        let trimmed = input.trim();
+        let (addr_str, len_str) = trimmed
+            .split_once('/')
+            .ok_or_else(|| NetworkError::InvalidCidr(trimmed.to_string()))?;
+
+        let addr: IpAddr = addr_str
+            .parse()
+            .map_err(|_| NetworkError::InvalidCidr(trimmed.to_string()))?;
+        let prefix_len: u8 = len_str
+            .parse()
+            .map_err(|_| NetworkError::InvalidCidr(trimmed.to_string()))?;
+
+        let network = match addr {
+            IpAddr::V4(v4) => {
+                if prefix_len > 32 {
+                    return Err(NetworkError::InvalidCidr(trimmed.to_string()));
+                }
+                let masked = u32::from(v4) & ipv4_mask(prefix_len);
+                IpAddr::V4(Ipv4Addr::from(masked))
+            }
+            IpAddr::V6(v6) => {
+                if prefix_len > 128 {
+                    return Err(NetworkError::InvalidCidr(trimmed.to_string()));
+                }
+                let masked = u128::from(v6) & ipv6_mask(prefix_len);
+                IpAddr::V6(Ipv6Addr::from(masked))
+            }
+        };
+
+        Ok(Self {
+            network,
+            prefix_len,
+        })
     }
 
     pub fn ip_version(&self) -> u8 {
@@ -103,37 +151,98 @@ impl CidrPrefix {
         format!("{}/{}", self.network, self.prefix_len)
     }
 
-    pub fn contains_prefix(&self, _child: &CidrPrefix) -> bool {
-        false
+    pub fn contains_prefix(&self, child: &CidrPrefix) -> bool {
+        if self.prefix_len > child.prefix_len {
+            return false;
+        }
+        match (self.network, child.network) {
+            (IpAddr::V4(parent_v4), IpAddr::V4(child_v4)) => {
+                let mask = ipv4_mask(self.prefix_len);
+                (u32::from(parent_v4) & mask) == (u32::from(child_v4) & mask)
+            }
+            (IpAddr::V6(parent_v6), IpAddr::V6(child_v6)) => {
+                let mask = ipv6_mask(self.prefix_len);
+                (u128::from(parent_v6) & mask) == (u128::from(child_v6) & mask)
+            }
+            _ => false,
+        }
     }
 
-    pub fn overlaps(&self, _other: &CidrPrefix) -> bool {
-        false
+    pub fn overlaps(&self, other: &CidrPrefix) -> bool {
+        self.contains_prefix(other) || other.contains_prefix(self)
     }
 
-    pub fn contains_ip(&self, _ip: IpAddr) -> bool {
-        false
+    pub fn contains_ip(&self, ip: IpAddr) -> bool {
+        let host_prefix = match ip {
+            IpAddr::V4(_) => Self {
+                network: ip,
+                prefix_len: 32,
+            },
+            IpAddr::V6(_) => Self {
+                network: ip,
+                prefix_len: 128,
+            },
+        };
+        self.contains_prefix(&host_prefix)
     }
 }
 
-pub fn validate_network_code(_raw: &str) -> Result<String, NetworkError> {
-    Err(NetworkError::InvalidCode("not implemented".to_string()))
+pub fn validate_network_code(raw: &str) -> Result<String, NetworkError> {
+    let normalized = raw.trim().to_ascii_uppercase();
+    if normalized.is_empty() || normalized.len() > 64 {
+        return Err(NetworkError::InvalidCode(raw.to_string()));
+    }
+    if !normalized
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(NetworkError::InvalidCode(raw.to_string()));
+    }
+    Ok(normalized)
 }
 
 pub fn validate_gps_coordinates(
-    _lat: Option<Decimal>,
-    _lon: Option<Decimal>,
+    lat: Option<Decimal>,
+    lon: Option<Decimal>,
 ) -> Result<(), NetworkError> {
-    Err(NetworkError::InvalidCoordinates {
-        lat: String::new(),
-        lon: String::new(),
-    })
+    match (lat, lon) {
+        (None, None) => Ok(()),
+        (Some(la), Some(lo)) => {
+            let min_lat = Decimal::from(-90);
+            let max_lat = Decimal::from(90);
+            let min_lon = Decimal::from(-180);
+            let max_lon = Decimal::from(180);
+            if la < min_lat || la > max_lat || lo < min_lon || lo > max_lon {
+                return Err(NetworkError::InvalidCoordinates {
+                    lat: la.to_string(),
+                    lon: lo.to_string(),
+                });
+            }
+            Ok(())
+        }
+        (la, lo) => Err(NetworkError::InvalidCoordinates {
+            lat: la.map(|v| v.to_string()).unwrap_or_default(),
+            lon: lo.map(|v| v.to_string()).unwrap_or_default(),
+        }),
+    }
 }
 
-pub fn validate_splitter_ratio(_raw: &str) -> Result<u32, NetworkError> {
-    Err(NetworkError::InvalidSplitterRatio(
-        "not implemented".to_string(),
-    ))
+pub fn validate_splitter_ratio(raw: &str) -> Result<u32, NetworkError> {
+    let trimmed = raw.trim();
+    let (lhs, rhs) = trimmed
+        .split_once(':')
+        .ok_or_else(|| NetworkError::InvalidSplitterRatio(trimmed.to_string()))?;
+    if lhs != "1" {
+        return Err(NetworkError::InvalidSplitterRatio(trimmed.to_string()));
+    }
+    let outputs: u32 = rhs
+        .parse()
+        .map_err(|_| NetworkError::InvalidSplitterRatio(trimmed.to_string()))?;
+    if matches!(outputs, 2 | 4 | 8 | 16 | 32 | 64) {
+        Ok(outputs)
+    } else {
+        Err(NetworkError::InvalidSplitterRatio(trimmed.to_string()))
+    }
 }
 
 #[cfg(test)]
@@ -177,7 +286,10 @@ mod tests {
 
     #[test]
     fn validates_gps_coordinates_splitter_ratios_and_codes() {
-        assert_eq!(validate_network_code(" pop-jkt-01 ").expect("code"), "POP-JKT-01");
+        assert_eq!(
+            validate_network_code(" pop-jkt-01 ").expect("code"),
+            "POP-JKT-01"
+        );
         assert!(validate_network_code(" ").is_err());
 
         assert_eq!(validate_splitter_ratio("1:8").expect("1:8"), 8);
