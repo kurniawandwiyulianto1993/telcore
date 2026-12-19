@@ -1,8 +1,9 @@
 use super::BillingError;
 use crate::Currency;
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,50 +188,414 @@ pub struct CoretaxExportSummary {
     pub efaktur_csv: String,
 }
 
+fn round4(val: Decimal) -> Decimal {
+    let mut r = val.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero);
+    r.rescale(4);
+    r
+}
+
+fn escape_xml(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn escape_csv(input: &str) -> String {
+    if input.contains(',') || input.contains('"') || input.contains('\n') {
+        format!("\"{}\"", input.replace('"', "\"\""))
+    } else {
+        input.to_string()
+    }
+}
+
+/// Determines initial status and whether manager approval is required for a billing adjustment.
+/// Credit Notes and SLA Restitutions exceeding `approval_threshold` MUST enter `PendingApproval`.
 pub fn determine_adjustment_initial_status(
-    _adj_type: AdjustmentType,
-    _amount: Decimal,
-    _approval_threshold: Decimal,
+    adj_type: AdjustmentType,
+    amount: Decimal,
+    approval_threshold: Decimal,
 ) -> (AdjustmentStatus, bool) {
-    unimplemented!("determine_adjustment_initial_status not implemented yet")
+    match adj_type {
+        AdjustmentType::CreditNote | AdjustmentType::SlaRestitution => {
+            if amount > approval_threshold {
+                (AdjustmentStatus::PendingApproval, true)
+            } else {
+                (AdjustmentStatus::Approved, false)
+            }
+        }
+        AdjustmentType::DebitNote => (AdjustmentStatus::Approved, false),
+    }
 }
 
+/// Computes exact proportional SLA restitution credit for downtime exceeding the SLA target.
 pub fn calculate_sla_restitution(
-    _input: &SlaRestitutionInput,
+    input: &SlaRestitutionInput,
 ) -> Result<SlaRestitutionCalculation, BillingError> {
-    Err(BillingError::InvalidInput(
-        "calculate_sla_restitution not implemented yet".to_string(),
-    ))
+    if input.mrc_amount < Decimal::ZERO {
+        return Err(BillingError::InvalidInput(
+            "mrc_amount must be non-negative".to_string(),
+        ));
+    }
+    if input.period_total_minutes == 0 {
+        return Err(BillingError::InvalidInput(
+            "period_total_minutes must be > 0".to_string(),
+        ));
+    }
+    let hundred = Decimal::from(100);
+    if input.sla_target_percent <= Decimal::ZERO || input.sla_target_percent > hundred {
+        return Err(BillingError::InvalidInput(
+            "sla_target_percent must be in (0, 100]".to_string(),
+        ));
+    }
+
+    let period_dec = Decimal::from(input.period_total_minutes);
+    let downtime_dec = Decimal::from(input.downtime_minutes);
+    let allowed = round4(period_dec * (hundred - input.sla_target_percent) / hundred);
+
+    if downtime_dec <= allowed {
+        return Ok(SlaRestitutionCalculation {
+            allowed_downtime_minutes: allowed,
+            excess_downtime_minutes: round4(Decimal::ZERO),
+            restitution_amount: round4(Decimal::ZERO),
+        });
+    }
+
+    let excess = round4(downtime_dec - allowed);
+    let raw_restitution = (input.mrc_amount * excess) / period_dec;
+    let capped = raw_restitution.min(input.mrc_amount);
+
+    Ok(SlaRestitutionCalculation {
+        allowed_downtime_minutes: allowed,
+        excess_downtime_minutes: excess,
+        restitution_amount: round4(capped),
+    })
 }
 
+/// Computes flexible Indonesian VAT (PPN) breakdown supporting exclusive/inclusive pricing
+/// and Standard vs DPP Nilai Lain (e.g. 11/12 * 12% = 11% effective per PMK 131/2024).
 pub fn calculate_tax_breakdown(
-    _amount: Decimal,
-    _rule: &TaxRule,
+    amount: Decimal,
+    rule: &TaxRule,
 ) -> Result<FlexibleTaxBreakdown, BillingError> {
-    Err(BillingError::InvalidInput(
-        "calculate_tax_breakdown not implemented yet".to_string(),
-    ))
+    if amount < Decimal::ZERO {
+        return Err(BillingError::InvalidInput(
+            "taxable amount must be non-negative".to_string(),
+        ));
+    }
+    if rule.vat_rate < Decimal::ZERO || rule.vat_rate > Decimal::ONE {
+        return Err(BillingError::InvalidInput(
+            "vat_rate must be between 0 and 1".to_string(),
+        ));
+    }
+    if rule.dpp_numerator <= 0 || rule.dpp_denominator <= 0 {
+        return Err(BillingError::InvalidInput(
+            "dpp_numerator and dpp_denominator must be > 0".to_string(),
+        ));
+    }
+
+    let num = Decimal::from(rule.dpp_numerator);
+    let den = Decimal::from(rule.dpp_denominator);
+
+    let effective_rate = match rule.dpp_mode {
+        DppMode::Standard => rule.vat_rate,
+        DppMode::NilaiLain => (rule.vat_rate * num) / den,
+    };
+
+    match rule.tax_mode {
+        TaxMode::Exclusive => {
+            let gross_base = round4(amount);
+            let dpp = match rule.dpp_mode {
+                DppMode::Standard => gross_base,
+                DppMode::NilaiLain => round4((gross_base * num) / den),
+            };
+            let vat_amount = round4(dpp * rule.vat_rate);
+            let total_with_vat = round4(gross_base + vat_amount);
+            Ok(FlexibleTaxBreakdown {
+                gross_base,
+                dpp,
+                vat_amount,
+                total_with_vat,
+            })
+        }
+        TaxMode::Inclusive => {
+            let total_with_vat = round4(amount);
+            let gross_base = round4(total_with_vat / (Decimal::ONE + effective_rate));
+            let dpp = match rule.dpp_mode {
+                DppMode::Standard => gross_base,
+                DppMode::NilaiLain => round4((gross_base * num) / den),
+            };
+            let vat_amount = round4(total_with_vat - gross_base);
+            Ok(FlexibleTaxBreakdown {
+                gross_base,
+                dpp,
+                vat_amount,
+                total_with_vat,
+            })
+        }
+    }
 }
 
+/// Builds a Coretax XML (`<TaxInvoiceBulk>`) and e-Faktur CSV export separating NPWP customers
+/// (individual tax invoices) from non-NPWP customers (Digunggung summary).
 pub fn build_coretax_export(
-    _tax_period_ym: &str,
-    _seller_npwp: &str,
-    _seller_name: &str,
-    _entries: &[TaxSubledgerEntry],
+    tax_period_ym: &str,
+    seller_npwp: &str,
+    seller_name: &str,
+    entries: &[TaxSubledgerEntry],
 ) -> Result<CoretaxExportSummary, BillingError> {
-    Err(BillingError::InvalidInput(
-        "build_coretax_export not implemented yet".to_string(),
-    ))
+    let period = tax_period_ym.trim();
+    if period.len() != 7 || period.as_bytes()[4] != b'-' {
+        return Err(BillingError::InvalidInput(
+            "tax_period_ym must follow YYYY-MM format".to_string(),
+        ));
+    }
+    let clean_seller_npwp: String = seller_npwp.chars().filter(|c| c.is_ascii_digit()).collect();
+    if clean_seller_npwp.len() != 15 && clean_seller_npwp.len() != 16 {
+        return Err(BillingError::InvalidInput(
+            "seller_npwp must contain 15 or 16 digits".to_string(),
+        ));
+    }
+
+    let mut npwp_entries = Vec::new();
+    let mut non_npwp_entries = Vec::new();
+
+    for entry in entries {
+        let clean_npwp = entry
+            .customer_npwp
+            .as_deref()
+            .map(|s| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>())
+            .filter(|s| s.len() == 15 || s.len() == 16);
+        if let Some(tin) = clean_npwp {
+            npwp_entries.push((entry, tin));
+        } else {
+            non_npwp_entries.push(entry);
+        }
+    }
+
+    let mut npwp_dpp_total = round4(Decimal::ZERO);
+    let mut npwp_vat_total = round4(Decimal::ZERO);
+    for (e, _) in &npwp_entries {
+        npwp_dpp_total = round4(npwp_dpp_total + e.dpp_amount);
+        npwp_vat_total = round4(npwp_vat_total + e.vat_amount);
+    }
+
+    let mut non_npwp_dpp_total = round4(Decimal::ZERO);
+    let mut non_npwp_vat_total = round4(Decimal::ZERO);
+    for e in &non_npwp_entries {
+        non_npwp_dpp_total = round4(non_npwp_dpp_total + e.dpp_amount);
+        non_npwp_vat_total = round4(non_npwp_vat_total + e.vat_amount);
+    }
+
+    let grand_dpp_total = round4(npwp_dpp_total + non_npwp_dpp_total);
+    let grand_vat_total = round4(npwp_vat_total + non_npwp_vat_total);
+
+    // Build Coretax XML
+    let mut xml = String::new();
+    xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    xml.push_str("<TaxInvoiceBulk>\n");
+    xml.push_str(&format!(
+        "  <TIN>{}</TIN>\n",
+        escape_xml(&clean_seller_npwp)
+    ));
+    xml.push_str(&format!(
+        "  <SellerName>{}</SellerName>\n",
+        escape_xml(seller_name)
+    ));
+    xml.push_str(&format!(
+        "  <TaxPeriod>{}</TaxPeriod>\n",
+        escape_xml(period)
+    ));
+    xml.push_str("  <ListOfTaxInvoice>\n");
+    for (e, tin) in &npwp_entries {
+        xml.push_str("    <TaxInvoice>\n");
+        xml.push_str(&format!(
+            "      <TaxInvoiceDate>{}</TaxInvoiceDate>\n",
+            e.issue_date.format("%Y-%m-%d")
+        ));
+        xml.push_str("      <TaxInvoiceOpt>Normal</TaxInvoiceOpt>\n");
+        xml.push_str("      <TrxCode>01</TrxCode>\n");
+        xml.push_str(&format!(
+            "      <RefDesc>{}</RefDesc>\n",
+            escape_xml(&e.invoice_number)
+        ));
+        xml.push_str(&format!("      <BuyerTin>{}</BuyerTin>\n", escape_xml(tin)));
+        xml.push_str(&format!(
+            "      <BuyerName>{}</BuyerName>\n",
+            escape_xml(&e.customer_name)
+        ));
+        xml.push_str(&format!(
+            "      <GrossBase>{}</GrossBase>\n",
+            round4(e.net_base_amount)
+        ));
+        xml.push_str(&format!(
+            "      <OtherTaxBase>{}</OtherTaxBase>\n",
+            round4(e.dpp_amount)
+        ));
+        xml.push_str(&format!("      <VAT>{}</VAT>\n", round4(e.vat_amount)));
+        xml.push_str("    </TaxInvoice>\n");
+    }
+    xml.push_str("  </ListOfTaxInvoice>\n");
+
+    xml.push_str("  <DigunggungSummary>\n");
+    xml.push_str("    <BuyerTin>0000000000000000</BuyerTin>\n");
+    xml.push_str(&format!(
+        "    <DocumentCount>{}</DocumentCount>\n",
+        non_npwp_entries.len()
+    ));
+    xml.push_str(&format!(
+        "    <TotalTaxBase>{}</TotalTaxBase>\n",
+        non_npwp_dpp_total
+    ));
+    xml.push_str(&format!(
+        "    <TotalVAT>{}</TotalVAT>\n",
+        non_npwp_vat_total
+    ));
+    xml.push_str("  </DigunggungSummary>\n");
+
+    xml.push_str("  <Summary>\n");
+    xml.push_str(&format!(
+        "    <NpwpDocumentCount>{}</NpwpDocumentCount>\n",
+        npwp_entries.len()
+    ));
+    xml.push_str(&format!(
+        "    <NonNpwpDocumentCount>{}</NonNpwpDocumentCount>\n",
+        non_npwp_entries.len()
+    ));
+    xml.push_str(&format!(
+        "    <GrandTotalTaxBase>{}</GrandTotalTaxBase>\n",
+        grand_dpp_total
+    ));
+    xml.push_str(&format!(
+        "    <GrandTotalVAT>{}</GrandTotalVAT>\n",
+        grand_vat_total
+    ));
+    xml.push_str("  </Summary>\n");
+    xml.push_str("</TaxInvoiceBulk>\n");
+
+    // Build e-Faktur CSV
+    let mut csv = String::new();
+    csv.push_str("FK,KD_JENIS_TRANSAKSI,FG_PENGGANTI,NOMOR_FAKTUR,MASA_PAJAK,TAHUN_PAJAK,TANGGAL_FAKTUR,NPWP,NAMA,JUMLAH_DPP,JUMLAH_PPN,REFERENSI\n");
+    let year = &period[0..4];
+    let month = &period[5..7];
+    for (e, tin) in &npwp_entries {
+        csv.push_str(&format!(
+            "FK,01,0,,{},{},{},{},{},{},{},{}\n",
+            month,
+            year,
+            e.issue_date.format("%d/%m/%Y"),
+            tin,
+            escape_csv(&e.customer_name),
+            round4(e.dpp_amount),
+            round4(e.vat_amount),
+            escape_csv(&e.invoice_number),
+        ));
+    }
+    if !non_npwp_entries.is_empty() {
+        csv.push_str(&format!(
+            "DIGUNGGUNG,{},{},{},{},{}\n",
+            month,
+            year,
+            non_npwp_entries.len(),
+            non_npwp_dpp_total,
+            non_npwp_vat_total,
+        ));
+    }
+
+    Ok(CoretaxExportSummary {
+        tax_period_ym: period.to_string(),
+        seller_npwp: clean_seller_npwp,
+        seller_name: seller_name.to_string(),
+        npwp_entry_count: npwp_entries.len(),
+        non_npwp_entry_count: non_npwp_entries.len(),
+        npwp_dpp_total,
+        npwp_vat_total,
+        non_npwp_dpp_total,
+        non_npwp_vat_total,
+        grand_dpp_total,
+        grand_vat_total,
+        xml_payload: xml,
+        efaktur_csv: csv,
+    })
 }
 
+fn extract_xml_tag<'a>(xml: &'a str, tag: &str) -> Result<&'a str, BillingError> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml
+        .find(&open)
+        .ok_or_else(|| BillingError::InvalidInput(format!("missing XML tag <{tag}>")))?
+        + open.len();
+    let end = xml[start..]
+        .find(&close)
+        .ok_or_else(|| BillingError::InvalidInput(format!("missing closing XML tag </{tag}>")))?
+        + start;
+    Ok(xml[start..end].trim())
+}
+
+/// Validates Coretax XML structural schema and verifies 100% reconciliation of GrandTotalTaxBase
+/// and GrandTotalVAT against the expected sub-ledger totals.
 pub fn validate_coretax_xml(
-    _xml: &str,
-    _expected_dpp: Decimal,
-    _expected_vat: Decimal,
+    xml: &str,
+    expected_dpp: Decimal,
+    expected_vat: Decimal,
 ) -> Result<(), BillingError> {
-    Err(BillingError::InvalidInput(
-        "validate_coretax_xml not implemented yet".to_string(),
-    ))
+    for required in [
+        "<TaxInvoiceBulk>",
+        "</TaxInvoiceBulk>",
+        "<ListOfTaxInvoice>",
+        "</ListOfTaxInvoice>",
+        "<DigunggungSummary>",
+        "</DigunggungSummary>",
+        "<Summary>",
+        "</Summary>",
+    ] {
+        if !xml.contains(required) {
+            return Err(BillingError::InvalidInput(format!(
+                "Coretax XML missing required element {required}"
+            )));
+        }
+    }
+
+    let tin = extract_xml_tag(xml, "TIN")?;
+    if (tin.len() != 15 && tin.len() != 16) || !tin.chars().all(|c| c.is_ascii_digit()) {
+        return Err(BillingError::InvalidInput(
+            "Coretax XML <TIN> must be 15 or 16 digits".to_string(),
+        ));
+    }
+
+    let dpp_str = extract_xml_tag(xml, "GrandTotalTaxBase")?;
+    let vat_str = extract_xml_tag(xml, "GrandTotalVAT")?;
+    let actual_dpp = Decimal::from_str(dpp_str).map_err(|e| {
+        BillingError::InvalidInput(format!("invalid <GrandTotalTaxBase> decimal: {e}"))
+    })?;
+    let actual_vat = Decimal::from_str(vat_str)
+        .map_err(|e| BillingError::InvalidInput(format!("invalid <GrandTotalVAT> decimal: {e}")))?;
+
+    if round4(actual_dpp) != round4(expected_dpp) {
+        return Err(BillingError::InvalidInput(format!(
+            "Coretax XML DPP mismatch: xml={} vs subledger={}",
+            round4(actual_dpp),
+            round4(expected_dpp)
+        )));
+    }
+    if round4(actual_vat) != round4(expected_vat) {
+        return Err(BillingError::InvalidInput(format!(
+            "Coretax XML VAT mismatch: xml={} vs subledger={}",
+            round4(actual_vat),
+            round4(expected_vat)
+        )));
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -277,9 +642,6 @@ mod tests {
 
     #[test]
     fn sla_restitution_computes_exact_proportional_credit_for_excess_downtime() {
-        // 30-day month = 43,200 minutes. SLA 99.5% => allowed downtime = 216 minutes.
-        // Actual downtime = 1,296 minutes => excess = 1,080 minutes = 2.5% of month.
-        // MRC = 1,000,000.0000 => restitution = 25,000.0000 exact.
         let calc = calculate_sla_restitution(&SlaRestitutionInput {
             mrc_amount: Decimal::from_str("1000000.0000").expect("mrc"),
             currency: Currency::IDR,
@@ -292,7 +654,6 @@ mod tests {
         assert_eq!(calc.excess_downtime_minutes.to_string(), "1080.0000");
         assert_eq!(calc.restitution_amount.to_string(), "25000.0000");
 
-        // Downtime within SLA target => 0.0000 restitution
         let within = calculate_sla_restitution(&SlaRestitutionInput {
             mrc_amount: Decimal::from_str("1000000.0000").expect("mrc"),
             currency: Currency::IDR,
@@ -306,7 +667,6 @@ mod tests {
 
     #[test]
     fn flexible_tax_supports_exclusive_inclusive_and_dpp_nilai_lain() {
-        // 1. PPN 12% Exclusive with DPP Nilai Lain (11/12) => effective 11%
         let nilai_lain = TaxRule {
             tax_mode: TaxMode::Exclusive,
             dpp_mode: DppMode::NilaiLain,
@@ -324,7 +684,6 @@ mod tests {
         assert_eq!(b1.vat_amount.to_string(), "132000.0000");
         assert_eq!(b1.total_with_vat.to_string(), "1332000.0000");
 
-        // 2. PPN 11% Inclusive Standard on 1,110,000 => base 1,000,000 + VAT 110,000
         let inclusive_11 = TaxRule {
             tax_mode: TaxMode::Inclusive,
             dpp_mode: DppMode::Standard,
@@ -399,7 +758,6 @@ mod tests {
         )
         .expect("valid xml");
 
-        // Tampered expected VAT must fail validation
         assert!(validate_coretax_xml(
             &export.xml_payload,
             export.grand_dpp_total,

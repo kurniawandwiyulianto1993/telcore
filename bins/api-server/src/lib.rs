@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use metrics_exporter_prometheus::PrometheusHandle;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -17,13 +17,18 @@ use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use telcore_core::{
-    generate_refresh_token, hash_refresh_token, validate_customer_identity, validate_storage_key,
-    verify_password, verify_webhook_signature, AddonKind, AuthContext, AuthzError, BranchCode,
-    CatalogCode, ContactPerson, CustomerCode, CustomerType, JwtService, LoginRateLimiter,
-    PaymentChannel, RateLimitDecision, SecretString, SlaTier, SubscriptionStatus, TraceId,
-    TRACE_ID_HEADER,
+    calculate_sla_restitution, generate_refresh_token, hash_refresh_token,
+    validate_customer_identity, validate_storage_key, verify_password, verify_webhook_signature,
+    AddonKind, AdjustmentType, AuthContext, AuthzError, BranchCode, CatalogCode, ContactPerson,
+    Currency, CustomerCode, CustomerType, DppMode, JwtService, LoginRateLimiter, PaymentChannel,
+    RateLimitDecision, SecretString, SlaRestitutionInput, SlaTier, SubscriptionStatus, TaxMode,
+    TraceId, TRACE_ID_HEADER,
 };
 use telcore_db::{
+    adjustments_tax::{
+        AdjustmentRepo, CreateAdjustmentInput, DecideAdjustmentInput, TaxConfigRepo,
+        UpsertTaxConfigInput,
+    },
     audit::{AuditLogFilter, AuditRepo, NewAuditLog},
     auth::{AuthRepo, RefreshRotationOutcome},
     branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
@@ -292,6 +297,24 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/customers/{id}/deposit",
             get(get_customer_deposit_handler),
         )
+        .route(
+            "/api/v1/tax-configs/active",
+            get(get_active_tax_config_handler),
+        )
+        .route("/api/v1/tax-configs", post(upsert_tax_config_handler))
+        .route(
+            "/api/v1/invoices/{id}/adjustments",
+            post(create_billing_adjustment_handler),
+        )
+        .route(
+            "/api/v1/invoices/{id}/receivable",
+            get(get_invoice_receivable_handler),
+        )
+        .route(
+            "/api/v1/adjustments/{id}/decision",
+            post(decide_billing_adjustment_handler),
+        )
+        .route("/api/v1/tax/coretax-export", get(export_coretax_handler))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -402,6 +425,12 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/invoices/{id}/manual-payments") => Some("payment:write"),
         ("POST", "/api/v1/payments/{id}/verify") => Some("payment:verify"),
         ("GET", "/api/v1/customers/{id}/deposit") => Some("payment:read"),
+        ("GET", "/api/v1/tax-configs/active") => Some("tax:read"),
+        ("POST", "/api/v1/tax-configs") => Some("tax:write"),
+        ("GET", "/api/v1/tax/coretax-export") => Some("tax:export"),
+        ("POST", "/api/v1/invoices/{id}/adjustments") => Some("adjustment:write"),
+        ("GET", "/api/v1/invoices/{id}/receivable") => Some("adjustment:read"),
+        ("POST", "/api/v1/adjustments/{id}/decision") => Some("adjustment:approve"),
         _ => Some("admin:unknown"),
     }
 }
@@ -2412,6 +2441,305 @@ async fn get_customer_deposit_handler(
         }),
     )
         .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpsertTaxConfigRequest {
+    pub code: String,
+    pub name: String,
+    pub tax_mode: String,
+    pub dpp_mode: String,
+    pub vat_rate: Decimal,
+    pub dpp_numerator: i32,
+    pub dpp_denominator: i32,
+    pub credit_note_approval_threshold: Decimal,
+    pub seller_npwp: String,
+    pub seller_name: String,
+    pub effective_from: NaiveDate,
+    pub effective_to: Option<NaiveDate>,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateBillingAdjustmentRequest {
+    pub adjustment_type: String,
+    pub amount: Option<Decimal>,
+    pub reason: String,
+    pub sla_target_percent: Option<Decimal>,
+    pub sla_downtime_minutes: Option<i32>,
+    pub sla_period_minutes: Option<i32>,
+    pub sla_mrc_amount: Option<Decimal>,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DecideAdjustmentRequest {
+    pub approve: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CoretaxExportQuery {
+    pub period: String,
+    pub tax_config_code: Option<String>,
+}
+
+async fn get_active_tax_config_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match TaxConfigRepo::get_active(pool).await {
+        Ok(cfg) => (StatusCode::OK, Json(cfg)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn upsert_tax_config_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Json(payload): Json<UpsertTaxConfigRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let tax_mode = match TaxMode::parse(&payload.tax_mode) {
+        Ok(m) => m,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+    let dpp_mode = match DppMode::parse(&payload.dpp_mode) {
+        Ok(m) => m,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+
+    let record = match TaxConfigRepo::upsert_config(
+        pool,
+        UpsertTaxConfigInput {
+            code: payload.code,
+            name: payload.name,
+            tax_mode,
+            dpp_mode,
+            vat_rate: payload.vat_rate,
+            dpp_numerator: payload.dpp_numerator,
+            dpp_denominator: payload.dpp_denominator,
+            credit_note_approval_threshold: payload.credit_note_approval_threshold,
+            seller_npwp: payload.seller_npwp,
+            seller_name: payload.seller_name,
+            effective_from: payload.effective_from,
+            effective_to: payload.effective_to,
+            is_active: payload.is_active,
+        },
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => return map_db_error(err),
+    };
+
+    let _ = AuditRepo::append(
+        pool,
+        NewAuditLog {
+            actor_id: Some(auth_ctx.user_id),
+            actor_username: Some(auth_ctx.username),
+            branch_id: None,
+            action: "tax_config.upserted".to_string(),
+            resource_type: "tax_configuration".to_string(),
+            resource_id: record.id.to_string(),
+            ip_address: None,
+            request_id: trace_id.as_str().to_string(),
+            before_payload: None,
+            after_payload: serde_json::to_value(&record).ok(),
+        },
+    )
+    .await;
+
+    (StatusCode::CREATED, Json(record)).into_response()
+}
+
+async fn create_billing_adjustment_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(invoice_id): Path<Uuid>,
+    Json(payload): Json<CreateBillingAdjustmentRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let adjustment_type = match AdjustmentType::parse(&payload.adjustment_type) {
+        Ok(t) => t,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+
+    let resolved_amount = match payload.amount {
+        Some(a) => a,
+        None if adjustment_type == AdjustmentType::SlaRestitution => {
+            let (Some(mrc), Some(target), Some(downtime), Some(period)) = (
+                payload.sla_mrc_amount,
+                payload.sla_target_percent,
+                payload.sla_downtime_minutes,
+                payload.sla_period_minutes,
+            ) else {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "sla_restitution requires either amount or sla_mrc_amount + sla_target_percent + sla_downtime_minutes + sla_period_minutes",
+                );
+            };
+            if downtime < 0 || period <= 0 {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "invalid SLA downtime or period minutes",
+                );
+            }
+            match calculate_sla_restitution(&SlaRestitutionInput {
+                mrc_amount: mrc,
+                currency: Currency::IDR,
+                sla_target_percent: target,
+                downtime_minutes: downtime as u32,
+                period_total_minutes: period as u32,
+            }) {
+                Ok(calc) => calc.restitution_amount,
+                Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            }
+        }
+        None => {
+            return error_response(StatusCode::BAD_REQUEST, "amount is required");
+        }
+    };
+
+    let record = match AdjustmentRepo::create_adjustment(
+        pool,
+        CreateAdjustmentInput {
+            invoice_id,
+            adjustment_type,
+            amount: resolved_amount,
+            reason: payload.reason,
+            sla_target_percent: payload.sla_target_percent,
+            sla_downtime_minutes: payload.sla_downtime_minutes,
+            sla_period_minutes: payload.sla_period_minutes,
+            idempotency_key: payload.idempotency_key,
+            created_by: Some(auth_ctx.user_id),
+            trace_id: trace_id.as_str().to_string(),
+        },
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => return map_db_error(err),
+    };
+
+    let _ = AuditRepo::append(
+        pool,
+        NewAuditLog {
+            actor_id: Some(auth_ctx.user_id),
+            actor_username: Some(auth_ctx.username),
+            branch_id: None,
+            action: "billing_adjustment.created".to_string(),
+            resource_type: "billing_adjustment".to_string(),
+            resource_id: record.id.to_string(),
+            ip_address: None,
+            request_id: trace_id.as_str().to_string(),
+            before_payload: None,
+            after_payload: serde_json::to_value(&record).ok(),
+        },
+    )
+    .await;
+
+    (StatusCode::CREATED, Json(record)).into_response()
+}
+
+async fn get_invoice_receivable_handler(
+    State(state): State<AppState>,
+    Path(invoice_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AdjustmentRepo::get_invoice_receivable_summary(pool, invoice_id).await {
+        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn decide_billing_adjustment_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(adjustment_id): Path<Uuid>,
+    Json(payload): Json<DecideAdjustmentRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let record = match AdjustmentRepo::decide_adjustment(
+        pool,
+        DecideAdjustmentInput {
+            adjustment_id,
+            approve: payload.approve,
+            decided_by: auth_ctx.user_id,
+            notes: payload.notes,
+            trace_id: trace_id.as_str().to_string(),
+        },
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(err) => return map_db_error(err),
+    };
+
+    let action = if payload.approve {
+        "billing_adjustment.approved"
+    } else {
+        "billing_adjustment.rejected"
+    };
+    let _ = AuditRepo::append(
+        pool,
+        NewAuditLog {
+            actor_id: Some(auth_ctx.user_id),
+            actor_username: Some(auth_ctx.username),
+            branch_id: None,
+            action: action.to_string(),
+            resource_type: "billing_adjustment".to_string(),
+            resource_id: record.id.to_string(),
+            ip_address: None,
+            request_id: trace_id.as_str().to_string(),
+            before_payload: None,
+            after_payload: serde_json::to_value(&record).ok(),
+        },
+    )
+    .await;
+
+    (StatusCode::OK, Json(record)).into_response()
+}
+
+async fn export_coretax_handler(
+    State(state): State<AppState>,
+    Query(query): Query<CoretaxExportQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AdjustmentRepo::generate_coretax_export(
+        pool,
+        &query.period,
+        query.tax_config_code.as_deref(),
+    )
+    .await
+    {
+        Ok(export) => (StatusCode::OK, Json(export)).into_response(),
+        Err(err) => map_db_error(err),
+    }
 }
 
 #[cfg(test)]
