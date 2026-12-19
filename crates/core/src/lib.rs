@@ -5,6 +5,7 @@ pub mod branch;
 pub mod catalog;
 pub mod customer;
 pub mod money;
+pub mod network;
 pub mod outbox;
 pub mod rbac;
 pub mod secret;
@@ -45,6 +46,10 @@ pub use customer::{
     CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,
 };
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
+pub use network::{
+    validate_gps_coordinates, validate_network_code, validate_splitter_ratio, AllocationKind,
+    CidrPrefix, DeviceRole, IpamPurpose, NetworkError,
+};
 pub use outbox::OutboxRetryPolicy;
 pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};
 pub use secret::{
