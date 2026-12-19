@@ -79,6 +79,7 @@ dependencies = [
  "http-body-util",
  "metrics",
  "metrics-exporter-prometheus",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",

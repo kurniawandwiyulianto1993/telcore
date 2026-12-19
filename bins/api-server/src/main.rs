@@ -27,6 +27,9 @@ async fn main() -> anyhow::Result<()> {
     events
         .ensure_stream("TELCORE_PLATFORM", vec!["telcore.platform.>".to_string()])
         .await?;
+    events
+        .ensure_stream("TELCORE_CRM", vec!["telcore.crm.>".to_string()])
+        .await?;
 
     let dispatcher = OutboxDispatcher::new(db.clone(), OutboxRetryPolicy::default());
     let dispatcher_bus = events.clone();
