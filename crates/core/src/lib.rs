@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod branch;
+pub mod catalog;
 pub mod customer;
 pub mod money;
 pub mod outbox;
@@ -12,6 +13,9 @@ pub use auth::{
     AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
 };
 pub use branch::{validate_branch_name, BranchCode, BranchError};
+pub use catalog::{
+    validate_package_spec, AddonKind, CatalogCode, CatalogError, SlaTier, SubscriptionStatus,
+};
 pub use customer::{
     validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
     CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,

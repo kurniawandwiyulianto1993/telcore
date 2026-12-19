@@ -230,6 +230,21 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/customers/{id}/documents",
             post(add_customer_document_handler),
         )
+        .route(
+            "/api/v1/packages",
+            post(create_package_handler).get(list_packages_handler),
+        )
+        .route("/api/v1/packages/{id}", axum::routing::patch(update_package_handler))
+        .route(
+            "/api/v1/addons",
+            post(create_addon_handler).get(list_addons_handler),
+        )
+        .route("/api/v1/subscriptions", post(create_subscription_handler))
+        .route("/api/v1/subscriptions/{id}", get(get_subscription_handler))
+        .route(
+            "/api/v1/subscriptions/{id}/transition",
+            post(transition_subscription_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -1462,6 +1477,49 @@ async fn add_customer_document_handler(
     (StatusCode::CREATED, Json(doc)).into_response()
 }
 
+async fn create_package_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement create_package_handler")
+}
+
+async fn list_packages_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement list_packages_handler")
+}
+
+async fn update_package_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement update_package_handler")
+}
+
+async fn create_addon_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement create_addon_handler")
+}
+
+async fn list_addons_handler(State(_state): State<AppState>) -> Response {
+    todo!("implement list_addons_handler")
+}
+
+async fn create_subscription_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement create_subscription_handler")
+}
+
+async fn get_subscription_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+) -> Response {
+    todo!("implement get_subscription_handler")
+}
+
+async fn transition_subscription_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement transition_subscription_handler")
+}
+
 async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -2490,4 +2548,276 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["id"], cust_id);
     }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn catalog_pricing_rbac_audit_and_subscription_state_machine_http(pool: PgPool) {
+        let branch = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("MDN-SUB").expect("code"),
+                name: "Cabang Medan Sub".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("branch");
+
+        let pw_hash =
+            hash_password(&SecretString::new("CatalogPass#2026").expect("pw")).expect("hash");
+
+        let _admin = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "cat.admin".to_string(),
+                email: "cat.admin@telcore.id".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Catalog Admin".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let _sales = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "cat.sales".to_string(),
+                email: "cat.sales@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Sales CS".to_string(),
+                role_slugs: vec!["sales_cs".to_string()],
+                branch_ids: vec![branch.id],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("sales");
+
+        let state = AppState::with_default_limiter(
+            Some(pool),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        );
+
+        let login = |id: &str| {
+            let st = state.clone();
+            let body = serde_json::json!({"identifier": id, "password": "CatalogPass#2026"})
+                .to_string();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(body))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                serde_json::from_slice::<TokenResponse>(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tokens")
+            }
+        };
+
+        let admin_bearer = format!("Bearer {}", login("cat.admin").await.access_token);
+        let sales_bearer = format!("Bearer {}", login("cat.sales").await.access_token);
+
+        // 1. Admin creates package & add-on
+        let pkg_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/packages")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &admin_bearer)
+                    .body(Body::from(
+                        r#"{"code":"HOME-100M","name":"Home 100Mbps","download_mbps":100,"upload_mbps":50,"burst_ratio":"120M/60M","otc_amount":"250000.0000","mrc_amount":"350000.0000","sla_tier":"silver","radius_profile":"pppoe-100m"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pkg_resp.status(), StatusCode::CREATED);
+        let pkg: serde_json::Value = serde_json::from_slice(
+            &pkg_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("pkg");
+        let pkg_id = pkg["id"].as_str().expect("id").to_string();
+
+        // 2. Sales & CS attempting to modify package price -> 403 Forbidden + recorded in audit_logs
+        let denied_trace = "trace-sales-price-denied-001";
+        let sales_patch = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/api/v1/packages/{pkg_id}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .header(TRACE_ID_HEADER, denied_trace)
+                    .body(Body::from(r#"{"mrc_amount":"100000.0000"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sales_patch.status(), StatusCode::FORBIDDEN);
+
+        // Verify denial was recorded in audit_logs
+        let denied_audit = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/audit-logs?request_id={denied_trace}"))
+                    .header(header::AUTHORIZATION, &admin_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(denied_audit.status(), StatusCode::OK);
+        let denied_rows: Vec<serde_json::Value> = serde_json::from_slice(
+            &denied_audit.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("rows");
+        assert_eq!(denied_rows.len(), 1);
+        assert_eq!(denied_rows[0]["action"], "rbac.permission_denied");
+
+        // 3. Create customer & service location
+        let cust_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/customers")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        r#"{"customer_code":"CUST-SUB-01","customer_type":"residential","full_name":"Tono","nik":"1271012345678911","phone":"081234560000","billing_address":"Jl. Setiabudi 5"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cust_resp.status(), StatusCode::CREATED);
+        let cust: serde_json::Value = serde_json::from_slice(
+            &cust_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("cust");
+        let cust_id = cust["id"].as_str().expect("id").to_string();
+
+        let loc_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/customers/{cust_id}/service-locations"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "branch_id": branch.id,
+                            "site_label": "Rumah",
+                            "installation_address": "Jl. Setiabudi 5"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(loc_resp.status(), StatusCode::CREATED);
+        let loc: serde_json::Value = serde_json::from_slice(
+            &loc_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("loc");
+        let loc_id = loc["id"].as_str().expect("id").to_string();
+
+        // 4. Sales & CS attempting unauthorized discount > 0 -> 403 Forbidden
+        let unauth_disc = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/subscriptions")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "subscription_code": "SUB-DISC-01",
+                            "customer_id": cust_id,
+                            "service_location_id": loc_id,
+                            "package_id": pkg_id,
+                            "discount_amount": "50000.0000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(unauth_disc.status(), StatusCode::FORBIDDEN);
+
+        // 5. Sales & CS creates subscription with zero discount -> 201 Created (Draft)
+        let sub_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/subscriptions")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "subscription_code": "SUB-OK-01",
+                            "customer_id": cust_id,
+                            "service_location_id": loc_id,
+                            "package_id": pkg_id,
+                            "discount_amount": "0"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sub_resp.status(), StatusCode::CREATED);
+        let sub: serde_json::Value = serde_json::from_slice(
+            &sub_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("sub");
+        let sub_id = sub["id"].as_str().expect("id").to_string();
+
+        // 6. Illegal transition Draft -> Active rejected with 400 Bad Request
+        let bad_trans = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/subscriptions/{sub_id}/transition"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(r#"{"target_status":"active"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bad_trans.status(), StatusCode::BAD_REQUEST);
+
+        // 7. Legal transition Draft -> Survey -> 200 OK
+        let ok_trans = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/subscriptions/{sub_id}/transition"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(r#"{"target_status":"survey","reason":"scheduled survey"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ok_trans.status(), StatusCode::OK);
+    }
+
 }
