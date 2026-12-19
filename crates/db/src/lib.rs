@@ -5,7 +5,16 @@ pub mod auth;
 pub mod billing;
 pub mod branches;
 pub mod catalog;
+pub mod crm_pipeline;
 pub mod customers;
+
+pub use crm_pipeline::{
+    calculate_subscription_early_termination, check_odp_coverage, convert_lead_to_subscription,
+    create_lead, generate_baa_certificate, list_baa_certificates, list_leads, list_service_changes,
+    submit_service_change, transition_lead, ActivationCertificateRecord, ConvertLeadInput,
+    CreateLeadInput, CrmLeadRecord, GenerateBaaInput, LeadConversionOutcome, OdpCoverageCandidate,
+    ServiceChangeRecord, SubmitServiceChangeInput, TransitionLeadInput,
+};
 pub mod dunning;
 
 pub use dunning::{

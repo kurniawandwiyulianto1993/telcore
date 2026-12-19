@@ -4,6 +4,7 @@ pub mod billing;
 pub mod branch;
 pub mod catalog;
 pub mod coa;
+pub mod crm_pipeline;
 pub mod customer;
 pub mod money;
 pub mod network;
@@ -49,6 +50,12 @@ pub use coa::{
     compute_retry_delay_secs, decode_rfc5176_response, encode_rfc5176_packet,
     encode_rfc5176_response, select_packet_code, CoaError, NasStrategy, NasVendorProfile,
     ProvisioningEventType, RadiusPacketCode, Rfc5176Request, Rfc5176Response,
+};
+pub use crm_pipeline::{
+    add_contract_months, calculate_early_termination_penalty, encode_base64,
+    estimate_drop_cable_meters, haversine_distance_meters, render_baa_pdf, sha256_hex,
+    validate_lead_transition, BaaDocument, CrmPipelineError, EarlyTerminationPenalty, LeadChannel,
+    LeadStatus, ServiceChangeEffectiveMode, ServiceChangeType,
 };
 pub use customer::{
     validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
