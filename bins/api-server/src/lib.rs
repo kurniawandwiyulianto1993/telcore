@@ -17,12 +17,13 @@ use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use telcore_core::{
-    calculate_sla_restitution, export_accounting_xlsx, export_ar_aging_csv, export_journals_csv,
-    generate_refresh_token, hash_refresh_token, validate_customer_identity, validate_storage_key,
-    verify_password, verify_webhook_signature, AddonKind, AdjustmentType, AuthContext, AuthzError,
-    BranchCode, CatalogCode, ContactPerson, Currency, CustomerCode, CustomerType, DppMode,
-    JwtService, LoginRateLimiter, PaymentChannel, RateLimitDecision, SecretString,
-    SlaRestitutionInput, SlaTier, SubscriptionStatus, TaxMode, TraceId, TRACE_ID_HEADER,
+    calculate_invoice_draft, calculate_sla_restitution, export_accounting_xlsx,
+    export_ar_aging_csv, export_journals_csv, generate_refresh_token, hash_refresh_token,
+    resolve_billing_period, validate_customer_identity, validate_storage_key, verify_password,
+    verify_webhook_signature, AddonKind, AdjustmentType, AuthContext, AuthzError, BranchCode,
+    CatalogCode, ContactPerson, Currency, CustomerCode, CustomerType, DppMode, JwtService,
+    LoginRateLimiter, PaymentChannel, RateLimitDecision, SecretString, SlaRestitutionInput,
+    SlaTier, SubscriptionStatus, TaxMode, TraceId, TRACE_ID_HEADER,
 };
 use telcore_db::{
     accounting::{AccountingRepo, ArAgingFilter},
@@ -32,6 +33,7 @@ use telcore_db::{
     },
     audit::{AuditLogFilter, AuditRepo, NewAuditLog},
     auth::{AuthRepo, RefreshRotationOutcome},
+    billing::BillingRepo,
     branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
     catalog::{
         CatalogRepo, CreateAddonInput, CreatePackageInput, CreateSubscriptionInput,
@@ -213,6 +215,7 @@ pub struct ListBranchesQuery {
 
 pub fn build_router(state: AppState) -> Router {
     let auth_protected_routes = Router::new()
+        .route("/api/v1/auth/me", get(me_handler))
         .route("/api/v1/auth/logout", post(logout_handler))
         .route(
             "/api/v1/auth/users/{id}/force-logout",
@@ -316,7 +319,10 @@ pub fn build_router(state: AppState) -> Router {
             post(decide_billing_adjustment_handler),
         )
         .route("/api/v1/tax/coretax-export", get(export_coretax_handler))
+        .route("/api/v1/billing/runs", post(run_billing_handler))
+        .route("/api/v1/invoices", get(list_invoices_handler))
         .route("/api/v1/accounting/coa", get(list_coa_handler))
+        .route("/api/v1/accounting/journals", get(list_journals_handler))
         .route(
             "/api/v1/accounting/reconciliation",
             get(ar_reconciliation_handler),
@@ -405,7 +411,7 @@ fn required_permission_for_route(
     matched_path: &str,
 ) -> Option<&'static str> {
     match (method.as_str(), matched_path) {
-        ("POST", "/api/v1/auth/logout") => None,
+        ("GET", "/api/v1/auth/me") | ("POST", "/api/v1/auth/logout") => None,
         ("POST", "/api/v1/auth/users/{id}/force-logout") => Some("session:revoke"),
         ("GET", "/api/v1/audit-logs") => Some("audit:read"),
         ("GET", "/api/v1/admin/outbox/dlq") => Some("outbox:read"),
@@ -439,7 +445,10 @@ fn required_permission_for_route(
         ("POST", "/api/v1/invoices/{id}/adjustments") => Some("adjustment:write"),
         ("GET", "/api/v1/invoices/{id}/receivable") => Some("adjustment:read"),
         ("POST", "/api/v1/adjustments/{id}/decision") => Some("adjustment:approve"),
+        ("POST", "/api/v1/billing/runs") => Some("billing:run"),
+        ("GET", "/api/v1/invoices") => Some("billing:read"),
         ("GET", "/api/v1/accounting/coa")
+        | ("GET", "/api/v1/accounting/journals")
         | ("GET", "/api/v1/accounting/reconciliation")
         | ("GET", "/api/v1/accounting/ar-aging") => Some("accounting:read"),
         ("GET", "/api/v1/accounting/export") => Some("accounting:export"),
@@ -777,6 +786,28 @@ async fn refresh_handler(
         }
         Err(err) => map_db_error(err),
     }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthProfileResponse {
+    pub user_id: Uuid,
+    pub username: String,
+    pub roles: Vec<String>,
+    pub permissions: Vec<String>,
+    pub branch_ids: Vec<Uuid>,
+    pub all_branches: bool,
+}
+
+async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl IntoResponse {
+    let profile = AuthProfileResponse {
+        user_id: auth.user_id,
+        username: auth.username,
+        roles: auth.roles,
+        permissions: auth.permissions.into_iter().collect(),
+        branch_ids: auth.branch_ids,
+        all_branches: auth.all_branches,
+    };
+    (StatusCode::OK, Json(profile))
 }
 
 async fn logout_handler(
@@ -2769,6 +2800,191 @@ pub struct AccountingExportQuery {
     pub from_date: Option<NaiveDate>,
     pub to_date: Option<NaiveDate>,
     pub as_of: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListInvoicesQuery {
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RunBillingRequest {
+    pub run_date: NaiveDate,
+    pub due_days: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunBillingResponse {
+    pub billing_run_id: Uuid,
+    pub run_date: NaiveDate,
+    pub eligible_count: usize,
+    pub created_count: usize,
+    pub skipped_duplicate_count: usize,
+}
+
+async fn list_invoices_handler(
+    State(state): State<AppState>,
+    Query(query): Query<ListInvoicesQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match BillingRepo::list_invoices(pool, query.limit.unwrap_or(100)).await {
+        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn run_billing_handler(
+    State(state): State<AppState>,
+    Extension(trace_id): Extension<TraceId>,
+    Json(req): Json<RunBillingRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let due_days = req.due_days.unwrap_or(14).clamp(1, 90);
+    let run = match BillingRepo::create_billing_run(pool, req.run_date, trace_id.as_str()).await {
+        Ok(r) => r,
+        Err(err) => return map_db_error(err),
+    };
+
+    let mut after_id: Option<Uuid> = None;
+    let mut eligible_count: usize = 0;
+    let mut created_count: usize = 0;
+    let mut skipped_duplicate_count: usize = 0;
+
+    loop {
+        let chunk = match BillingRepo::fetch_active_billable_chunk(pool, after_id, 500).await {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = BillingRepo::complete_billing_run(
+                    pool,
+                    run.id,
+                    "failed",
+                    eligible_count as i32,
+                    created_count as i32,
+                    skipped_duplicate_count as i32,
+                )
+                .await;
+                return map_db_error(err);
+            }
+        };
+        if chunk.is_empty() {
+            break;
+        }
+        after_id = chunk.last().map(|item| item.subscription_id);
+
+        let mut drafts = Vec::with_capacity(chunk.len());
+        for item in &chunk {
+            let period = match resolve_billing_period(
+                item.billing_model,
+                item.billing_cycle_type,
+                item.activation_date,
+                req.run_date,
+            ) {
+                Ok(Some(p)) => p,
+                Ok(None) => continue,
+                Err(err) => {
+                    let _ = BillingRepo::complete_billing_run(
+                        pool,
+                        run.id,
+                        "failed",
+                        eligible_count as i32,
+                        created_count as i32,
+                        skipped_duplicate_count as i32,
+                    )
+                    .await;
+                    return error_response(StatusCode::UNPROCESSABLE_ENTITY, err.to_string());
+                }
+            };
+            match calculate_invoice_draft(item, period, req.run_date, due_days) {
+                Ok(draft) => drafts.push(draft),
+                Err(err) => {
+                    let _ = BillingRepo::complete_billing_run(
+                        pool,
+                        run.id,
+                        "failed",
+                        eligible_count as i32,
+                        created_count as i32,
+                        skipped_duplicate_count as i32,
+                    )
+                    .await;
+                    return error_response(StatusCode::UNPROCESSABLE_ENTITY, err.to_string());
+                }
+            }
+        }
+        eligible_count += drafts.len();
+        if !drafts.is_empty() {
+            match BillingRepo::insert_invoices_batch(pool, run.id, &drafts, trace_id.as_str(), true)
+                .await
+            {
+                Ok(summary) => {
+                    created_count += summary.inserted_count;
+                    skipped_duplicate_count += summary.skipped_duplicate_count;
+                }
+                Err(err) => {
+                    let _ = BillingRepo::complete_billing_run(
+                        pool,
+                        run.id,
+                        "failed",
+                        eligible_count as i32,
+                        created_count as i32,
+                        skipped_duplicate_count as i32,
+                    )
+                    .await;
+                    return map_db_error(err);
+                }
+            }
+        }
+    }
+
+    if let Err(err) = BillingRepo::complete_billing_run(
+        pool,
+        run.id,
+        "completed",
+        eligible_count as i32,
+        created_count as i32,
+        skipped_duplicate_count as i32,
+    )
+    .await
+    {
+        return map_db_error(err);
+    }
+
+    (
+        StatusCode::CREATED,
+        Json(RunBillingResponse {
+            billing_run_id: run.id,
+            run_date: req.run_date,
+            eligible_count,
+            created_count,
+            skipped_duplicate_count,
+        }),
+    )
+        .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListJournalsQuery {
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+}
+
+async fn list_journals_handler(
+    State(state): State<AppState>,
+    Query(query): Query<ListJournalsQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match AccountingRepo::list_journal_export_rows(pool, query.from_date, query.to_date).await {
+        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
+        Err(err) => map_db_error(err),
+    }
 }
 
 async fn list_coa_handler(State(state): State<AppState>) -> Response {
@@ -5106,5 +5322,161 @@ mod tests {
         assert_eq!(xlsx_resp.status(), StatusCode::OK);
         let xlsx_bytes = xlsx_resp.into_body().collect().await.expect("b").to_bytes();
         assert!(xlsx_bytes.starts_with(b"PK"));
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn phase1_frontend_support_endpoints_enforce_rbac_and_return_profile_invoices_journals(
+        pool: PgPool,
+    ) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let admin_hash =
+            hash_password(&SecretString::new("UiAdminPass!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "ui_admin".to_string(),
+                email: "ui_admin@telcore.local".to_string(),
+                password_hash: admin_hash,
+                full_name: "UI Admin".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin user");
+
+        let auditor_hash =
+            hash_password(&SecretString::new("UiAuditPass!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "ui_auditor".to_string(),
+                email: "ui_auditor@telcore.local".to_string(),
+                password_hash: auditor_hash,
+                full_name: "UI Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("auditor user");
+
+        let login_token = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let admin_bearer = login_token("ui_admin", "UiAdminPass!2026").await;
+        let auditor_bearer = login_token("ui_auditor", "UiAuditPass!2026").await;
+
+        // 1. /api/v1/auth/me returns profile & roles
+        let me_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/auth/me")
+                    .header(header::AUTHORIZATION, &auditor_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(me_resp.status(), StatusCode::OK);
+        let me_json: serde_json::Value =
+            serde_json::from_slice(&me_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(me_json["username"], "ui_auditor");
+        assert!(me_json["roles"]
+            .as_array()
+            .expect("roles")
+            .iter()
+            .any(|r| r == "auditor"));
+
+        // 2. Auditor is forbidden from triggering POST /api/v1/billing/runs
+        let forbid_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/billing/runs")
+                    .header(header::AUTHORIZATION, &auditor_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"run_date":"2026-03-01"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(forbid_resp.status(), StatusCode::FORBIDDEN);
+
+        // 3. Admin can run billing, and Auditor can read invoices and journals
+        let run_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/billing/runs")
+                    .header(header::AUTHORIZATION, &admin_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"run_date":"2026-03-01"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(run_resp.status(), StatusCode::CREATED);
+
+        let inv_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/invoices?limit=10")
+                    .header(header::AUTHORIZATION, &auditor_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(inv_resp.status(), StatusCode::OK);
+
+        let je_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/accounting/journals")
+                    .header(header::AUTHORIZATION, &auditor_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(je_resp.status(), StatusCode::OK);
     }
 }

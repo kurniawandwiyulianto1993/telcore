@@ -1,5 +1,50 @@
-export function App() {
-  return <div>Not implemented yet</div>;
+import React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { Layout } from './components/Layout';
+import { ArAgingPage } from './pages/ArAgingPage';
+import { AuditPage } from './pages/AuditPage';
+import { BillingPage } from './pages/BillingPage';
+import { BranchesPage } from './pages/BranchesPage';
+import { CatalogPage } from './pages/CatalogPage';
+import { CustomersPage } from './pages/CustomersPage';
+import { ExportsPage } from './pages/ExportsPage';
+import { LoginPage } from './pages/LoginPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+
+export interface AppProps {
+  fetchImpl?: typeof fetch;
 }
 
-export default App;
+function ProtectedShell(): React.ReactElement {
+  const { profile, loading } = useAuth();
+  if (loading) {
+    return <div className="page-content">Memuat sesi...</div>;
+  }
+  if (!profile) {
+    return <Navigate to="/login" replace />;
+  }
+  return <Layout />;
+}
+
+export function App({ fetchImpl }: AppProps): React.ReactElement {
+  return (
+    <AuthProvider fetchImpl={fetchImpl}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<ProtectedShell />}>
+          <Route path="/branches" element={<BranchesPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route path="/payments" element={<PaymentsPage />} />
+          <Route path="/ar-aging" element={<ArAgingPage />} />
+          <Route path="/exports" element={<ExportsPage />} />
+          <Route path="/audit" element={<AuditPage />} />
+          <Route path="/" element={<Navigate to="/branches" replace />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
+  );
+}

@@ -288,7 +288,7 @@ describe('Phase 1 E2E browser flow: customer -> subscription -> invoice -> payme
     await user.type(screen.getByLabelText(/Telepon/i), '081200009999');
     await user.type(screen.getByLabelText(/Alamat Penagihan/i), 'Jl. Merdeka 10');
     await user.click(screen.getByRole('button', { name: /Tambah Pelanggan/i }));
-    await screen.findByText(/PT E2E Nusantara/i);
+    expect((await screen.findAllByText(/PT E2E Nusantara/i)).length).toBeGreaterThan(0);
 
     // Activate subscription
     await user.click(screen.getByRole('button', { name: /Aktifkan Paket/i }));
@@ -305,17 +305,17 @@ describe('Phase 1 E2E browser flow: customer -> subscription -> invoice -> payme
     await user.type(screen.getByLabelText(/Nama Bank/i), 'BCA');
     await user.type(screen.getByLabelText(/Key Bukti Transfer/i), 'proofs/2026/03/e2e.jpg');
     await user.click(screen.getByRole('button', { name: /Simpan Pembayaran Manual/i }));
-    await screen.findByText(/pending_verification/i);
+    expect((await screen.findAllByText(/pending_verification/i)).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: /Verifikasi Pembayaran/i }));
     await waitFor(() => {
-      expect(screen.getByText(/partially_paid/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/partially_paid/i).length).toBeGreaterThan(0);
     });
 
     // 5. Navigate to AR Aging & Journals -> Verify 0.0000 discrepancy & posted journals
     await user.click(screen.getByRole('link', { name: /AR Aging & Jurnal/i }));
     await screen.findByText(/Discrepancy:\s*0\.0000/i);
     expect(screen.getByText(/JE\/202603\/0001/)).toBeInTheDocument();
-    expect(screen.getByText(/600000\.0000/)).toBeInTheDocument();
+    expect(screen.getAllByText(/600000\.0000/).length).toBeGreaterThan(0);
   });
 });

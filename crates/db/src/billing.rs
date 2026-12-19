@@ -935,6 +935,50 @@ impl BillingRepo {
         })
     }
 
+    pub async fn list_invoices(pool: &PgPool, limit: i64) -> Result<Vec<InvoiceRecord>, DbError> {
+        let clamped = limit.clamp(1, 200);
+        let rows = sqlx::query_as!(
+            InvoiceRecord,
+            r#"
+            SELECT
+                id,
+                invoice_number,
+                billing_run_id,
+                branch_id,
+                subscription_id,
+                customer_id,
+                idempotency_key,
+                billing_model,
+                billing_cycle_type,
+                period_start,
+                period_end,
+                issue_date,
+                due_date,
+                currency,
+                subtotal_amount,
+                discount_amount,
+                total_amount,
+                paid_amount,
+                deposit_applied_amount,
+                status,
+                is_prorated,
+                billable_days,
+                cycle_days,
+                pdf_storage_key,
+                pdf_generated_at,
+                created_at,
+                updated_at
+            FROM invoices
+            ORDER BY issue_date DESC, created_at DESC
+            LIMIT $1
+            "#,
+            clamped,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
     pub async fn list_invoices_for_subscription(
         pool: &PgPool,
         subscription_id: Uuid,
