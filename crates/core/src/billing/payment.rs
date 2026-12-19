@@ -1,7 +1,9 @@
 use crate::billing::{BillingError, InvoiceStatus};
 use crate::money::Money;
 use crate::secret::SecretString;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,53 +67,235 @@ pub struct PaymentSettlement {
     pub new_invoice_status: InvoiceStatus,
 }
 
+fn bank_va_prefix(bank_code: &str) -> Result<&'static str, BillingError> {
+    let normalized = bank_code.trim().to_ascii_uppercase();
+    if normalized.is_empty() || normalized.len() > 16 {
+        return Err(BillingError::InvalidPeriod(format!(
+            "invalid bank code: {bank_code}"
+        )));
+    }
+    Ok(match normalized.as_str() {
+        "BCA" => "8801",
+        "BRI" => "8802",
+        "MANDIRI" => "8803",
+        "BNI" => "8804",
+        _ => "8809",
+    })
+}
+
+fn deterministic_12_digits(seed: &str) -> String {
+    let digest = Sha256::digest(seed.as_bytes());
+    let mut val: u64 = 0;
+    for b in &digest[..8] {
+        val = (val << 8) | u64::from(*b);
+    }
+    let digits = val % 1_000_000_000_000_u64;
+    format!("{digits:012}")
+}
+
 /// Generates a deterministic static Virtual Account number bound to a customer code.
 pub fn generate_static_va_number(
-    _bank_code: &str,
-    _customer_code: &str,
+    bank_code: &str,
+    customer_code: &str,
 ) -> Result<String, BillingError> {
-    todo!("implement generate_static_va_number for Issue #9")
+    let prefix = bank_va_prefix(bank_code)?;
+    let cust = customer_code.trim().to_ascii_uppercase();
+    if cust.is_empty() {
+        return Err(BillingError::InvalidPeriod(
+            "customer_code cannot be empty".to_string(),
+        ));
+    }
+    let seed = format!("STATIC:{}:{cust}", bank_code.trim().to_ascii_uppercase());
+    Ok(format!("{prefix}{}", deterministic_12_digits(&seed)))
 }
 
 /// Generates a deterministic dynamic Virtual Account number bound to a specific invoice.
 pub fn generate_dynamic_va_number(
-    _bank_code: &str,
-    _invoice_number: &str,
+    bank_code: &str,
+    invoice_number: &str,
 ) -> Result<String, BillingError> {
-    todo!("implement generate_dynamic_va_number for Issue #9")
+    let prefix = bank_va_prefix(bank_code)?;
+    let inv = invoice_number.trim().to_ascii_uppercase();
+    if inv.is_empty() {
+        return Err(BillingError::InvalidPeriod(
+            "invoice_number cannot be empty".to_string(),
+        ));
+    }
+    let seed = format!("DYNAMIC:{}:{inv}", bank_code.trim().to_ascii_uppercase());
+    Ok(format!("{prefix}{}", deterministic_12_digits(&seed)))
+}
+
+fn emv_tlv(tag: &str, value: &str) -> String {
+    format!("{tag}{:02}{value}", value.len())
+}
+
+fn crc16_ccitt_false(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for &byte in data {
+        crc ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            if (crc & 0x8000) != 0 {
+                crc = (crc << 1) ^ 0x1021;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    crc
 }
 
 /// Generates a deterministic EMVCo-style QRIS payload string with CRC16-CCITT checksum.
 pub fn generate_qris_payload(
-    _merchant_name: &str,
-    _invoice_number: &str,
-    _amount: Money,
+    merchant_name: &str,
+    invoice_number: &str,
+    amount: Money,
 ) -> Result<String, BillingError> {
-    todo!("implement generate_qris_payload for Issue #9")
+    let merchant = merchant_name.trim();
+    let inv = invoice_number.trim();
+    if merchant.is_empty() || inv.is_empty() {
+        return Err(BillingError::InvalidPeriod(
+            "merchant_name and invoice_number are required for QRIS".to_string(),
+        ));
+    }
+    if amount.amount() <= Decimal::ZERO {
+        return Err(BillingError::InvalidPeriod(
+            "QRIS amount must be positive".to_string(),
+        ));
+    }
+
+    let amount_str = amount.amount().normalize().to_string();
+    let merchant_capped: String = merchant.chars().take(25).collect();
+    let inv_capped: String = inv.chars().take(32).collect();
+
+    let mut body = String::new();
+    body.push_str(&emv_tlv("00", "01")); // Payload Format Indicator
+    body.push_str(&emv_tlv("01", "12")); // Dynamic QRIS
+    body.push_str(&emv_tlv("52", "4814")); // Telecom MCC
+    body.push_str(&emv_tlv("53", "360")); // IDR ISO 4217
+    body.push_str(&emv_tlv("54", &amount_str));
+    body.push_str(&emv_tlv("58", "ID"));
+    body.push_str(&emv_tlv("59", &merchant_capped));
+    body.push_str(&emv_tlv("62", &emv_tlv("01", &inv_capped)));
+    body.push_str("6304");
+
+    let crc = crc16_ccitt_false(body.as_bytes());
+    body.push_str(&format!("{crc:04X}"));
+    Ok(body)
+}
+
+fn hmac_sha256_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
+    const BLOCK_SIZE: usize = 64;
+    let mut k_block = [0u8; BLOCK_SIZE];
+    if key.len() > BLOCK_SIZE {
+        let hashed = Sha256::digest(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; BLOCK_SIZE];
+    let mut opad = [0x5cu8; BLOCK_SIZE];
+    for i in 0..BLOCK_SIZE {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    let outer_hash = outer.finalize();
+
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&outer_hash);
+    out
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Computes lowercase hex HMAC-SHA256 signature over raw webhook payload bytes.
-pub fn compute_webhook_signature(_secret: &SecretString, _payload: &[u8]) -> String {
-    todo!("implement compute_webhook_signature for Issue #9")
+pub fn compute_webhook_signature(secret: &SecretString, payload: &[u8]) -> String {
+    let mac = hmac_sha256_bytes(secret.expose_secret().as_bytes(), payload);
+    hex::encode(mac)
 }
 
 /// Verifies a hex-encoded HMAC-SHA256 webhook signature in constant time.
 pub fn verify_webhook_signature(
-    _secret: &SecretString,
-    _payload: &[u8],
-    _signature_hex: &str,
+    secret: &SecretString,
+    payload: &[u8],
+    signature_hex: &str,
 ) -> bool {
-    todo!("implement verify_webhook_signature for Issue #9")
+    let cleaned = signature_hex
+        .trim()
+        .strip_prefix("sha256=")
+        .unwrap_or(signature_hex.trim());
+    let Ok(provided) = hex::decode(cleaned) else {
+        return false;
+    };
+    let expected = hmac_sha256_bytes(secret.expose_secret().as_bytes(), payload);
+    ct_eq(&expected, &provided)
 }
 
 /// Calculates exact payment allocation against an invoice, supporting partial payments
 /// and crediting any excess amount as customer deposit overpayment.
 pub fn calculate_payment_settlement(
-    _invoice_total: Money,
-    _already_paid: Money,
-    _payment_amount: Money,
+    invoice_total: Money,
+    already_paid: Money,
+    payment_amount: Money,
 ) -> Result<PaymentSettlement, BillingError> {
-    todo!("implement calculate_payment_settlement for Issue #9")
+    if payment_amount.amount() <= Decimal::ZERO {
+        return Err(BillingError::InvalidPeriod(
+            "payment_amount must be strictly positive".to_string(),
+        ));
+    }
+
+    let zero = Money::zero(invoice_total.currency());
+    let remaining_before = if already_paid >= invoice_total {
+        zero
+    } else {
+        invoice_total.checked_sub(already_paid)?
+    };
+
+    let (applied_to_invoice, overpayment_to_deposit) = if payment_amount >= remaining_before {
+        let over = payment_amount.checked_sub(remaining_before)?;
+        (remaining_before, over)
+    } else {
+        (payment_amount, zero)
+    };
+
+    let new_paid_total = already_paid.checked_add(applied_to_invoice)?;
+    let remaining_due = if new_paid_total >= invoice_total {
+        zero
+    } else {
+        invoice_total.checked_sub(new_paid_total)?
+    };
+
+    let new_invoice_status = if remaining_due.amount().is_zero() {
+        InvoiceStatus::Paid
+    } else {
+        InvoiceStatus::PartiallyPaid
+    };
+
+    Ok(PaymentSettlement {
+        applied_to_invoice,
+        overpayment_to_deposit,
+        new_paid_total,
+        remaining_due,
+        new_invoice_status,
+    })
 }
 
 #[cfg(test)]
@@ -144,7 +328,7 @@ mod tests {
         assert!(qris.starts_with("000201"));
         assert!(qris.contains("INV-JKT-202604-000001"));
         assert!(qris.contains("6304"));
-        assert_eq!(qris.len() > 40, true);
+        assert!(qris.len() > 40);
     }
 
     #[test]
