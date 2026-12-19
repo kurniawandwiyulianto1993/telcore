@@ -1,18 +1,19 @@
 use axum::{
-    extract::{Request, State},
+    extract::{Path, Query, Request, State},
     http::{header, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use metrics_exporter_prometheus::PrometheusHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::time::Instant;
 use telcore_core::{TraceId, TRACE_ID_HEADER};
 use telcore_events::JetStreamBus;
 use tracing::Instrument;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -57,10 +58,50 @@ struct HealthChecks {
     nats: &'static str,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CreateBranchRequest {
+    pub code: String,
+    pub name: String,
+    pub region: Option<String>,
+    pub address: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateBranchRequest {
+    pub code: Option<String>,
+    pub name: Option<String>,
+    pub region: Option<Option<String>>,
+    pub address: Option<Option<String>>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListBranchesQuery {
+    pub active: Option<bool>,
+}
+
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz_handler))
         .route("/metrics", get(metrics_handler))
+        .route(
+            "/api/v1/branches",
+            post(create_branch_handler).get(list_branches_handler),
+        )
+        .route(
+            "/api/v1/branches/{id}",
+            get(get_branch_handler)
+                .patch(update_branch_handler)
+                .delete(delete_branch_handler),
+        )
+        .route(
+            "/api/v1/branches/{id}/activate",
+            post(activate_branch_handler),
+        )
+        .route(
+            "/api/v1/branches/{id}/deactivate",
+            post(deactivate_branch_handler),
+        )
         .layer(middleware::from_fn(trace_and_metrics_middleware))
         .with_state(state)
 }
@@ -162,13 +203,57 @@ async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
+async fn create_branch_handler(
+    State(_state): State<AppState>,
+    Json(_payload): Json<CreateBranchRequest>,
+) -> Response {
+    todo!("implement create_branch_handler")
+}
+
+async fn list_branches_handler(
+    State(_state): State<AppState>,
+    Query(_query): Query<ListBranchesQuery>,
+) -> Response {
+    todo!("implement list_branches_handler")
+}
+
+async fn get_branch_handler(State(_state): State<AppState>, Path(_id): Path<Uuid>) -> Response {
+    todo!("implement get_branch_handler")
+}
+
+async fn update_branch_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    Json(_payload): Json<UpdateBranchRequest>,
+) -> Response {
+    todo!("implement update_branch_handler")
+}
+
+async fn activate_branch_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+) -> Response {
+    todo!("implement activate_branch_handler")
+}
+
+async fn deactivate_branch_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+) -> Response {
+    todo!("implement deactivate_branch_handler")
+}
+
+async fn delete_branch_handler(State(_state): State<AppState>, Path(_id): Path<Uuid>) -> Response {
+    todo!("implement delete_branch_handler")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Body;
     use http::{Request, StatusCode};
     use http_body_util::BodyExt;
-    use std::path::Path;
+    use std::path::Path as FsPath;
     use std::sync::OnceLock;
     use telcore_core::TRACE_ID_HEADER;
     use tower::ServiceExt;
@@ -282,9 +367,117 @@ mod tests {
         );
     }
 
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn branches_crud_http_api_and_matched_path_metrics(pool: PgPool) {
+        let state = AppState {
+            db: Some(pool),
+            events: None,
+            metrics: test_metrics_handle(),
+        };
+
+        // 1. Create branch
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/branches")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"code":"mdn-01","name":"Cabang Medan","region":"Sumut"}"#,
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("create response");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+        let created_bytes = create_resp
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let created: serde_json::Value = serde_json::from_slice(&created_bytes).expect("json");
+        assert_eq!(created["code"], "MDN-01");
+        assert_eq!(created["is_active"], true);
+        let branch_id = created["id"].as_str().expect("id string").to_string();
+
+        // 2. Duplicate code -> 409 Conflict
+        let dup_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/branches")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"code":"MDN-01","name":"Cabang Duplikat"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("dup response");
+        assert_eq!(dup_resp.status(), StatusCode::CONFLICT);
+
+        // 3. Get by ID
+        let get_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/branches/{branch_id}"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("get response");
+        assert_eq!(get_resp.status(), StatusCode::OK);
+
+        // 4. Deactivate
+        let deact_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/branches/{branch_id}/deactivate"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("deactivate response");
+        assert_eq!(deact_resp.status(), StatusCode::OK);
+        let deact_bytes = deact_resp
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let deact_json: serde_json::Value = serde_json::from_slice(&deact_bytes).expect("json");
+        assert_eq!(deact_json["is_active"], false);
+
+        // 5. Verify MatchedPath prevents high-cardinality UUID labels in /metrics
+        let metrics_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("metrics response");
+        let metrics_bytes = metrics_resp
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let metrics_text = String::from_utf8(metrics_bytes.to_vec()).expect("utf8");
+        assert!(
+            metrics_text.contains(r#"path="/api/v1/branches/{id}""#),
+            "expected MatchedPath template in metrics, got:\n{metrics_text}"
+        );
+        assert!(
+            !metrics_text.contains(&branch_id),
+            "raw UUID must not appear in Prometheus path label"
+        );
+    }
+
     #[test]
     fn infra_deploy_and_ci_files_exist() {
-        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        let repo_root = FsPath::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(|p| p.parent())
             .expect("workspace root");

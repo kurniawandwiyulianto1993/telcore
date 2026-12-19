@@ -7,10 +7,14 @@ edition.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
 rust_decimal.workspace = true
+serde.workspace = true
 sqlx.workspace = true
+telcore-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
