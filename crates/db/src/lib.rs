@@ -24,6 +24,14 @@ pub use dunning::{
     CreatePromiseToPayInput, DunningCycleSummary, DunningExecutionRecord, DunningPolicyRecord,
     PromiseToPayRecord, RunDunningCycleInput, UpsertDunningPolicyInput,
 };
+pub mod field_service;
+
+pub use field_service::{
+    accept_work_order, checkin_work_order, complete_incident_ont_replacement,
+    complete_psb_work_order, create_work_order, list_work_orders, CheckinWorkOrderInput,
+    CompleteIncidentReplacementInput, CompletePsbWorkOrderInput, CreateWorkOrderInput,
+    IncidentReplacementOutcome, MaterialUsageInput, PsbCompletionOutcome, WorkOrderRecord,
+};
 pub mod inventory;
 
 pub use inventory::{

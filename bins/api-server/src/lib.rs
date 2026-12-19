@@ -1,5 +1,6 @@
 mod crm_pipeline;
 mod dunning;
+mod field_service;
 mod inventory;
 mod network;
 pub mod outbox_dispatcher;
@@ -566,6 +567,27 @@ pub fn build_router(state: AppState) -> Router {
             get(ticketing::list_ticket_attachments_handler)
                 .post(ticketing::add_ticket_attachment_handler),
         )
+        .route(
+            "/api/v1/field-service/work-orders",
+            get(field_service::list_work_orders_handler)
+                .post(field_service::create_work_order_handler),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/accept",
+            post(field_service::accept_work_order_handler),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/checkin",
+            post(field_service::checkin_work_order_handler),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/complete-psb",
+            post(field_service::complete_psb_work_order_handler),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/complete-replacement",
+            post(field_service::complete_replacement_work_order_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -769,6 +791,14 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/ticketing/tickets/{id}/transition")
         | ("POST", "/api/v1/ticketing/tickets/{id}/comments")
         | ("POST", "/api/v1/ticketing/tickets/{id}/attachments") => Some("ticketing:write"),
+        ("GET", "/api/v1/field-service/work-orders") => Some("field_service:read"),
+        ("POST", "/api/v1/field-service/work-orders")
+        | ("POST", "/api/v1/field-service/work-orders/{id}/accept")
+        | ("POST", "/api/v1/field-service/work-orders/{id}/checkin")
+        | ("POST", "/api/v1/field-service/work-orders/{id}/complete-psb")
+        | ("POST", "/api/v1/field-service/work-orders/{id}/complete-replacement") => {
+            Some("field_service:write")
+        }
         _ => Some("admin:unknown"),
     }
 }
@@ -7739,5 +7769,255 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(sla_resp.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn field_service_work_order_visibility_isolation_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let noc_hash = hash_password(&SecretString::new("FsNoc!2026").expect("pw")).expect("hash");
+        let tech_a_hash =
+            hash_password(&SecretString::new("FsTechA!2026").expect("pw")).expect("hash");
+        let tech_b_hash =
+            hash_password(&SecretString::new("FsTechB!2026").expect("pw")).expect("hash");
+        let aud_hash = hash_password(&SecretString::new("FsAud!2026").expect("pw")).expect("hash");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fs_noc".to_string(),
+                email: "fs_noc@telcore.local".to_string(),
+                password_hash: noc_hash,
+                full_name: "FS NOC".to_string(),
+                role_slugs: vec!["noc_engineer".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc");
+        let tech_a = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fs_tech_a".to_string(),
+                email: "fs_tech_a@telcore.local".to_string(),
+                password_hash: tech_a_hash,
+                full_name: "Tech A".to_string(),
+                role_slugs: vec!["field_technician".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("tech_a");
+        let _tech_b = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fs_tech_b".to_string(),
+                email: "fs_tech_b@telcore.local".to_string(),
+                password_hash: tech_b_hash,
+                full_name: "Tech B".to_string(),
+                role_slugs: vec!["field_technician".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("tech_b");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fs_aud".to_string(),
+                email: "fs_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "FS Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let noc_bearer = login("fs_noc", "FsNoc!2026").await;
+        let tech_a_bearer = login("fs_tech_a", "FsTechA!2026").await;
+        let tech_b_bearer = login("fs_tech_b", "FsTechB!2026").await;
+        let aud_bearer = login("fs_aud", "FsAud!2026").await;
+
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('FS-HTTP', 'Medan FS') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let cid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('CUST-FS-HTTP', 'residential', 'Pelanggan HTTP', '0812111222', 'Medan') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let loc_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Medan') RETURNING id",
+            cid,
+            bid
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let pkg_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('PKG-FS-HTTP', 'Fiber 50', 50, 50, 'IDR', 100000, 300000, 'silver', 'prof-50') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('SUB-FS-HTTP', $1, $2, $3, 'pending_install') RETURNING id",
+            cid,
+            loc_id,
+            pkg_id
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        // Auditor CANNOT create WO (403)
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/field-service/work-orders")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"wo_kind":"psb_installation","subscription_id":"{sub_id}","assigned_technician_id":"{}","scheduled_at":"2026-12-20T09:00:00Z"}}"#,
+                        tech_a.id
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        // NOC assigns WO to Tech A
+        let wo_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/field-service/work-orders")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"wo_kind":"psb_installation","branch_id":"{bid}","subscription_id":"{sub_id}","assigned_technician_id":"{}","scheduled_at":"2026-12-20T09:00:00Z"}}"#,
+                        tech_a.id
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(wo_resp.status(), StatusCode::CREATED);
+        let wo_json: serde_json::Value =
+            serde_json::from_slice(&wo_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let wo_id = wo_json["id"].as_str().expect("wo_id");
+
+        // Tech A sees 1 WO; Tech B sees 0 WOs (strict visibility isolation!)
+        let list_a = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/field-service/work-orders")
+                    .header(header::AUTHORIZATION, &tech_a_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(list_a.status(), StatusCode::OK);
+        let rows_a: Vec<serde_json::Value> =
+            serde_json::from_slice(&list_a.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(rows_a.len(), 1);
+
+        let list_b = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/field-service/work-orders")
+                    .header(header::AUTHORIZATION, &tech_b_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(list_b.status(), StatusCode::OK);
+        let rows_b: Vec<serde_json::Value> =
+            serde_json::from_slice(&list_b.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(rows_b.len(), 0);
+
+        // Tech A accepts & GPS check-in
+        let acc = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/field-service/work-orders/{wo_id}/accept"))
+                    .header(header::AUTHORIZATION, &tech_a_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(acc.status(), StatusCode::OK);
+
+        let ci = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/field-service/work-orders/{wo_id}/checkin"))
+                    .header(header::AUTHORIZATION, &tech_a_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"latitude":3.5952,"longitude":98.6722}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ci.status(), StatusCode::OK);
     }
 }

@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { to: '/ar-aging', label: 'AR Aging & Jurnal', perm: 'accounting:read' },
   { to: '/exports', label: 'Ekspor Pajak & Jurnal', perm: 'accounting:read' },
   { to: '/network', label: 'Topologi & IPAM', perm: 'network:read' },
+  { to: '/field-service', label: 'Teknisi Lapangan (PWA)', perm: 'field_service:read' },
   { to: '/audit', label: 'Audit Log & DLQ', perm: 'audit:read' },
 ];
 

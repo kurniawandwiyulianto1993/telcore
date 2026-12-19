@@ -1,0 +1,227 @@
+use axum::{
+    extract::{Extension, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use telcore_core::{AuthContext, WorkOrderKind, TRACE_ID_HEADER};
+use telcore_db::field_service::{
+    accept_work_order, checkin_work_order, complete_incident_ont_replacement,
+    complete_psb_work_order, create_work_order, list_work_orders, CheckinWorkOrderInput,
+    CompleteIncidentReplacementInput, CompletePsbWorkOrderInput, CreateWorkOrderInput,
+    MaterialUsageInput,
+};
+use uuid::Uuid;
+
+use crate::{map_db_error, require_db, AppState};
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ListWorkOrdersQuery {
+    pub status: Option<String>,
+    pub wo_kind: Option<String>,
+    pub team_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CreateWorkOrderBody {
+    pub wo_kind: WorkOrderKind,
+    pub branch_id: Option<Uuid>,
+    pub ticket_id: Option<Uuid>,
+    pub subscription_id: Uuid,
+    pub assigned_technician_id: Uuid,
+    pub team_id: Option<Uuid>,
+    pub scheduled_at: DateTime<Utc>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CompletePsbBody {
+    pub cpe_serial_number: String,
+    pub odp_id: Uuid,
+    pub odp_port_number: i32,
+    pub optical_rx_dbm: Decimal,
+    #[serde(default)]
+    pub materials: Vec<MaterialUsageInput>,
+    #[serde(default)]
+    pub installation_photo_keys: Vec<String>,
+    pub baa_signer_name: String,
+    pub baa_signature_data: String,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CompleteReplacementBody {
+    pub old_cpe_serial_number: String,
+    pub new_cpe_serial_number: String,
+    pub optical_rx_dbm: Decimal,
+    #[serde(default)]
+    pub materials: Vec<MaterialUsageInput>,
+    #[serde(default)]
+    pub installation_photo_keys: Vec<String>,
+    pub notes: Option<String>,
+}
+
+fn extract_trace_id(headers: &HeaderMap) -> String {
+    headers
+        .get(TRACE_ID_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
+}
+
+fn is_field_technician_scoped(auth: &AuthContext) -> bool {
+    let has_field_tech = auth.roles.iter().any(|r| r == "field_technician");
+    let has_broader_role = auth.roles.iter().any(|r| {
+        matches!(
+            r.as_str(),
+            "super_admin" | "noc_engineer" | "sales_cs" | "auditor" | "warehouse_procurement"
+        )
+    });
+    has_field_tech && !has_broader_role
+}
+
+pub(crate) async fn list_work_orders_handler(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    Query(q): Query<ListWorkOrdersQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let (tech_scope, team_scope) = if is_field_technician_scoped(&auth) {
+        (Some(auth.user_id), q.team_id)
+    } else {
+        (None, q.team_id)
+    };
+    match list_work_orders(
+        pool,
+        q.status.as_deref(),
+        q.wo_kind.as_deref(),
+        tech_scope,
+        team_scope,
+    )
+    .await
+    {
+        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn create_work_order_handler(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    Json(body): Json<CreateWorkOrderBody>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let input = CreateWorkOrderInput {
+        wo_kind: body.wo_kind,
+        branch_id: body.branch_id,
+        ticket_id: body.ticket_id,
+        subscription_id: body.subscription_id,
+        assigned_technician_id: body.assigned_technician_id,
+        team_id: body.team_id,
+        scheduled_at: body.scheduled_at,
+        notes: body.notes,
+        created_by: Some(auth.user_id),
+    };
+    match create_work_order(pool, input).await {
+        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn accept_work_order_handler(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    Path(wo_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match accept_work_order(pool, wo_id, Some(auth.user_id)).await {
+        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn checkin_work_order_handler(
+    State(state): State<AppState>,
+    Path(wo_id): Path<Uuid>,
+    Json(body): Json<CheckinWorkOrderInput>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match checkin_work_order(pool, wo_id, body).await {
+        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn complete_psb_work_order_handler(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    headers: HeaderMap,
+    Path(wo_id): Path<Uuid>,
+    Json(body): Json<CompletePsbBody>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let input = CompletePsbWorkOrderInput {
+        cpe_serial_number: body.cpe_serial_number,
+        odp_id: body.odp_id,
+        odp_port_number: body.odp_port_number,
+        optical_rx_dbm: body.optical_rx_dbm,
+        materials: body.materials,
+        installation_photo_keys: body.installation_photo_keys,
+        baa_signer_name: body.baa_signer_name,
+        baa_signature_data: body.baa_signature_data,
+        notes: body.notes,
+        actor_id: Some(auth.user_id),
+        trace_id: extract_trace_id(&headers),
+    };
+    match complete_psb_work_order(pool, wo_id, input).await {
+        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+pub(crate) async fn complete_replacement_work_order_handler(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    headers: HeaderMap,
+    Path(wo_id): Path<Uuid>,
+    Json(body): Json<CompleteReplacementBody>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let input = CompleteIncidentReplacementInput {
+        old_cpe_serial_number: body.old_cpe_serial_number,
+        new_cpe_serial_number: body.new_cpe_serial_number,
+        optical_rx_dbm: body.optical_rx_dbm,
+        materials: body.materials,
+        installation_photo_keys: body.installation_photo_keys,
+        notes: body.notes,
+        actor_id: Some(auth.user_id),
+        trace_id: extract_trace_id(&headers),
+    };
+    match complete_incident_ont_replacement(pool, wo_id, input).await {
+        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
