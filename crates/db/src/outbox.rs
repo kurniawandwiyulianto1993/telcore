@@ -98,6 +98,18 @@ impl OutboxRepo {
         Ok(row)
     }
 
+    /// Atomically claims due pending events using `FOR UPDATE SKIP LOCKED`
+    /// and advances `next_attempt_at` by `lease_seconds` so concurrent replicas
+    /// never double-dispatch the same batch.
+    pub async fn claim_due_pending(
+        _pool: &PgPool,
+        _now: DateTime<Utc>,
+        _lease_seconds: i64,
+        _limit: i64,
+    ) -> Result<Vec<OutboxEventRecord>, DbError> {
+        todo!("implement OutboxRepo::claim_due_pending with FOR UPDATE SKIP LOCKED")
+    }
+
     pub async fn fetch_due_pending(
         pool: &PgPool,
         now: DateTime<Utc>,
@@ -412,4 +424,39 @@ mod tests {
         assert_eq!(requeued.attempt_count, 0);
         assert!(requeued.dlq_at.is_none());
     }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn claim_due_pending_prevents_duplicate_dispatch_across_replicas(pool: PgPool) {
+        let ev = OutboxRepo::enqueue(
+            &pool,
+            NewOutboxEvent {
+                aggregate_type: "customer".to_string(),
+                aggregate_id: "CUST-001".to_string(),
+                event_type: "customer.created".to_string(),
+                subject: "telcore.crm.customer.created".to_string(),
+                trace_id: "trace-claim-001".to_string(),
+                payload: json!({"code": "CUST-001"}),
+                max_attempts: 3,
+            },
+        )
+        .await
+        .expect("enqueue");
+
+        let now = Utc::now() + Duration::seconds(1);
+        let replica_a = OutboxRepo::claim_due_pending(&pool, now, 30, 10)
+            .await
+            .expect("replica a claim");
+        assert_eq!(replica_a.len(), 1);
+        assert_eq!(replica_a[0].id, ev.id);
+
+        // Replica B polling at the same timestamp must not receive the already-leased event
+        let replica_b = OutboxRepo::claim_due_pending(&pool, now, 30, 10)
+            .await
+            .expect("replica b claim");
+        assert!(
+            replica_b.is_empty(),
+            "concurrent replica must not receive already-claimed outbox rows"
+        );
+    }
+
 }

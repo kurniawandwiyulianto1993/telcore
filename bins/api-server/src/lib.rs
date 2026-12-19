@@ -209,6 +209,22 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/branches/{id}/deactivate",
             post(deactivate_branch_handler),
         )
+        .route(
+            "/api/v1/customers",
+            post(create_customer_handler).get(list_customers_handler),
+        )
+        .route(
+            "/api/v1/customers/{id}",
+            get(get_customer_handler).patch(update_customer_handler),
+        )
+        .route(
+            "/api/v1/customers/{id}/service-locations",
+            post(add_customer_service_location_handler),
+        )
+        .route(
+            "/api/v1/customers/{id}/documents",
+            post(add_customer_document_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -964,6 +980,45 @@ async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -
         Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
         Err(err) => map_db_error(err),
     }
+}
+
+async fn create_customer_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement create_customer_handler")
+}
+
+async fn list_customers_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement list_customers_handler")
+}
+
+async fn get_customer_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+) -> Response {
+    todo!("implement get_customer_handler")
+}
+
+async fn update_customer_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement update_customer_handler")
+}
+
+async fn add_customer_service_location_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement add_customer_service_location_handler")
+}
+
+async fn add_customer_document_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement add_customer_document_handler")
 }
 
 async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -1778,4 +1833,201 @@ mod tests {
             .expect("resp");
         assert_eq!(admin_requeue.status(), StatusCode::OK);
     }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn crm_customers_crud_multiservice_and_npwp_audit_trail(pool: PgPool) {
+        let b1 = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("MDN-C1").expect("code"),
+                name: "Cabang Medan CRM".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("b1");
+
+        let b2 = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("DEL-C2").expect("code"),
+                name: "Cabang Deli Serdang CRM".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("b2");
+
+        let pw_hash =
+            hash_password(&SecretString::new("SalesPass#2026").expect("pw")).expect("hash");
+        let _sales = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "sales.lead".to_string(),
+                email: "sales.lead@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Sales Lead".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("sales user");
+
+        let state = AppState::with_default_limiter(
+            Some(pool),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"sales.lead","password":"SalesPass#2026"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        let tokens: TokenResponse = serde_json::from_slice(
+            &login_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("tokens");
+        let bearer = format!("Bearer {}", tokens.access_token);
+
+        // 1. Invalid residential customer (missing NIK) -> 400 Bad Request
+        let invalid_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/customers")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::from(
+                        r#"{"customer_code":"CUST-RES-001","customer_type":"residential","full_name":"Rina","phone":"081200001111","billing_address":"Jl. Merdeka 1"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(invalid_resp.status(), StatusCode::BAD_REQUEST);
+
+        // 2. Create Corporate customer with NPWP & separate tech/finance contacts -> 201 Created
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/customers")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::from(
+                        r#"{"customer_code":"CUST-CORP-100","customer_type":"corporate","full_name":"Hendra Wijaya","company_name":"PT Medan Prima Net","npwp":"01.234.567.8-901.000","phone":"081299998888","email":"billing@mprima.id","billing_address":"Jl. Asia No. 12, Medan","technical_contact":{"name":"Dedi NOC","email":"dedi@mprima.id","phone":"081300001111"},"finance_contact":{"name":"Lina Fin","email":"lina@mprima.id","phone":"081300002222"}}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+        let created: serde_json::Value = serde_json::from_slice(
+            &create_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("created json");
+        let cust_id = created["id"].as_str().expect("id").to_string();
+
+        // 3. Attach 2 service locations across 2 different branches
+        for (bid, label, addr) in [
+            (b1.id, "Kantor Pusat", "Jl. Asia No. 12"),
+            (b2.id, "Pabrik Tanjung Morawa", "Jl. Lintas Sumatera KM 18"),
+        ] {
+            let loc_resp = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/api/v1/customers/{cust_id}/service-locations"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header(header::AUTHORIZATION, &bearer)
+                        .body(Body::from(
+                            serde_json::json!({
+                                "branch_id": bid,
+                                "site_label": label,
+                                "installation_address": addr,
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(loc_resp.status(), StatusCode::CREATED);
+        }
+
+        // 4. Update NPWP with explicit trace_id -> must be recorded in audit_logs with before & after
+        let trace_id = "trace-npwp-update-001";
+        let patch_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/api/v1/customers/{cust_id}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(TRACE_ID_HEADER, trace_id)
+                    .body(Body::from(r#"{"npwp":"09.876.543.2-109.000"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(patch_resp.status(), StatusCode::OK);
+
+        // Verify audit_logs captured NPWP before & after with matching request_id
+        let audit_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/audit-logs?request_id={trace_id}"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(audit_resp.status(), StatusCode::OK);
+        let audits: Vec<serde_json::Value> = serde_json::from_slice(
+            &audit_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("audits");
+        assert_eq!(audits.len(), 1);
+        assert_eq!(audits[0]["action"], "customer.updated");
+        assert_eq!(audits[0]["before_payload"]["npwp"], "012345678901000");
+        assert_eq!(audits[0]["after_payload"]["npwp"], "098765432109000");
+
+        // 5. Search by new NPWP and branch b2
+        let search_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/api/v1/customers?q=098765432109000&branch_id={}",
+                        b2.id
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(search_resp.status(), StatusCode::OK);
+        let found: Vec<serde_json::Value> = serde_json::from_slice(
+            &search_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("found");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["id"], cust_id);
+    }
+
 }
