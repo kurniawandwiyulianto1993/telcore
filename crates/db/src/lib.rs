@@ -52,6 +52,16 @@ pub use procurement::{
 pub mod provisioning;
 pub mod radius;
 pub mod secrets;
+pub mod ticketing;
+
+pub use ticketing::{
+    add_ticket_attachment, add_ticket_comment, create_ticket, evaluate_and_record_ticket_sla,
+    get_ticket, list_sla_policies, list_ticket_attachments, list_ticket_comments, list_tickets,
+    transition_ticket, upsert_sla_holiday, upsert_sla_policy, AddTicketAttachmentInput,
+    AddTicketCommentInput, CreateTicketInput, SlaHolidayRecord, SlaPolicyRecord,
+    TicketAttachmentRecord, TicketCommentRecord, TicketRecord, TicketSlaEvaluation,
+    TransitionTicketInput, UpsertSlaPolicyInput,
+};
 
 use rust_decimal::Decimal;
 use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool};
