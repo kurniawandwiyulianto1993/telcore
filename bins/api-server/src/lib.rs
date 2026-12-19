@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, Request, State},
+    extract::{MatchedPath, Path, Query, Request, State},
     http::{header, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -10,7 +10,11 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::time::Instant;
-use telcore_core::{TraceId, TRACE_ID_HEADER};
+use telcore_core::{BranchCode, TraceId, TRACE_ID_HEADER};
+use telcore_db::{
+    branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
+    DbError,
+};
 use telcore_events::JetStreamBus;
 use tracing::Instrument;
 use uuid::Uuid;
@@ -56,6 +60,11 @@ struct HealthResponse {
 struct HealthChecks {
     postgres: &'static str,
     nats: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorBody {
+    error: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,7 +118,11 @@ pub fn build_router(state: AppState) -> Router {
 async fn trace_and_metrics_middleware(mut req: Request, next: Next) -> Response {
     let start = Instant::now();
     let method = req.method().as_str().to_string();
-    let path = req.uri().path().to_string();
+    let path = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|mp| mp.as_str().to_string())
+        .unwrap_or_else(|| req.uri().path().to_string());
 
     let trace_id = req
         .headers()
@@ -203,48 +216,164 @@ async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
+fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(ErrorBody {
+            error: message.into(),
+        }),
+    )
+        .into_response()
+}
+
+fn map_db_error(err: DbError) -> Response {
+    match err {
+        DbError::Conflict(msg) => error_response(StatusCode::CONFLICT, msg),
+        DbError::Validation(msg) => error_response(StatusCode::BAD_REQUEST, msg),
+        other => {
+            tracing::error!(error = %other, "database error in api-server");
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
+        }
+    }
+}
+
+fn require_db(state: &AppState) -> Result<&PgPool, Response> {
+    state
+        .db
+        .as_ref()
+        .ok_or_else(|| error_response(StatusCode::SERVICE_UNAVAILABLE, "database not configured"))
+}
+
 async fn create_branch_handler(
-    State(_state): State<AppState>,
-    Json(_payload): Json<CreateBranchRequest>,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateBranchRequest>,
 ) -> Response {
-    todo!("implement create_branch_handler")
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let code = match BranchCode::parse(&payload.code) {
+        Ok(c) => c,
+        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+    };
+
+    match BranchRepo::create(
+        pool,
+        CreateBranchInput {
+            code,
+            name: payload.name,
+            region: payload.region,
+            address: payload.address,
+        },
+    )
+    .await
+    {
+        Ok(branch) => (StatusCode::CREATED, Json(branch)).into_response(),
+        Err(err) => map_db_error(err),
+    }
 }
 
 async fn list_branches_handler(
-    State(_state): State<AppState>,
-    Query(_query): Query<ListBranchesQuery>,
+    State(state): State<AppState>,
+    Query(query): Query<ListBranchesQuery>,
 ) -> Response {
-    todo!("implement list_branches_handler")
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match BranchRepo::list(pool, query.active).await {
+        Ok(branches) => (StatusCode::OK, Json(branches)).into_response(),
+        Err(err) => map_db_error(err),
+    }
 }
 
-async fn get_branch_handler(State(_state): State<AppState>, Path(_id): Path<Uuid>) -> Response {
-    todo!("implement get_branch_handler")
+async fn get_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match BranchRepo::get_by_id(pool, id).await {
+        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
+        Err(err) => map_db_error(err),
+    }
 }
 
 async fn update_branch_handler(
-    State(_state): State<AppState>,
-    Path(_id): Path<Uuid>,
-    Json(_payload): Json<UpdateBranchRequest>,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<UpdateBranchRequest>,
 ) -> Response {
-    todo!("implement update_branch_handler")
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    let code = match payload.code {
+        Some(raw) => match BranchCode::parse(&raw) {
+            Ok(c) => Some(c),
+            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        },
+        None => None,
+    };
+
+    match BranchRepo::update(
+        pool,
+        id,
+        UpdateBranchInput {
+            code,
+            name: payload.name,
+            region: payload.region,
+            address: payload.address,
+            is_active: payload.is_active,
+        },
+    )
+    .await
+    {
+        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
+        Err(err) => map_db_error(err),
+    }
 }
 
-async fn activate_branch_handler(
-    State(_state): State<AppState>,
-    Path(_id): Path<Uuid>,
-) -> Response {
-    todo!("implement activate_branch_handler")
+async fn activate_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    set_branch_active_handler(state, id, true).await
 }
 
 async fn deactivate_branch_handler(
-    State(_state): State<AppState>,
-    Path(_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
 ) -> Response {
-    todo!("implement deactivate_branch_handler")
+    set_branch_active_handler(state, id, false).await
 }
 
-async fn delete_branch_handler(State(_state): State<AppState>, Path(_id): Path<Uuid>) -> Response {
-    todo!("implement delete_branch_handler")
+async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match BranchRepo::set_active(pool, id, is_active).await {
+        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match BranchRepo::delete(pool, id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => error_response(StatusCode::NOT_FOUND, "branch not found"),
+        Err(err) => map_db_error(err),
+    }
 }
 
 #[cfg(test)]

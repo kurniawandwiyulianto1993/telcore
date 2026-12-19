@@ -2,7 +2,7 @@ use crate::DbError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use telcore_core::BranchCode;
+use telcore_core::{validate_branch_name, BranchCode};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,42 +34,165 @@ pub struct UpdateBranchInput {
     pub is_active: Option<bool>,
 }
 
+fn map_pg_error(err: sqlx::Error) -> DbError {
+    if let sqlx::Error::Database(ref db_err) = err {
+        if db_err.code().as_deref() == Some("23505") {
+            return DbError::Conflict("branch code already exists".to_string());
+        }
+    }
+    DbError::Sqlx(err)
+}
+
 pub struct BranchRepo;
 
 impl BranchRepo {
-    pub async fn create(_pool: &PgPool, _input: CreateBranchInput) -> Result<BranchRecord, DbError> {
-        todo!("implement BranchRepo::create")
+    pub async fn create(pool: &PgPool, input: CreateBranchInput) -> Result<BranchRecord, DbError> {
+        let name = validate_branch_name(&input.name)
+            .map_err(|err| DbError::Validation(err.to_string()))?;
+
+        sqlx::query_as!(
+            BranchRecord,
+            r#"
+            INSERT INTO branches (code, name, region, address)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id, code, name, region, address, is_active, created_at, updated_at
+            "#,
+            input.code.as_str(),
+            name,
+            input.region,
+            input.address,
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(map_pg_error)
     }
 
-    pub async fn get_by_id(_pool: &PgPool, _id: Uuid) -> Result<Option<BranchRecord>, DbError> {
-        todo!("implement BranchRepo::get_by_id")
+    pub async fn get_by_id(pool: &PgPool, id: Uuid) -> Result<Option<BranchRecord>, DbError> {
+        let record = sqlx::query_as!(
+            BranchRecord,
+            r#"
+            SELECT id, code, name, region, address, is_active, created_at, updated_at
+            FROM branches
+            WHERE id = $1
+            "#,
+            id,
+        )
+        .fetch_optional(pool)
+        .await?;
+        Ok(record)
     }
 
     pub async fn list(
-        _pool: &PgPool,
-        _active_only: Option<bool>,
+        pool: &PgPool,
+        active_only: Option<bool>,
     ) -> Result<Vec<BranchRecord>, DbError> {
-        todo!("implement BranchRepo::list")
+        let records = match active_only {
+            Some(is_active) => {
+                sqlx::query_as!(
+                    BranchRecord,
+                    r#"
+                    SELECT id, code, name, region, address, is_active, created_at, updated_at
+                    FROM branches
+                    WHERE is_active = $1
+                    ORDER BY code ASC
+                    "#,
+                    is_active,
+                )
+                .fetch_all(pool)
+                .await?
+            }
+            None => {
+                sqlx::query_as!(
+                    BranchRecord,
+                    r#"
+                    SELECT id, code, name, region, address, is_active, created_at, updated_at
+                    FROM branches
+                    ORDER BY code ASC
+                    "#,
+                )
+                .fetch_all(pool)
+                .await?
+            }
+        };
+        Ok(records)
     }
 
     pub async fn update(
-        _pool: &PgPool,
-        _id: Uuid,
-        _input: UpdateBranchInput,
+        pool: &PgPool,
+        id: Uuid,
+        input: UpdateBranchInput,
     ) -> Result<Option<BranchRecord>, DbError> {
-        todo!("implement BranchRepo::update")
+        let Some(existing) = Self::get_by_id(pool, id).await? else {
+            return Ok(None);
+        };
+
+        let code = input
+            .code
+            .map(|c| c.as_str().to_string())
+            .unwrap_or(existing.code);
+        let name = match input.name {
+            Some(raw) => {
+                validate_branch_name(&raw).map_err(|err| DbError::Validation(err.to_string()))?
+            }
+            None => existing.name,
+        };
+        let region = input.region.unwrap_or(existing.region);
+        let address = input.address.unwrap_or(existing.address);
+        let is_active = input.is_active.unwrap_or(existing.is_active);
+
+        let updated = sqlx::query_as!(
+            BranchRecord,
+            r#"
+            UPDATE branches
+            SET code = $2,
+                name = $3,
+                region = $4,
+                address = $5,
+                is_active = $6,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, code, name, region, address, is_active, created_at, updated_at
+            "#,
+            id,
+            code,
+            name,
+            region,
+            address,
+            is_active,
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(map_pg_error)?;
+
+        Ok(updated)
     }
 
     pub async fn set_active(
-        _pool: &PgPool,
-        _id: Uuid,
-        _is_active: bool,
+        pool: &PgPool,
+        id: Uuid,
+        is_active: bool,
     ) -> Result<Option<BranchRecord>, DbError> {
-        todo!("implement BranchRepo::set_active")
+        let updated = sqlx::query_as!(
+            BranchRecord,
+            r#"
+            UPDATE branches
+            SET is_active = $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, code, name, region, address, is_active, created_at, updated_at
+            "#,
+            id,
+            is_active,
+        )
+        .fetch_optional(pool)
+        .await?;
+        Ok(updated)
     }
 
-    pub async fn delete(_pool: &PgPool, _id: Uuid) -> Result<bool, DbError> {
-        todo!("implement BranchRepo::delete")
+    pub async fn delete(pool: &PgPool, id: Uuid) -> Result<bool, DbError> {
+        let result = sqlx::query!(r#"DELETE FROM branches WHERE id = $1"#, id)
+            .execute(pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
     }
 }
 
@@ -142,9 +265,7 @@ mod tests {
         assert!(updated.is_active);
 
         // Delete
-        let deleted = BranchRepo::delete(&pool, created.id)
-            .await
-            .expect("delete");
+        let deleted = BranchRepo::delete(&pool, created.id).await.expect("delete");
         assert!(deleted);
         assert!(BranchRepo::get_by_id(&pool, created.id)
             .await

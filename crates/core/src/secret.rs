@@ -1,3 +1,8 @@
+use aes_gcm::{
+    aead::{rand_core::RngCore, Aead, KeyInit, OsRng, Payload},
+    Aes256Gcm, Nonce,
+};
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -29,8 +34,12 @@ pub enum SecretError {
 pub struct SecretString(String);
 
 impl SecretString {
-    pub fn new(_value: impl Into<String>) -> Result<Self, SecretError> {
-        todo!("implement SecretString::new")
+    pub fn new(value: impl Into<String>) -> Result<Self, SecretError> {
+        let s = value.into();
+        if s.is_empty() {
+            return Err(SecretError::EmptySecret);
+        }
+        Ok(Self(s))
     }
 
     pub fn expose_secret(&self) -> &str {
@@ -40,13 +49,13 @@ impl SecretString {
 
 impl fmt::Debug for SecretString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("redact SecretString in Debug")
+        f.write_str(REDACTED_PLACEHOLDER)
     }
 }
 
 impl fmt::Display for SecretString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("redact SecretString in Display")
+        f.write_str(REDACTED_PLACEHOLDER)
     }
 }
 
@@ -55,13 +64,25 @@ impl fmt::Display for SecretString {
 pub struct MasterKey([u8; MASTER_KEY_LEN]);
 
 impl MasterKey {
-    pub fn from_bytes(_bytes: [u8; MASTER_KEY_LEN]) -> Self {
-        todo!("implement MasterKey::from_bytes")
+    pub fn from_bytes(bytes: [u8; MASTER_KEY_LEN]) -> Self {
+        Self(bytes)
     }
 
     /// Parses a 32-byte key encoded as 64-character hex or standard base64.
-    pub fn parse(_raw: &str) -> Result<Self, SecretError> {
-        todo!("implement MasterKey::parse")
+    pub fn parse(raw: &str) -> Result<Self, SecretError> {
+        let trimmed = raw.trim();
+        let decoded = if trimmed.len() == MASTER_KEY_LEN * 2 {
+            hex::decode(trimmed).map_err(|_| SecretError::InvalidMasterKey)?
+        } else {
+            base64::engine::general_purpose::STANDARD
+                .decode(trimmed)
+                .map_err(|_| SecretError::InvalidMasterKey)?
+        };
+
+        let bytes: [u8; MASTER_KEY_LEN] = decoded
+            .try_into()
+            .map_err(|_| SecretError::InvalidMasterKey)?;
+        Ok(Self(bytes))
     }
 
     pub fn as_bytes(&self) -> &[u8; MASTER_KEY_LEN] {
@@ -71,13 +92,13 @@ impl MasterKey {
 
 impl fmt::Debug for MasterKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("redact MasterKey in Debug")
+        f.write_str(REDACTED_PLACEHOLDER)
     }
 }
 
 impl fmt::Display for MasterKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("redact MasterKey in Display")
+        f.write_str(REDACTED_PLACEHOLDER)
     }
 }
 
@@ -130,7 +151,7 @@ impl FromStr for SecretKind {
 /// Pure AES-256-GCM cipher for Telcore Encrypted Secret Store.
 #[derive(Clone)]
 pub struct SecretCipher {
-    _key: MasterKey,
+    key: MasterKey,
 }
 
 impl fmt::Debug for SecretCipher {
@@ -142,33 +163,63 @@ impl fmt::Debug for SecretCipher {
 }
 
 impl SecretCipher {
-    pub fn new(_key: MasterKey) -> Self {
-        todo!("implement SecretCipher::new")
+    pub fn new(key: MasterKey) -> Self {
+        Self { key }
     }
 
     pub fn encrypt_with_nonce(
         &self,
-        _plaintext: &SecretString,
-        _nonce: [u8; AES_GCM_NONCE_LEN],
-        _aad: &[u8],
+        plaintext: &SecretString,
+        nonce: [u8; AES_GCM_NONCE_LEN],
+        aad: &[u8],
     ) -> Result<EncryptedPayload, SecretError> {
-        todo!("implement SecretCipher::encrypt_with_nonce")
+        let cipher = Aes256Gcm::new_from_slice(self.key.as_bytes())
+            .map_err(|_| SecretError::InvalidMasterKey)?;
+        let gcm_nonce = Nonce::from_slice(&nonce);
+        let ciphertext = cipher
+            .encrypt(
+                gcm_nonce,
+                Payload {
+                    msg: plaintext.expose_secret().as_bytes(),
+                    aad,
+                },
+            )
+            .map_err(|_| SecretError::EncryptionFailed)?;
+
+        Ok(EncryptedPayload { ciphertext, nonce })
     }
 
     pub fn encrypt_random(
         &self,
-        _plaintext: &SecretString,
-        _aad: &[u8],
+        plaintext: &SecretString,
+        aad: &[u8],
     ) -> Result<EncryptedPayload, SecretError> {
-        todo!("implement SecretCipher::encrypt_random")
+        let mut nonce = [0u8; AES_GCM_NONCE_LEN];
+        OsRng.fill_bytes(&mut nonce);
+        self.encrypt_with_nonce(plaintext, nonce, aad)
     }
 
     pub fn decrypt(
         &self,
-        _payload: &EncryptedPayload,
-        _aad: &[u8],
+        payload: &EncryptedPayload,
+        aad: &[u8],
     ) -> Result<SecretString, SecretError> {
-        todo!("implement SecretCipher::decrypt")
+        let cipher = Aes256Gcm::new_from_slice(self.key.as_bytes())
+            .map_err(|_| SecretError::InvalidMasterKey)?;
+        let gcm_nonce = Nonce::from_slice(&payload.nonce);
+        let plaintext_bytes = cipher
+            .decrypt(
+                gcm_nonce,
+                Payload {
+                    msg: &payload.ciphertext,
+                    aad,
+                },
+            )
+            .map_err(|_| SecretError::DecryptionFailed)?;
+
+        let plaintext =
+            String::from_utf8(plaintext_bytes).map_err(|_| SecretError::DecryptionFailed)?;
+        SecretString::new(plaintext)
     }
 }
 
@@ -230,7 +281,10 @@ mod tests {
         });
 
         let log_out = String::from_utf8(buf.0.lock().expect("lock").clone()).expect("utf8");
-        assert!(!log_out.contains(raw_secret), "tracing leaked secret: {log_out}");
+        assert!(
+            !log_out.contains(raw_secret),
+            "tracing leaked secret: {log_out}"
+        );
         assert!(log_out.contains(REDACTED_PLACEHOLDER));
     }
 

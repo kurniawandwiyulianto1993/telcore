@@ -20,8 +20,18 @@ pub enum BranchError {
 pub struct BranchCode(String);
 
 impl BranchCode {
-    pub fn parse(_raw: &str) -> Result<Self, BranchError> {
-        todo!("implement BranchCode::parse normalizing to uppercase and validating charset/length")
+    pub fn parse(raw: &str) -> Result<Self, BranchError> {
+        let normalized = raw.trim().to_ascii_uppercase();
+        if normalized.len() < BRANCH_CODE_MIN_LEN || normalized.len() > BRANCH_CODE_MAX_LEN {
+            return Err(BranchError::InvalidCode(raw.to_string()));
+        }
+        if !normalized
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(BranchError::InvalidCode(raw.to_string()));
+        }
+        Ok(Self(normalized))
     }
 
     pub fn as_str(&self) -> &str {
@@ -35,8 +45,12 @@ impl fmt::Display for BranchCode {
     }
 }
 
-pub fn validate_branch_name(_raw: &str) -> Result<String, BranchError> {
-    todo!("implement validate_branch_name")
+pub fn validate_branch_name(raw: &str) -> Result<String, BranchError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > BRANCH_NAME_MAX_LEN {
+        return Err(BranchError::InvalidName);
+    }
+    Ok(trimmed.to_string())
 }
 
 #[cfg(test)]
