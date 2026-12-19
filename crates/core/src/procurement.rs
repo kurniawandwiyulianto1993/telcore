@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{CpeOwnership, InventoryItemKind};
+use crate::{normalize_mac_address, normalize_serial_number, CpeOwnership, InventoryItemKind};
 
 /// COA 1120: Piutang Usaha (AR) for CPE replacement penalty billing.
 pub const COA_ACCOUNTS_RECEIVABLE_PENALTY: &str = "1120";
@@ -125,36 +128,152 @@ pub enum ProcurementError {
     MissingRequiredField(&'static str),
 }
 
-pub fn validate_pr_transition(_from: PrStatus, _to: PrStatus) -> Result<(), ProcurementError> {
-    todo!("implement PR transition matrix")
+pub fn validate_pr_transition(from: PrStatus, to: PrStatus) -> Result<(), ProcurementError> {
+    let allowed = matches!(
+        (from, to),
+        (PrStatus::Draft, PrStatus::Submitted)
+            | (PrStatus::Submitted, PrStatus::Approved)
+            | (PrStatus::Submitted, PrStatus::Rejected)
+            | (PrStatus::Approved, PrStatus::ConvertedToPo)
+    );
+    if !allowed {
+        return Err(ProcurementError::IllegalTransition {
+            from: from.as_str(),
+            to: to.as_str(),
+        });
+    }
+    Ok(())
 }
 
 pub fn resolve_po_receipt_status(
-    _ordered_qty: Decimal,
-    _total_received_qty: Decimal,
+    ordered_qty: Decimal,
+    total_received_qty: Decimal,
 ) -> Result<PoStatus, ProcurementError> {
-    todo!("implement PO receipt status resolution")
+    if ordered_qty <= Decimal::ZERO {
+        return Err(ProcurementError::InvalidQuantity(
+            "ordered quantity must be positive".into(),
+        ));
+    }
+    if total_received_qty <= Decimal::ZERO {
+        return Err(ProcurementError::InvalidQuantity(
+            "received quantity must be positive".into(),
+        ));
+    }
+    if total_received_qty > ordered_qty {
+        return Err(ProcurementError::InvalidQuantity(format!(
+            "total received ({total_received_qty}) exceeds ordered ({ordered_qty})"
+        )));
+    }
+    if total_received_qty == ordered_qty {
+        Ok(PoStatus::Received)
+    } else {
+        Ok(PoStatus::PartiallyReceived)
+    }
 }
 
 pub fn validate_goods_receipt_serials(
-    _item_kind: InventoryItemKind,
-    _received_qty: Decimal,
-    _serials: &[(String, Option<String>)],
+    item_kind: InventoryItemKind,
+    received_qty: Decimal,
+    serials: &[(String, Option<String>)],
 ) -> Result<Vec<(String, Option<String>)>, ProcurementError> {
-    todo!("implement bulk SN/MAC goods receipt validation")
+    if received_qty <= Decimal::ZERO {
+        return Err(ProcurementError::InvalidQuantity(
+            "received quantity must be positive".into(),
+        ));
+    }
+    match item_kind {
+        InventoryItemKind::Consumable => {
+            if !serials.is_empty() {
+                return Err(ProcurementError::InvalidSerialBatch(
+                    "consumable goods receipt must not contain serial numbers".into(),
+                ));
+            }
+            Ok(Vec::new())
+        }
+        InventoryItemKind::Serialized => {
+            if !received_qty.fract().is_zero() {
+                return Err(ProcurementError::InvalidQuantity(
+                    "serialized goods receipt quantity must be a whole number".into(),
+                ));
+            }
+            let expected = received_qty.to_usize().ok_or_else(|| {
+                ProcurementError::InvalidQuantity("serialized quantity out of range".into())
+            })?;
+            if serials.len() != expected {
+                return Err(ProcurementError::InvalidSerialBatch(format!(
+                    "expected {expected} serial numbers, got {}",
+                    serials.len()
+                )));
+            }
+            let mut seen = HashSet::with_capacity(expected);
+            let mut normalized = Vec::with_capacity(expected);
+            for (raw_sn, raw_mac) in serials {
+                let sn = normalize_serial_number(raw_sn)
+                    .map_err(|e| ProcurementError::InvalidSerialBatch(e.to_string()))?;
+                if !seen.insert(sn.clone()) {
+                    return Err(ProcurementError::InvalidSerialBatch(format!(
+                        "duplicate serial number in goods receipt batch: {sn}"
+                    )));
+                }
+                let mac = match raw_mac.as_deref() {
+                    Some(m) if !m.trim().is_empty() => Some(
+                        normalize_mac_address(m)
+                            .map_err(|e| ProcurementError::InvalidSerialBatch(e.to_string()))?,
+                    ),
+                    _ => None,
+                };
+                normalized.push((sn, mac));
+            }
+            Ok(normalized)
+        }
+    }
 }
 
-pub fn is_company_owned_cpe(_ownership: CpeOwnership) -> bool {
-    todo!("implement company-owned CPE predicate")
+pub fn is_company_owned_cpe(ownership: CpeOwnership) -> bool {
+    matches!(ownership, CpeOwnership::Loaned | CpeOwnership::Rented)
 }
 
 pub fn validate_dismantle_transition(
-    _from: DismantleStatus,
-    _to: DismantleStatus,
-    _has_warehouse: bool,
-    _penalty_amount: Option<Decimal>,
+    from: DismantleStatus,
+    to: DismantleStatus,
+    has_warehouse: bool,
+    penalty_amount: Option<Decimal>,
 ) -> Result<(), ProcurementError> {
-    todo!("implement CPE dismantle transition validation")
+    let allowed = matches!(
+        (from, to),
+        (DismantleStatus::Pending, DismantleStatus::Assigned)
+            | (DismantleStatus::Pending, DismantleStatus::PenaltyBilled)
+            | (DismantleStatus::Pending, DismantleStatus::Cancelled)
+            | (DismantleStatus::Assigned, DismantleStatus::PulledInTransit)
+            | (DismantleStatus::Assigned, DismantleStatus::PenaltyBilled)
+            | (DismantleStatus::Assigned, DismantleStatus::Cancelled)
+            | (
+                DismantleStatus::PulledInTransit,
+                DismantleStatus::ReturnedToWarehouse
+            )
+    );
+    if !allowed {
+        return Err(ProcurementError::IllegalTransition {
+            from: from.as_str(),
+            to: to.as_str(),
+        });
+    }
+    if to == DismantleStatus::ReturnedToWarehouse && !has_warehouse {
+        return Err(ProcurementError::MissingRequiredField(
+            "return_warehouse_id",
+        ));
+    }
+    if to == DismantleStatus::PenaltyBilled {
+        match penalty_amount {
+            Some(amt) if amt > Decimal::ZERO => {}
+            _ => {
+                return Err(ProcurementError::InvalidQuantity(
+                    "penalty_amount must be positive when billing CPE replacement".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -199,7 +318,10 @@ mod tests {
             InventoryItemKind::Serialized,
             Decimal::from_str("2").unwrap(),
             &[
-                ("zteg-1001".to_string(), Some("aa-bb-cc-00-00-01".to_string())),
+                (
+                    "zteg-1001".to_string(),
+                    Some("aa-bb-cc-00-00-01".to_string()),
+                ),
                 ("zteg-1002".to_string(), Some("aabbcc000002".to_string())),
             ],
         )

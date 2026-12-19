@@ -39,6 +39,16 @@ pub use inventory::{
 pub mod network;
 pub mod outbox;
 pub mod payments;
+pub mod procurement;
+
+pub use procurement::{
+    create_purchase_order_from_pr, create_purchase_request, list_dismantle_orders,
+    list_goods_receipts, list_purchase_orders, list_purchase_requests, record_goods_receipt,
+    transition_dismantle_order, transition_purchase_request, CpeDismantleOrderRecord,
+    CreatePurchaseOrderInput, CreatePurchaseRequestInput, GoodsReceiptOutcome, GoodsReceiptRecord,
+    GoodsReceiptSerialInput, PurchaseOrderRecord, PurchaseRequestRecord, RecordGoodsReceiptInput,
+    TransitionDismantleOrderInput, TransitionPurchaseRequestInput,
+};
 pub mod provisioning;
 pub mod radius;
 pub mod secrets;

@@ -717,6 +717,16 @@ impl CatalogRepo {
         .execute(&mut **tx)
         .await?;
 
+        if next_status == SubscriptionStatus::Terminated {
+            crate::procurement::auto_create_dismantle_orders_for_terminated_subscription_in_tx(
+                tx,
+                after.id,
+                input.changed_by,
+                &input.request_id,
+            )
+            .await?;
+        }
+
         Ok(Some((before, after)))
     }
 }
