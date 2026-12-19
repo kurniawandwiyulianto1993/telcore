@@ -15,9 +15,10 @@ pub use auth::{
 };
 pub use billing::{
     billing_idempotency_key, calculate_invoice_draft, calculate_prorata, days_in_month,
+    format_sequential_invoice_number, invoice_pdf_storage_key, render_invoice_pdf,
     resolve_billing_period, BillableAddon, BillingCycleType, BillingError, BillingModel,
-    BillingPeriod, InvoiceDraft, InvoiceLineDraft, InvoiceLineKind, InvoiceStatus,
-    SubscriptionBillableItem,
+    BillingPeriod, InvoiceDraft, InvoiceLineDraft, InvoiceLineKind, InvoicePdfDocument,
+    InvoicePdfLineItem, InvoiceStatus, SubscriptionBillableItem,
 };
 pub use branch::{validate_branch_name, BranchCode, BranchError};
 pub use catalog::{

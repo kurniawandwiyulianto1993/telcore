@@ -3,11 +3,11 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgPool;
-use std::collections::HashMap;
+use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use telcore_core::{
-    BillableAddon, BillingCycleType, BillingModel, Currency, InvoiceDraft, Money,
-    SubscriptionBillableItem,
+    format_sequential_invoice_number, BillableAddon, BillingCycleType, BillingModel, Currency,
+    InvoiceDraft, Money, SubscriptionBillableItem,
 };
 use uuid::Uuid;
 
@@ -29,6 +29,7 @@ pub struct InvoiceRecord {
     pub id: Uuid,
     pub invoice_number: String,
     pub billing_run_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
     pub subscription_id: Uuid,
     pub customer_id: Uuid,
     pub idempotency_key: String,
@@ -46,6 +47,8 @@ pub struct InvoiceRecord {
     pub is_prorated: bool,
     pub billable_days: i32,
     pub cycle_days: i32,
+    pub pdf_storage_key: Option<String>,
+    pub pdf_generated_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -69,6 +72,38 @@ pub struct BatchInsertSummary {
     pub skipped_duplicate_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceNotificationRecord {
+    pub id: Uuid,
+    pub invoice_id: Uuid,
+    pub channel: String,
+    pub recipient: String,
+    pub idempotency_key: String,
+    pub status: String,
+    pub attempt_count: i32,
+    pub max_attempts: i32,
+    pub next_attempt_at: DateTime<Utc>,
+    pub provider_message_id: Option<String>,
+    pub last_error: Option<String>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub trace_id: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceDeliveryContext {
+    pub invoice: InvoiceRecord,
+    pub items: Vec<InvoiceItemRecord>,
+    pub branch_code: String,
+    pub branch_name: String,
+    pub customer_code: String,
+    pub customer_name: String,
+    pub customer_email: Option<String>,
+    pub customer_phone: String,
+    pub billing_address: String,
+}
+
 fn parse_currency(raw: &str) -> Result<Currency, DbError> {
     match raw.trim().to_ascii_uppercase().as_str() {
         "IDR" => Ok(Currency::IDR),
@@ -77,11 +112,6 @@ fn parse_currency(raw: &str) -> Result<Currency, DbError> {
             "unsupported currency: {other}"
         ))),
     }
-}
-
-fn generate_invoice_number(issue_date: NaiveDate) -> String {
-    let suffix = Uuid::now_v7().simple().to_string().to_ascii_uppercase();
-    format!("INV-{}-{}", issue_date.format("%Y%m%d"), suffix)
 }
 
 pub struct BillingRepo;
@@ -271,9 +301,49 @@ impl BillingRepo {
         Ok(result)
     }
 
-    /// Atomically inserts a chunk of invoice drafts with `ON CONFLICT (idempotency_key) DO NOTHING`,
-    /// inserts matching `invoice_items`, marks `subscriptions.otc_billed = TRUE` where applicable,
-    /// and optionally enqueues `billing.invoice.issued` outbox events.
+    /// Atomically allocates `count` gapless sequential invoice numbers for `(branch_id, period_ym)`
+    /// inside an active database transaction (row-locked, anti-race condition).
+    pub async fn allocate_invoice_numbers_in_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        branch_id: Uuid,
+        branch_code: &str,
+        period_ym: &str,
+        count: i64,
+    ) -> Result<Vec<String>, DbError> {
+        if count <= 0 {
+            return Ok(Vec::new());
+        }
+
+        let end_seq: i64 = sqlx::query_scalar!(
+            r#"
+            INSERT INTO invoice_sequences (branch_id, period_ym, last_seq)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (branch_id, period_ym)
+            DO UPDATE SET
+                last_seq = invoice_sequences.last_seq + EXCLUDED.last_seq,
+                updated_at = NOW()
+            RETURNING last_seq
+            "#,
+            branch_id,
+            period_ym,
+            count,
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+
+        let start_seq = end_seq - count + 1;
+        let mut numbers = Vec::with_capacity(count as usize);
+        for seq in start_seq..=end_seq {
+            let formatted = format_sequential_invoice_number(branch_code, period_ym, seq)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            numbers.push(formatted);
+        }
+        Ok(numbers)
+    }
+
+    /// Atomically inserts a chunk of invoice drafts with gapless per-branch sequential numbering,
+    /// `ON CONFLICT (idempotency_key) DO NOTHING`, matching `invoice_items`, `otc_billed` updates,
+    /// and optional `billing.invoice.issued` outbox events.
     pub async fn insert_invoices_batch(
         pool: &PgPool,
         billing_run_id: Uuid,
@@ -288,8 +358,101 @@ impl BillingRepo {
             });
         }
 
-        let n = drafts.len();
-        let mut invoice_numbers = Vec::with_capacity(n);
+        let mut tx = pool.begin().await?;
+
+        // Filter out already-existing idempotency keys BEFORE allocating sequential numbers
+        // so retries never waste sequence slots or leave gaps.
+        let all_keys: Vec<String> = drafts
+            .iter()
+            .map(|d| d.idempotency_key.as_str().to_string())
+            .collect();
+        let existing_keys: HashSet<String> = sqlx::query_scalar!(
+            r#"
+            SELECT idempotency_key
+            FROM invoices
+            WHERE idempotency_key = ANY($1::varchar[])
+            "#,
+            &all_keys,
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+
+        let new_drafts: Vec<&InvoiceDraft> = drafts
+            .iter()
+            .filter(|d| !existing_keys.contains(d.idempotency_key.as_str()))
+            .collect();
+
+        let pre_skipped = drafts.len().saturating_sub(new_drafts.len());
+        if new_drafts.is_empty() {
+            tx.commit().await?;
+            return Ok(BatchInsertSummary {
+                inserted_count: 0,
+                skipped_duplicate_count: pre_skipped,
+            });
+        }
+
+        // Resolve (branch_id, branch_code) for every new subscription in a single query
+        let sub_ids: Vec<Uuid> = new_drafts.iter().map(|d| d.subscription_id).collect();
+        let branch_rows = sqlx::query!(
+            r#"
+            SELECT
+                s.id AS subscription_id,
+                b.id AS branch_id,
+                b.code AS branch_code
+            FROM subscriptions s
+            INNER JOIN customer_service_locations l ON l.id = s.service_location_id
+            INNER JOIN branches b ON b.id = l.branch_id
+            WHERE s.id = ANY($1::uuid[])
+            "#,
+            &sub_ids,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let branch_by_sub: HashMap<Uuid, (Uuid, String)> = branch_rows
+            .into_iter()
+            .map(|r| (r.subscription_id, (r.branch_id, r.branch_code)))
+            .collect();
+
+        // Group indices by (branch_id, period_ym) in deterministic sorted order to prevent deadlocks
+        let mut groups: BTreeMap<(Uuid, String), (String, Vec<usize>)> = BTreeMap::new();
+        for (idx, d) in new_drafts.iter().enumerate() {
+            let (branch_id, branch_code) =
+                branch_by_sub.get(&d.subscription_id).ok_or_else(|| {
+                    DbError::Validation(format!(
+                        "branch not found for subscription {}",
+                        d.subscription_id
+                    ))
+                })?;
+            let period_ym = d.issue_date.format("%Y%m").to_string();
+            groups
+                .entry((*branch_id, period_ym))
+                .or_insert_with(|| (branch_code.clone(), Vec::new()))
+                .1
+                .push(idx);
+        }
+
+        let mut assigned_numbers: Vec<String> = vec![String::new(); new_drafts.len()];
+        let mut assigned_branch_ids: Vec<Uuid> = vec![Uuid::nil(); new_drafts.len()];
+
+        for ((branch_id, period_ym), (branch_code, indices)) in groups {
+            let nums = Self::allocate_invoice_numbers_in_tx(
+                &mut tx,
+                branch_id,
+                &branch_code,
+                &period_ym,
+                indices.len() as i64,
+            )
+            .await?;
+            for (idx, num) in indices.into_iter().zip(nums) {
+                assigned_numbers[idx] = num;
+                assigned_branch_ids[idx] = branch_id;
+            }
+        }
+
+        let n = new_drafts.len();
         let mut billing_run_ids = Vec::with_capacity(n);
         let mut subscription_ids = Vec::with_capacity(n);
         let mut customer_ids = Vec::with_capacity(n);
@@ -308,8 +471,7 @@ impl BillingRepo {
         let mut billable_days = Vec::with_capacity(n);
         let mut cycle_days = Vec::with_capacity(n);
 
-        for d in drafts {
-            invoice_numbers.push(generate_invoice_number(d.issue_date));
+        for d in &new_drafts {
             billing_run_ids.push(billing_run_id);
             subscription_ids.push(d.subscription_id);
             customer_ids.push(d.customer_id);
@@ -329,13 +491,12 @@ impl BillingRepo {
             cycle_days.push(d.period.cycle_days as i32);
         }
 
-        let mut tx = pool.begin().await?;
-
         let inserted_rows = sqlx::query!(
             r#"
             INSERT INTO invoices (
                 invoice_number,
                 billing_run_id,
+                branch_id,
                 subscription_id,
                 customer_id,
                 idempotency_key,
@@ -358,26 +519,28 @@ impl BillingRepo {
                 $2::uuid[],
                 $3::uuid[],
                 $4::uuid[],
-                $5::varchar[],
+                $5::uuid[],
                 $6::varchar[],
                 $7::varchar[],
-                $8::date[],
+                $8::varchar[],
                 $9::date[],
                 $10::date[],
                 $11::date[],
-                $12::varchar[],
-                $13::numeric(18,4)[],
+                $12::date[],
+                $13::varchar[],
                 $14::numeric(18,4)[],
                 $15::numeric(18,4)[],
-                $16::bool[],
-                $17::int4[],
-                $18::int4[]
+                $16::numeric(18,4)[],
+                $17::bool[],
+                $18::int4[],
+                $19::int4[]
             )
             ON CONFLICT (idempotency_key) DO NOTHING
             RETURNING id, invoice_number, idempotency_key
             "#,
-            &invoice_numbers,
+            &assigned_numbers,
             &billing_run_ids,
+            &assigned_branch_ids,
             &subscription_ids,
             &customer_ids,
             &idempotency_keys,
@@ -399,7 +562,7 @@ impl BillingRepo {
         .await?;
 
         let inserted_count = inserted_rows.len();
-        let skipped_duplicate_count = n.saturating_sub(inserted_count);
+        let skipped_duplicate_count = drafts.len().saturating_sub(inserted_count);
 
         if inserted_count == 0 {
             tx.commit().await?;
@@ -414,7 +577,6 @@ impl BillingRepo {
             .map(|r| (r.idempotency_key, (r.id, r.invoice_number)))
             .collect();
 
-        // Bulk insert invoice_items only for newly inserted invoices
         let mut item_invoice_ids = Vec::new();
         let mut item_kinds = Vec::new();
         let mut item_descriptions = Vec::new();
@@ -424,7 +586,6 @@ impl BillingRepo {
         let mut item_is_prorateds = Vec::new();
         let mut otc_billed_sub_ids = Vec::new();
 
-        // Outbox columns
         let mut ob_aggregate_types = Vec::new();
         let mut ob_aggregate_ids = Vec::new();
         let mut ob_event_types = Vec::new();
@@ -433,7 +594,7 @@ impl BillingRepo {
         let mut ob_payloads = Vec::new();
         let mut ob_max_attempts = Vec::new();
 
-        for d in drafts {
+        for d in &new_drafts {
             if let Some((invoice_id, invoice_number)) = inserted_map.get(d.idempotency_key.as_str())
             {
                 if d.include_otc {
@@ -575,6 +736,7 @@ impl BillingRepo {
                 id,
                 invoice_number,
                 billing_run_id,
+                branch_id,
                 subscription_id,
                 customer_id,
                 idempotency_key,
@@ -592,6 +754,8 @@ impl BillingRepo {
                 is_prorated,
                 billable_days,
                 cycle_days,
+                pdf_storage_key,
+                pdf_generated_at,
                 created_at,
                 updated_at
             FROM invoices
@@ -625,6 +789,379 @@ impl BillingRepo {
             FROM invoice_items
             WHERE invoice_id = $1
             ORDER BY created_at ASC, id ASC
+            "#,
+            invoice_id,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn set_invoice_pdf_storage_key(
+        pool: &PgPool,
+        invoice_id: Uuid,
+        storage_key: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            r#"
+            UPDATE invoices
+            SET pdf_storage_key = $2,
+                pdf_generated_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $1
+            "#,
+            invoice_id,
+            storage_key,
+        )
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_invoice_delivery_context(
+        pool: &PgPool,
+        invoice_id: Uuid,
+    ) -> Result<Option<InvoiceDeliveryContext>, DbError> {
+        let row = sqlx::query!(
+            r#"
+            SELECT
+                i.id,
+                i.invoice_number,
+                i.billing_run_id,
+                i.branch_id,
+                i.subscription_id,
+                i.customer_id,
+                i.idempotency_key,
+                i.billing_model,
+                i.billing_cycle_type,
+                i.period_start,
+                i.period_end,
+                i.issue_date,
+                i.due_date,
+                i.currency,
+                i.subtotal_amount,
+                i.discount_amount,
+                i.total_amount,
+                i.status,
+                i.is_prorated,
+                i.billable_days,
+                i.cycle_days,
+                i.pdf_storage_key,
+                i.pdf_generated_at,
+                i.created_at,
+                i.updated_at,
+                b.code AS branch_code,
+                b.name AS branch_name,
+                c.customer_code,
+                c.full_name AS customer_name,
+                c.email AS customer_email,
+                c.phone AS customer_phone,
+                c.billing_address
+            FROM invoices i
+            INNER JOIN customers c ON c.id = i.customer_id
+            INNER JOIN subscriptions s ON s.id = i.subscription_id
+            INNER JOIN customer_service_locations l ON l.id = s.service_location_id
+            INNER JOIN branches b ON b.id = COALESCE(i.branch_id, l.branch_id)
+            WHERE i.id = $1
+            "#,
+            invoice_id,
+        )
+        .fetch_optional(pool)
+        .await?;
+
+        let Some(r) = row else {
+            return Ok(None);
+        };
+
+        let items = Self::list_invoice_items(pool, invoice_id).await?;
+        Ok(Some(InvoiceDeliveryContext {
+            invoice: InvoiceRecord {
+                id: r.id,
+                invoice_number: r.invoice_number,
+                billing_run_id: r.billing_run_id,
+                branch_id: r.branch_id,
+                subscription_id: r.subscription_id,
+                customer_id: r.customer_id,
+                idempotency_key: r.idempotency_key,
+                billing_model: r.billing_model,
+                billing_cycle_type: r.billing_cycle_type,
+                period_start: r.period_start,
+                period_end: r.period_end,
+                issue_date: r.issue_date,
+                due_date: r.due_date,
+                currency: r.currency,
+                subtotal_amount: r.subtotal_amount,
+                discount_amount: r.discount_amount,
+                total_amount: r.total_amount,
+                status: r.status,
+                is_prorated: r.is_prorated,
+                billable_days: r.billable_days,
+                cycle_days: r.cycle_days,
+                pdf_storage_key: r.pdf_storage_key,
+                pdf_generated_at: r.pdf_generated_at,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+            },
+            items,
+            branch_code: r.branch_code,
+            branch_name: r.branch_name,
+            customer_code: r.customer_code,
+            customer_name: r.customer_name,
+            customer_email: r.customer_email,
+            customer_phone: r.customer_phone,
+            billing_address: r.billing_address,
+        }))
+    }
+
+    pub async fn ensure_invoice_notification(
+        pool: &PgPool,
+        invoice_id: Uuid,
+        channel: &str,
+        recipient: &str,
+        idempotency_key: &str,
+        trace_id: &str,
+        max_attempts: i32,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        let max_attempts = max_attempts.max(1);
+        let inserted = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            INSERT INTO invoice_notifications (
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                trace_id,
+                max_attempts
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING
+                id,
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                provider_message_id,
+                last_error,
+                sent_at,
+                trace_id,
+                created_at,
+                updated_at
+            "#,
+            invoice_id,
+            channel,
+            recipient,
+            idempotency_key,
+            trace_id,
+            max_attempts,
+        )
+        .fetch_optional(pool)
+        .await?;
+
+        if let Some(row) = inserted {
+            return Ok(row);
+        }
+
+        let existing = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            SELECT
+                id,
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                provider_message_id,
+                last_error,
+                sent_at,
+                trace_id,
+                created_at,
+                updated_at
+            FROM invoice_notifications
+            WHERE idempotency_key = $1
+            "#,
+            idempotency_key,
+        )
+        .fetch_one(pool)
+        .await?;
+
+        Ok(existing)
+    }
+
+    pub async fn mark_notification_sent(
+        pool: &PgPool,
+        notification_id: Uuid,
+        provider_message_id: &str,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        let row = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            UPDATE invoice_notifications
+            SET status = 'sent',
+                attempt_count = attempt_count + 1,
+                provider_message_id = $2,
+                last_error = NULL,
+                sent_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING
+                id,
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                provider_message_id,
+                last_error,
+                sent_at,
+                trace_id,
+                created_at,
+                updated_at
+            "#,
+            notification_id,
+            provider_message_id,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn record_notification_failure(
+        pool: &PgPool,
+        notification_id: Uuid,
+        error_message: &str,
+        next_attempt_at: DateTime<Utc>,
+        permanent_failure: bool,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        let row = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            UPDATE invoice_notifications
+            SET attempt_count = attempt_count + 1,
+                status = CASE
+                    WHEN $4::bool OR (attempt_count + 1) >= max_attempts THEN 'failed'
+                    ELSE 'retrying'
+                END,
+                last_error = $2,
+                next_attempt_at = $3,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING
+                id,
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                provider_message_id,
+                last_error,
+                sent_at,
+                trace_id,
+                created_at,
+                updated_at
+            "#,
+            notification_id,
+            error_message,
+            next_attempt_at,
+            permanent_failure,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn claim_due_notifications(
+        pool: &PgPool,
+        now: DateTime<Utc>,
+        lease_seconds: i64,
+        limit: i64,
+    ) -> Result<Vec<InvoiceNotificationRecord>, DbError> {
+        let capped = limit.clamp(1, 500);
+        let lease_until = now + chrono::Duration::seconds(lease_seconds.max(1));
+        let rows = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            WITH due AS (
+                SELECT id
+                FROM invoice_notifications
+                WHERE status IN ('pending', 'retrying')
+                  AND next_attempt_at <= $1
+                ORDER BY next_attempt_at ASC, created_at ASC
+                LIMIT $2
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE invoice_notifications n
+            SET next_attempt_at = $3,
+                updated_at = NOW()
+            FROM due
+            WHERE n.id = due.id
+            RETURNING
+                n.id,
+                n.invoice_id,
+                n.channel,
+                n.recipient,
+                n.idempotency_key,
+                n.status,
+                n.attempt_count,
+                n.max_attempts,
+                n.next_attempt_at,
+                n.provider_message_id,
+                n.last_error,
+                n.sent_at,
+                n.trace_id,
+                n.created_at,
+                n.updated_at
+            "#,
+            now,
+            capped,
+            lease_until,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn list_invoice_notifications(
+        pool: &PgPool,
+        invoice_id: Uuid,
+    ) -> Result<Vec<InvoiceNotificationRecord>, DbError> {
+        let rows = sqlx::query_as!(
+            InvoiceNotificationRecord,
+            r#"
+            SELECT
+                id,
+                invoice_id,
+                channel,
+                recipient,
+                idempotency_key,
+                status,
+                attempt_count,
+                max_attempts,
+                next_attempt_at,
+                provider_message_id,
+                last_error,
+                sent_at,
+                trace_id,
+                created_at,
+                updated_at
+            FROM invoice_notifications
+            WHERE invoice_id = $1
+            ORDER BY channel ASC, created_at ASC
             "#,
             invoice_id,
         )
@@ -806,5 +1343,51 @@ mod tests {
             delete_err.is_err(),
             "deleting issued invoice must be rejected by DB trigger"
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sequential_invoice_numbering_is_gapless_and_race_free_under_concurrency(pool: PgPool) {
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('SEQ', 'Sequence Branch') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        // Rolled-back allocation must NOT leave a gap
+        {
+            let mut tx = pool.begin().await.expect("begin rollback tx");
+            let rolled =
+                BillingRepo::allocate_invoice_numbers_in_tx(&mut tx, branch_id, "SEQ", "202604", 3)
+                    .await
+                    .expect("allocate before rollback");
+            assert_eq!(rolled.len(), 3);
+            tx.rollback().await.expect("rollback");
+        }
+
+        // 10 concurrent transactions allocating 1 invoice number each
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let p = pool.clone();
+            handles.push(tokio::spawn(async move {
+                let mut tx = p.begin().await.expect("begin tx");
+                let nums = BillingRepo::allocate_invoice_numbers_in_tx(
+                    &mut tx, branch_id, "SEQ", "202604", 1,
+                )
+                .await
+                .expect("allocate");
+                tx.commit().await.expect("commit");
+                nums
+            }));
+        }
+
+        let mut all = Vec::new();
+        for h in handles {
+            all.extend(h.await.expect("join"));
+        }
+        all.sort();
+
+        let expected: Vec<String> = (1..=10).map(|i| format!("INV-SEQ-202604-{i:06}")).collect();
+        assert_eq!(all, expected, "sequence must be gapless and race-free");
     }
 }
