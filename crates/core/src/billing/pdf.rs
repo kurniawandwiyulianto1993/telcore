@@ -1,6 +1,7 @@
 use crate::billing::{BillingError, BillingPeriod};
 use crate::money::{Money, TaxRate};
 use chrono::NaiveDate;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,29 +34,268 @@ pub struct InvoicePdfDocument {
     pub items: Vec<InvoicePdfLineItem>,
 }
 
+fn normalize_branch_code(branch_code: &str) -> Result<String, BillingError> {
+    let normalized = branch_code.trim().to_ascii_uppercase();
+    if normalized.is_empty()
+        || normalized.len() > 32
+        || !normalized
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(BillingError::InvalidPeriod(format!(
+            "invalid branch code for invoice numbering: {branch_code}"
+        )));
+    }
+    Ok(normalized)
+}
+
 /// Formats a gapless sequential invoice number: `INV-<BRANCH_CODE>-<YYYYMM>-<000001>`.
 pub fn format_sequential_invoice_number(
-    _branch_code: &str,
-    _period_ym: &str,
-    _sequence: i64,
+    branch_code: &str,
+    period_ym: &str,
+    sequence: i64,
 ) -> Result<String, BillingError> {
-    todo!("implement format_sequential_invoice_number for Issue #8")
+    let branch = normalize_branch_code(branch_code)?;
+    let ym = period_ym.trim();
+    if ym.len() != 6 || !ym.chars().all(|c| c.is_ascii_digit()) {
+        return Err(BillingError::InvalidPeriod(format!(
+            "period_ym must be 6 digits YYYYMM, got: {period_ym}"
+        )));
+    }
+    if sequence <= 0 {
+        return Err(BillingError::InvalidPeriod(format!(
+            "invoice sequence must be positive, got: {sequence}"
+        )));
+    }
+    Ok(format!("INV-{branch}-{ym}-{sequence:06}"))
 }
 
 /// Builds the deterministic Object Storage key for an invoice PDF:
 /// `invoices/<BRANCH_CODE>/<YYYY>/<MM>/<INVOICE_NUMBER>.pdf`.
 pub fn invoice_pdf_storage_key(
-    _branch_code: &str,
-    _issue_date: NaiveDate,
-    _invoice_number: &str,
+    branch_code: &str,
+    issue_date: NaiveDate,
+    invoice_number: &str,
 ) -> Result<String, BillingError> {
-    todo!("implement invoice_pdf_storage_key for Issue #8")
+    let branch = normalize_branch_code(branch_code)?;
+    let inv_num = invoice_number.trim();
+    if inv_num.is_empty() || inv_num.contains('/') || inv_num.contains("..") {
+        return Err(BillingError::InvalidPeriod(format!(
+            "invalid invoice_number for storage key: {invoice_number}"
+        )));
+    }
+    Ok(format!(
+        "invoices/{}/{}/{}/{}.pdf",
+        branch,
+        issue_date.format("%Y"),
+        issue_date.format("%m"),
+        inv_num
+    ))
+}
+
+fn pdf_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '(' => out.push_str("\\("),
+            ')' => out.push_str("\\)"),
+            c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
+            _ => out.push(' '),
+        }
+    }
+    out
 }
 
 /// Renders a valid PDF 1.4 invoice document containing package details, prorata info,
 /// add-ons, exact `rust_decimal` PPN breakdown, sequential invoice number, and payment instructions.
-pub fn render_invoice_pdf(_doc: &InvoicePdfDocument) -> Result<Vec<u8>, BillingError> {
-    todo!("implement render_invoice_pdf for Issue #8")
+pub fn render_invoice_pdf(doc: &InvoicePdfDocument) -> Result<Vec<u8>, BillingError> {
+    let tax_breakdown = doc.dpp_amount.calculate_tax(doc.tax_rate)?;
+    let tax_pct = (doc.tax_rate.as_decimal() * Decimal::from(100)).normalize();
+    let currency = format!("{:?}", doc.dpp_amount.currency());
+
+    let mut lines: Vec<(bool, String)> = Vec::new();
+    lines.push((true, "TELCORE ISP - TAGIHAN LAYANAN (INVOICE)".to_string()));
+    lines.push((false, format!("Nomor Invoice : {}", doc.invoice_number)));
+    lines.push((
+        false,
+        format!("Cabang        : {} ({})", doc.branch_name, doc.branch_code),
+    ));
+    lines.push((
+        false,
+        format!(
+            "Pelanggan     : {} [{}]",
+            doc.customer_name, doc.customer_code
+        ),
+    ));
+    lines.push((false, format!("Alamat        : {}", doc.billing_address)));
+    lines.push((
+        false,
+        format!(
+            "Periode       : {} s/d {}",
+            doc.period.start, doc.period.end
+        ),
+    ));
+    lines.push((
+        false,
+        format!(
+            "Tgl Terbit    : {} | Jatuh Tempo: {}",
+            doc.issue_date, doc.due_date
+        ),
+    ));
+    if doc.is_prorated {
+        lines.push((
+            true,
+            format!(
+                "Prorata: {}/{} hari (penyesuaian harian aktif)",
+                doc.billable_days, doc.period.cycle_days
+            ),
+        ));
+    } else {
+        lines.push((
+            false,
+            format!("Siklus Penuh  : {} hari", doc.period.cycle_days),
+        ));
+    }
+
+    lines.push((false, String::new()));
+    lines.push((true, "RINCIAN PAKET & ADD-ON".to_string()));
+    for item in &doc.items {
+        let prorata_tag = if item.is_prorated { " [Prorata]" } else { "" };
+        lines.push((
+            false,
+            format!(
+                "- {} (qty {}) @ {} {} = {} {}{}",
+                item.description,
+                item.quantity,
+                currency,
+                item.unit_amount.amount(),
+                currency,
+                item.line_amount.amount(),
+                prorata_tag
+            ),
+        ));
+    }
+
+    lines.push((false, String::new()));
+    lines.push((true, "RINGKASAN TAGIHAN & PAJAK (PPN)".to_string()));
+    lines.push((
+        false,
+        format!(
+            "Subtotal      : {} {}",
+            currency,
+            doc.subtotal_amount.amount()
+        ),
+    ));
+    lines.push((
+        false,
+        format!(
+            "Diskon        : {} {}",
+            currency,
+            doc.discount_amount.amount()
+        ),
+    ));
+    lines.push((
+        false,
+        format!(
+            "DPP           : {} {}",
+            currency,
+            tax_breakdown.dpp.amount()
+        ),
+    ));
+    lines.push((
+        false,
+        format!(
+            "PPN ({tax_pct}%)     : {} {}",
+            currency,
+            tax_breakdown.tax.amount()
+        ),
+    ));
+    lines.push((
+        true,
+        format!(
+            "TOTAL TAGIHAN : {} {}",
+            currency,
+            tax_breakdown.total.amount()
+        ),
+    ));
+
+    lines.push((false, String::new()));
+    lines.push((true, "INSTRUKSI PEMBAYARAN".to_string()));
+    if doc.payment_instructions.is_empty() {
+        lines.push((
+            false,
+            format!(
+                "Silakan lakukan pembayaran dengan referensi {}",
+                doc.invoice_number
+            ),
+        ));
+    } else {
+        for instr in &doc.payment_instructions {
+            lines.push((false, format!("* {instr}")));
+        }
+    }
+
+    // Build PDF content stream using pure integer coordinates (no floats)
+    let mut stream = String::new();
+    stream.push_str("BT\n");
+    let mut y: i32 = 800;
+    for (is_bold, text) in &lines {
+        if y < 40 {
+            break;
+        }
+        if text.is_empty() {
+            y -= 10;
+            continue;
+        }
+        let font = if *is_bold { "/F2 11 Tf" } else { "/F1 10 Tf" };
+        stream.push_str(font);
+        stream.push('\n');
+        stream.push_str(&format!("1 0 0 1 42 {y} Tm\n"));
+        stream.push_str(&format!("({}) Tj\n", pdf_escape(text)));
+        y -= 16;
+    }
+    stream.push_str("ET\n");
+
+    let stream_bytes = stream.as_bytes();
+    let objects: Vec<String> = vec![
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n".to_string(),
+        "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_string(),
+        "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n".to_string(),
+        format!(
+            "6 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+            stream_bytes.len(),
+            stream
+        ),
+    ];
+
+    let mut pdf = Vec::with_capacity(2048 + stream_bytes.len());
+    pdf.extend_from_slice(b"%PDF-1.4\n");
+
+    let mut offsets = Vec::with_capacity(objects.len());
+    for obj in &objects {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(obj.as_bytes());
+    }
+
+    let xref_offset = pdf.len();
+    pdf.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    pdf.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            objects.len() + 1,
+            xref_offset
+        )
+        .as_bytes(),
+    );
+
+    Ok(pdf)
 }
 
 #[cfg(test)]
