@@ -1,5 +1,9 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use telcore_core::TraceId;
 use telcore_events::EventEnvelope;
+use uuid::Uuid;
 
 #[derive(Debug, Clone)]
 pub struct BillingWorkerConfig {
@@ -7,6 +11,8 @@ pub struct BillingWorkerConfig {
     pub nats_url: String,
     pub stream_name: String,
     pub durable_name: String,
+    pub chunk_size: usize,
+    pub due_days: u32,
 }
 
 impl BillingWorkerConfig {
@@ -19,14 +25,51 @@ impl BillingWorkerConfig {
             std::env::var("BILLING_NATS_STREAM").unwrap_or_else(|_| "TELCORE_BILLING".to_string());
         let durable_name =
             std::env::var("BILLING_NATS_DURABLE").unwrap_or_else(|_| "billing_worker".to_string());
+        let chunk_size = std::env::var("BILLING_BATCH_CHUNK_SIZE")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1000);
+        let due_days = std::env::var("BILLING_INVOICE_DUE_DAYS")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(14);
 
         Ok(Self {
             database_url,
             nats_url,
             stream_name,
             durable_name,
+            chunk_size,
+            due_days,
         })
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BillingBatchConfig {
+    pub chunk_size: usize,
+    pub due_days: u32,
+    pub enqueue_outbox: bool,
+}
+
+impl Default for BillingBatchConfig {
+    fn default() -> Self {
+        Self {
+            chunk_size: 1000,
+            due_days: 14,
+            enqueue_outbox: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BillingBatchReport {
+    pub billing_run_id: Uuid,
+    pub run_date: NaiveDate,
+    pub eligible_count: usize,
+    pub created_count: usize,
+    pub skipped_duplicate_count: usize,
+    pub elapsed_ms: u128,
 }
 
 /// Processes a billing event within a tracing span correlated to its `trace_id`.
@@ -48,9 +91,20 @@ pub fn process_event_with_trace<T>(envelope: &EventEnvelope<T>) -> TraceId {
     envelope.trace_id.clone()
 }
 
+/// Executes an idempotent scheduled billing batch run for `run_date` across all active subscriptions.
+pub async fn run_billing_batch(
+    _pool: &PgPool,
+    _run_date: NaiveDate,
+    _trace_id: &TraceId,
+    _config: &BillingBatchConfig,
+) -> Result<BillingBatchReport, anyhow::Error> {
+    todo!("implement run_billing_batch for Issue #7")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use telcore_core::IdempotencyKey;
 
     #[test]
@@ -61,5 +115,257 @@ mod tests {
 
         let correlated = process_event_with_trace(&env);
         assert_eq!(correlated, trace_id);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn billing_batch_retry_same_period_produces_zero_duplicates(pool: PgPool) {
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('BR-BW-01', 'Batch Branch') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let customer_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customers (customer_code, customer_type, full_name, nik, email, phone, billing_address)
+            VALUES ('CUST-BW-01', 'residential', 'Siti Batch', '3174011203900099', 'siti@example.com', '081200001111', 'Jl. Batch 1')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("customer");
+
+        let location_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+            VALUES ($1, $2, 'Utama', 'Jl. Batch 1')
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("location");
+
+        let pkg_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PKG-BW-50', 'Home 50Mbps', 50, 25, 'IDR', 150000.0000, 300000.0000, 'bronze', 'prof-50m')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("package");
+
+        let addon_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_addons (code, name, addon_kind, currency, otc_amount, mrc_amount)
+            VALUES ('ADD-BW-IP', 'Static IP', 'static_public_ip', 'IDR', 0.0000, 75000.0000)
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("addon");
+
+        // Sub 1: Prepaid CalendarFirst activated 2026-03-01
+        let sub1_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-BW-01', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1)
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(location_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub 1");
+
+        sqlx::query("INSERT INTO subscription_addons (subscription_id, addon_id, quantity) VALUES ($1, $2, 1)")
+            .bind(sub1_id)
+            .bind(addon_id)
+            .execute(&pool)
+            .await
+            .expect("sub1 addon");
+
+        // Sub 2: Postpaid CalendarFirst activated 2026-02-15 (14/28 days in Feb 2026 -> 50% prorata)
+        sqlx::query(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-BW-02', $1, $2, $3, 'active', 0.0000, '2026-02-15T00:00:00Z', 'postpaid', 'calendar_first', 1)
+            "#,
+        )
+        .bind(customer_id)
+        .bind(location_id)
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("sub 2");
+
+        // Sub 3: Prepaid Anniversary activated 2026-02-01
+        sqlx::query(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-BW-03', $1, $2, $3, 'active', 0.0000, '2026-02-01T00:00:00Z', 'prepaid', 'anniversary', 1)
+            "#,
+        )
+        .bind(customer_id)
+        .bind(location_id)
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("sub 3");
+
+        let run_date = NaiveDate::from_ymd_opt(2026, 3, 1).expect("date");
+        let trace1 = TraceId::parse("trace-batch-run-1").expect("trace");
+        let cfg = BillingBatchConfig::default();
+
+        let report1 = run_billing_batch(&pool, run_date, &trace1, &cfg)
+            .await
+            .expect("first batch run");
+        assert_eq!(report1.eligible_count, 3);
+        assert_eq!(report1.created_count, 3);
+        assert_eq!(report1.skipped_duplicate_count, 0);
+
+        // Retry exact same period -> 0 duplicate invoices!
+        let trace2 = TraceId::parse("trace-batch-run-2").expect("trace");
+        let report2 = run_billing_batch(&pool, run_date, &trace2, &cfg)
+            .await
+            .expect("second batch run");
+        assert_eq!(report2.eligible_count, 3);
+        assert_eq!(report2.created_count, 0);
+        assert_eq!(report2.skipped_duplicate_count, 3);
+
+        let total_invoices: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM invoices")
+            .fetch_one(&pool)
+            .await
+            .expect("count invoices");
+        assert_eq!(total_invoices, 3);
+
+        let outbox_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'billing.invoice.issued'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("count outbox");
+        assert_eq!(outbox_count, 3);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn load_test_generates_10000_invoices_under_5_minutes_and_retry_creates_zero_duplicates(
+        pool: PgPool,
+    ) {
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('BR-LOAD-01', 'Load Branch') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let customer_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customers (customer_code, customer_type, full_name, nik, email, phone, billing_address)
+            VALUES ('CUST-LOAD-01', 'corporate', 'PT Load Test', NULL, 'load@example.com', '081299990000', 'Jl. Load 1')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("customer");
+
+        let location_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+            VALUES ($1, $2, 'DC-1', 'Jl. Load 1')
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("location");
+
+        let pkg_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PKG-LOAD-100', 'Bulk 100Mbps', 100, 100, 'IDR', 0.0000, 350000.0000, 'gold', 'prof-load-100m')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        // Fast set-based seed of 10,000 active subscriptions
+        sqlx::query(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            SELECT
+                'SUB-LOAD-' || LPAD(g::text, 5, '0'),
+                $1,
+                $2,
+                $3,
+                'active',
+                0.0000,
+                '2026-03-01T00:00:00Z',
+                CASE WHEN g % 2 = 0 THEN 'prepaid' ELSE 'postpaid' END,
+                'calendar_first',
+                1
+            FROM generate_series(1, 10000) AS g
+            "#,
+        )
+        .bind(customer_id)
+        .bind(location_id)
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("seed 10k subscriptions");
+
+        let run_date = NaiveDate::from_ymd_opt(2026, 4, 1).expect("run date");
+        let trace1 = TraceId::parse("trace-load-10k-1").expect("trace");
+        let cfg = BillingBatchConfig {
+            chunk_size: 1000,
+            due_days: 14,
+            enqueue_outbox: true,
+        };
+
+        let report1 = run_billing_batch(&pool, run_date, &trace1, &cfg)
+            .await
+            .expect("10k batch run");
+        assert_eq!(report1.eligible_count, 10_000);
+        assert_eq!(report1.created_count, 10_000);
+        assert_eq!(report1.skipped_duplicate_count, 0);
+        assert!(
+            Duration::from_millis(report1.elapsed_ms as u64) < Duration::from_secs(300),
+            "10,000 invoices must complete in under 5 minutes (300s), took {}ms",
+            report1.elapsed_ms
+        );
+
+        // Retry batch -> 0 duplicates
+        let trace2 = TraceId::parse("trace-load-10k-2").expect("trace");
+        let report2 = run_billing_batch(&pool, run_date, &trace2, &cfg)
+            .await
+            .expect("10k retry run");
+        assert_eq!(report2.created_count, 0);
+        assert_eq!(report2.skipped_duplicate_count, 10_000);
     }
 }

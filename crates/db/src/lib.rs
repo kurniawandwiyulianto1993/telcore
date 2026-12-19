@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod auth;
+pub mod billing;
 pub mod branches;
 pub mod catalog;
 pub mod customers;
