@@ -1,3 +1,5 @@
+pub mod outbox_dispatcher;
+
 use axum::{
     extract::{MatchedPath, Path, Query, Request, State},
     http::{header, HeaderName, HeaderValue, StatusCode},
@@ -64,6 +66,13 @@ pub struct ApiConfig {
 }
 
 impl ApiConfig {
+    pub fn from_lookup<F>(_lookup: F) -> Result<Self, anyhow::Error>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        todo!("implement ApiConfig::from_lookup with production fail-fast for JWT_SECRET")
+    }
+
     pub fn from_env() -> Result<Self, anyhow::Error> {
         let bind_addr =
             std::env::var("API_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
@@ -158,6 +167,12 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/auth/users/{id}/force-logout",
             post(force_logout_handler),
+        )
+        .route("/api/v1/audit-logs", get(list_audit_logs_handler))
+        .route("/api/v1/admin/outbox/dlq", get(list_outbox_dlq_handler))
+        .route(
+            "/api/v1/admin/outbox/dlq/{id}/requeue",
+            post(requeue_outbox_dlq_handler),
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -615,6 +630,31 @@ async fn force_logout_handler(
             .into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditLogQuery {
+    pub request_id: Option<String>,
+    pub resource_type: Option<String>,
+    pub limit: Option<i64>,
+}
+
+async fn list_audit_logs_handler(
+    State(_state): State<AppState>,
+    Query(_query): Query<AuditLogQuery>,
+) -> Response {
+    todo!("implement list_audit_logs_handler")
+}
+
+async fn list_outbox_dlq_handler(State(_state): State<AppState>) -> Response {
+    todo!("implement list_outbox_dlq_handler")
+}
+
+async fn requeue_outbox_dlq_handler(
+    State(_state): State<AppState>,
+    Path(_id): Path<Uuid>,
+) -> Response {
+    todo!("implement requeue_outbox_dlq_handler")
 }
 
 fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
@@ -1296,4 +1336,237 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn api_config_fails_fast_in_production_without_jwt_secret() {
+        let res = ApiConfig::from_lookup(|key| match key {
+            "TELCORE_ENV" => Some("production".to_string()),
+            _ => None,
+        });
+        assert!(
+            res.is_err(),
+            "production mode must fail fast when JWT_SECRET is missing"
+        );
+
+        let ok = ApiConfig::from_lookup(|key| match key {
+            "TELCORE_ENV" => Some("production".to_string()),
+            "JWT_SECRET" => Some("prod-super-secret-signing-key-2026".to_string()),
+            _ => None,
+        });
+        assert!(ok.is_ok(), "production mode with JWT_SECRET must succeed");
+    }
+
+    #[tokio::test]
+    async fn rbac_middleware_fails_closed_when_jwt_is_not_configured() {
+        let app = build_router(AppState::with_default_limiter(
+            None,
+            None,
+            test_metrics_handle(),
+            None,
+        ));
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/branches")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(
+            resp.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "protected routes must fail-closed when JWT service is absent"
+        );
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn sensitive_mutations_record_audit_logs_and_admin_dlq_requeue_enforces_rbac(
+        pool: PgPool,
+    ) {
+        use telcore_db::outbox::{NewOutboxEvent, OutboxRepo};
+
+        let pw_hash = hash_password(&SecretString::new("Password#2026").expect("pw"))
+            .expect("hash");
+
+        let _admin = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "audit.admin".to_string(),
+                email: "audit.admin@telcore.id".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Audit Admin".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let _auditor = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "audit.viewer".to_string(),
+                email: "audit.viewer@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Auditor Viewer".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("auditor");
+
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        );
+
+        // Login admin & auditor
+        let login = |identifier: &str| {
+            let st = state.clone();
+            let body = serde_json::json!({"identifier": identifier, "password": "Password#2026"})
+                .to_string();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(body))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                serde_json::from_slice::<TokenResponse>(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tokens")
+            }
+        };
+
+        let admin_tokens = login("audit.admin").await;
+        let auditor_tokens = login("audit.viewer").await;
+
+        // 1. Admin creates branch with explicit X-Trace-Id -> must create audit_log + outbox_event
+        let trace_id = "trace-audit-branch-create-001";
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/branches")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(TRACE_ID_HEADER, trace_id)
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", admin_tokens.access_token),
+                    )
+                    .body(Body::from(r#"{"code":"AUD-01","name":"POP Audit"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+
+        // Auditor queries GET /api/v1/audit-logs?request_id=...
+        let audit_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/audit-logs?request_id={trace_id}"))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", auditor_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(audit_resp.status(), StatusCode::OK);
+        let audit_json: Vec<serde_json::Value> = serde_json::from_slice(
+            &audit_resp.into_body().collect().await.expect("b").to_bytes(),
+        )
+        .expect("audit json");
+        assert_eq!(audit_json.len(), 1);
+        assert_eq!(audit_json[0]["action"], "branch.created");
+        assert_eq!(audit_json[0]["request_id"], trace_id);
+        assert_eq!(audit_json[0]["after_payload"]["code"], "AUD-01");
+
+        // 2. Seed a DLQ event and verify admin inspect/requeue + auditor 403 on requeue
+        let ev = OutboxRepo::enqueue(
+            &pool,
+            NewOutboxEvent {
+                aggregate_type: "branch".to_string(),
+                aggregate_id: "AUD-01".to_string(),
+                event_type: "branch.created".to_string(),
+                subject: "telcore.platform.branch.created".to_string(),
+                trace_id: trace_id.to_string(),
+                payload: serde_json::json!({"code": "AUD-01"}),
+                max_attempts: 1,
+            },
+        )
+        .await
+        .expect("enqueue");
+        OutboxRepo::record_failure(&pool, ev.id, "fatal test", Utc::now(), true)
+            .await
+            .expect("move to dlq");
+
+        // Auditor can inspect DLQ (200)
+        let aud_dlq = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/outbox/dlq")
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", auditor_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_dlq.status(), StatusCode::OK);
+
+        // Auditor CANNOT requeue DLQ (403)
+        let aud_requeue = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/admin/outbox/dlq/{}/requeue", ev.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", auditor_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_requeue.status(), StatusCode::FORBIDDEN);
+
+        // Admin CAN requeue DLQ (200)
+        let admin_requeue = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/admin/outbox/dlq/{}/requeue", ev.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", admin_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(admin_requeue.status(), StatusCode::OK);
+    }
+
 }

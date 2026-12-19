@@ -1,5 +1,7 @@
+pub mod audit;
 pub mod auth;
 pub mod branches;
+pub mod outbox;
 pub mod secrets;
 
 use rust_decimal::Decimal;
