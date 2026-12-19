@@ -6,6 +6,7 @@ pub mod outbox_dispatcher;
 mod procurement;
 mod provisioning;
 mod radius;
+mod ticketing;
 
 use axum::{
     body::Bytes,
@@ -531,6 +532,40 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/inventory/dismantle-orders/{id}/transition",
             post(procurement::transition_dismantle_order_handler),
         )
+        .route(
+            "/api/v1/ticketing/sla-policies",
+            get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
+        )
+        .route(
+            "/api/v1/ticketing/sla-holidays",
+            post(ticketing::upsert_sla_holiday_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets",
+            get(ticketing::list_tickets_handler).post(ticketing::create_ticket_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}",
+            get(ticketing::get_ticket_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/transition",
+            post(ticketing::transition_ticket_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/sla",
+            get(ticketing::evaluate_ticket_sla_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/comments",
+            get(ticketing::list_ticket_comments_handler)
+                .post(ticketing::add_ticket_comment_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/attachments",
+            get(ticketing::list_ticket_attachments_handler)
+                .post(ticketing::add_ticket_attachment_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -722,6 +757,18 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/inventory/dismantle-orders/{id}/transition") => {
             Some("procurement:write")
         }
+        ("GET", "/api/v1/ticketing/sla-policies")
+        | ("GET", "/api/v1/ticketing/tickets")
+        | ("GET", "/api/v1/ticketing/tickets/{id}")
+        | ("GET", "/api/v1/ticketing/tickets/{id}/sla")
+        | ("GET", "/api/v1/ticketing/tickets/{id}/comments")
+        | ("GET", "/api/v1/ticketing/tickets/{id}/attachments") => Some("ticketing:read"),
+        ("POST", "/api/v1/ticketing/sla-policies")
+        | ("POST", "/api/v1/ticketing/sla-holidays")
+        | ("POST", "/api/v1/ticketing/tickets")
+        | ("POST", "/api/v1/ticketing/tickets/{id}/transition")
+        | ("POST", "/api/v1/ticketing/tickets/{id}/comments")
+        | ("POST", "/api/v1/ticketing/tickets/{id}/attachments") => Some("ticketing:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -7506,5 +7553,191 @@ mod tests {
             serde_json::from_slice(&dev_resp.into_body().collect().await.expect("b").to_bytes())
                 .expect("json");
         assert_eq!(devs.len(), 2);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn ticketing_itsm_sla_comments_attachments_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+        let noc_hash = hash_password(&SecretString::new("TktNoc!2026").expect("pw")).expect("hash");
+        let aud_hash = hash_password(&SecretString::new("TktAud!2026").expect("pw")).expect("hash");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "tkt_noc".to_string(),
+                email: "tkt_noc@telcore.local".to_string(),
+                password_hash: noc_hash,
+                full_name: "NOC Engineer".to_string(),
+                role_slugs: vec!["noc_engineer".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc user");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "tkt_aud".to_string(),
+                email: "tkt_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Ticketing Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud user");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let noc_bearer = login("tkt_noc", "TktNoc!2026").await;
+        let aud_bearer = login("tkt_aud", "TktAud!2026").await;
+
+        // Auditor can read tickets (200) but CANNOT create ticket (403)
+        let aud_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/ticketing/tickets")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ticketing/tickets")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"ticket_type":"incident","category":"fiber_cut","subject":"Blocked","description":"Blocked","impact":"high","urgency":"high"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        // NOC creates P1 Incident (high x high)
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ticketing/tickets")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"ticket_type":"incident","category":"fiber_cut","subject":"Kabel putus ODP-09","description":"Redaman LOS","impact":"high","urgency":"high"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+        let tkt_json: serde_json::Value = serde_json::from_slice(
+            &create_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(tkt_json["priority"], "p1");
+        let tkt_id = tkt_json["id"].as_str().expect("tkt_id");
+
+        // Add internal note -> customer_notified == false
+        let int_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/ticketing/tickets/{tkt_id}/comments"))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"visibility":"internal","body":"Internal NOC note"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(int_resp.status(), StatusCode::CREATED);
+        let int_json: serde_json::Value =
+            serde_json::from_slice(&int_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(int_json["customer_notified"], false);
+
+        // Add public comment -> customer_notified == true
+        let pub_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/ticketing/tickets/{tkt_id}/comments"))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"visibility":"public","body":"Teknisi sedang menuju lokasi"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pub_resp.status(), StatusCode::CREATED);
+        let pub_json: serde_json::Value =
+            serde_json::from_slice(&pub_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(pub_json["customer_notified"], true);
+
+        // Check SLA evaluation endpoint
+        let sla_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/ticketing/tickets/{tkt_id}/sla"))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sla_resp.status(), StatusCode::OK);
     }
 }
