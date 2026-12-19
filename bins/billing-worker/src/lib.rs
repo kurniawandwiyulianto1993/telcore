@@ -1,7 +1,9 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use telcore_core::TraceId;
+use std::time::Instant;
+use telcore_core::{calculate_invoice_draft, resolve_billing_period, TraceId};
+use telcore_db::billing::BillingRepo;
 use telcore_events::EventEnvelope;
 use uuid::Uuid;
 
@@ -93,12 +95,112 @@ pub fn process_event_with_trace<T>(envelope: &EventEnvelope<T>) -> TraceId {
 
 /// Executes an idempotent scheduled billing batch run for `run_date` across all active subscriptions.
 pub async fn run_billing_batch(
-    _pool: &PgPool,
-    _run_date: NaiveDate,
-    _trace_id: &TraceId,
-    _config: &BillingBatchConfig,
+    pool: &PgPool,
+    run_date: NaiveDate,
+    trace_id: &TraceId,
+    config: &BillingBatchConfig,
 ) -> Result<BillingBatchReport, anyhow::Error> {
-    todo!("implement run_billing_batch for Issue #7")
+    let started = Instant::now();
+    let chunk_size = config.chunk_size.clamp(1, 5000) as i64;
+    let run = BillingRepo::create_billing_run(pool, run_date, trace_id.as_str()).await?;
+
+    let mut after_id: Option<Uuid> = None;
+    let mut eligible_count: usize = 0;
+    let mut created_count: usize = 0;
+    let mut skipped_duplicate_count: usize = 0;
+
+    let batch_result: Result<(), anyhow::Error> = async {
+        loop {
+            let chunk =
+                BillingRepo::fetch_active_billable_chunk(pool, after_id, chunk_size).await?;
+            if chunk.is_empty() {
+                break;
+            }
+            after_id = chunk.last().map(|item| item.subscription_id);
+
+            let mut drafts = Vec::with_capacity(chunk.len());
+            for item in &chunk {
+                let Some(period) = resolve_billing_period(
+                    item.billing_model,
+                    item.billing_cycle_type,
+                    item.activation_date,
+                    run_date,
+                )?
+                else {
+                    continue;
+                };
+
+                let draft = calculate_invoice_draft(item, period, run_date, config.due_days)?;
+                drafts.push(draft);
+            }
+
+            eligible_count += drafts.len();
+
+            if !drafts.is_empty() {
+                let summary = BillingRepo::insert_invoices_batch(
+                    pool,
+                    run.id,
+                    &drafts,
+                    trace_id.as_str(),
+                    config.enqueue_outbox,
+                )
+                .await?;
+                created_count += summary.inserted_count;
+                skipped_duplicate_count += summary.skipped_duplicate_count;
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = batch_result {
+        let _ = BillingRepo::complete_billing_run(
+            pool,
+            run.id,
+            "failed",
+            eligible_count as i32,
+            created_count as i32,
+            skipped_duplicate_count as i32,
+        )
+        .await;
+        return Err(err);
+    }
+
+    BillingRepo::complete_billing_run(
+        pool,
+        run.id,
+        "completed",
+        eligible_count as i32,
+        created_count as i32,
+        skipped_duplicate_count as i32,
+    )
+    .await?;
+
+    let elapsed = started.elapsed();
+    metrics::counter!("telcore_billing_invoices_created_total").increment(created_count as u64);
+    metrics::counter!("telcore_billing_invoices_skipped_total")
+        .increment(skipped_duplicate_count as u64);
+    metrics::histogram!("telcore_billing_batch_duration_seconds").record(elapsed.as_secs_f64());
+
+    tracing::info!(
+        trace_id = %trace_id,
+        billing_run_id = %run.id,
+        run_date = %run_date,
+        eligible_count,
+        created_count,
+        skipped_duplicate_count,
+        elapsed_ms = elapsed.as_millis() as u64,
+        "billing batch completed"
+    );
+
+    Ok(BillingBatchReport {
+        billing_run_id: run.id,
+        run_date,
+        eligible_count,
+        created_count,
+        skipped_duplicate_count,
+        elapsed_ms: elapsed.as_millis(),
+    })
 }
 
 #[cfg(test)]
@@ -190,12 +292,14 @@ mod tests {
         .await
         .expect("sub 1");
 
-        sqlx::query("INSERT INTO subscription_addons (subscription_id, addon_id, quantity) VALUES ($1, $2, 1)")
-            .bind(sub1_id)
-            .bind(addon_id)
-            .execute(&pool)
-            .await
-            .expect("sub1 addon");
+        sqlx::query(
+            "INSERT INTO subscription_addons (subscription_id, addon_id, quantity) VALUES ($1, $2, 1)",
+        )
+        .bind(sub1_id)
+        .bind(addon_id)
+        .execute(&pool)
+        .await
+        .expect("sub1 addon");
 
         // Sub 2: Postpaid CalendarFirst activated 2026-02-15 (14/28 days in Feb 2026 -> 50% prorata)
         sqlx::query(

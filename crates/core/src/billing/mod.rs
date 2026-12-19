@@ -1,6 +1,7 @@
 use crate::money::{Currency, Money, MoneyError};
 use crate::trace::{IdempotencyKey, TraceError};
-use chrono::NaiveDate;
+use chrono::{Datelike, Duration, NaiveDate};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -185,49 +186,302 @@ pub struct InvoiceDraft {
     pub items: Vec<InvoiceLineDraft>,
 }
 
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn shift_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
+    let total_months = year * 12 + (month as i32 - 1) + delta;
+    let new_year = total_months.div_euclid(12);
+    let new_month = (total_months.rem_euclid(12) + 1) as u32;
+    (new_year, new_month)
+}
+
+fn clamped_date(year: i32, month: u32, day: u32) -> Result<NaiveDate, BillingError> {
+    let max_day = days_in_month(year, month)?;
+    let clamped = day.min(max_day);
+    NaiveDate::from_ymd_opt(year, month, clamped).ok_or_else(|| {
+        BillingError::InvalidPeriod(format!("invalid date {year}-{month:02}-{clamped:02}"))
+    })
+}
+
 /// Returns the exact number of calendar days in `(year, month)` (28, 29, 30, or 31).
-pub fn days_in_month(_year: i32, _month: u32) -> Result<u32, BillingError> {
-    todo!("implement days_in_month for Issue #7")
+pub fn days_in_month(year: i32, month: u32) -> Result<u32, BillingError> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Ok(31),
+        4 | 6 | 9 | 11 => Ok(30),
+        2 => Ok(if is_leap_year(year) { 29 } else { 28 }),
+        _ => Err(BillingError::InvalidPeriod(format!(
+            "month out of range: {month}"
+        ))),
+    }
 }
 
 /// Generates the deterministic idempotency key for `(subscription_id, billing_period)`.
 pub fn billing_idempotency_key(
-    _subscription_id: Uuid,
-    _period: &BillingPeriod,
+    subscription_id: Uuid,
+    period: &BillingPeriod,
 ) -> Result<IdempotencyKey, BillingError> {
-    todo!("implement billing_idempotency_key for Issue #7")
+    let raw = format!("inv:{}:{}", subscription_id, period.period_key());
+    Ok(IdempotencyKey::parse(&raw)?)
 }
 
 /// Resolves the target `BillingPeriod` for a subscription on `billing_run_date`.
 /// Returns `Ok(None)` when the subscription is not yet eligible for billing on `billing_run_date`.
 pub fn resolve_billing_period(
-    _model: BillingModel,
-    _cycle_type: BillingCycleType,
-    _activation_date: NaiveDate,
-    _billing_run_date: NaiveDate,
+    model: BillingModel,
+    cycle_type: BillingCycleType,
+    activation_date: NaiveDate,
+    billing_run_date: NaiveDate,
 ) -> Result<Option<BillingPeriod>, BillingError> {
-    todo!("implement resolve_billing_period for Issue #7")
+    let (run_y, run_m) = (billing_run_date.year(), billing_run_date.month());
+
+    match cycle_type {
+        BillingCycleType::CalendarFirst => {
+            let (target_y, target_m) = match model {
+                BillingModel::Prepaid => (run_y, run_m),
+                BillingModel::Postpaid => shift_month(run_y, run_m, -1),
+            };
+            let cycle_days = days_in_month(target_y, target_m)?;
+            let start = NaiveDate::from_ymd_opt(target_y, target_m, 1)
+                .ok_or_else(|| BillingError::InvalidPeriod("invalid month start".to_string()))?;
+            let end = NaiveDate::from_ymd_opt(target_y, target_m, cycle_days)
+                .ok_or_else(|| BillingError::InvalidPeriod("invalid month end".to_string()))?;
+
+            if activation_date > end {
+                return Ok(None);
+            }
+
+            Ok(Some(BillingPeriod {
+                start,
+                end,
+                cycle_days,
+            }))
+        }
+        BillingCycleType::Anniversary => {
+            let anchor_day = activation_date.day();
+            let cand_this_month = clamped_date(run_y, run_m, anchor_day)?;
+
+            let (curr_start, next_start, prev_start) = if billing_run_date >= cand_this_month {
+                let (ny, nm) = shift_month(run_y, run_m, 1);
+                let (py, pm) = shift_month(run_y, run_m, -1);
+                (
+                    cand_this_month,
+                    clamped_date(ny, nm, anchor_day)?,
+                    clamped_date(py, pm, anchor_day)?,
+                )
+            } else {
+                let (py, pm) = shift_month(run_y, run_m, -1);
+                let (p2y, p2m) = shift_month(run_y, run_m, -2);
+                (
+                    clamped_date(py, pm, anchor_day)?,
+                    cand_this_month,
+                    clamped_date(p2y, p2m, anchor_day)?,
+                )
+            };
+
+            let (start, end) = match model {
+                BillingModel::Prepaid => {
+                    if billing_run_date < activation_date {
+                        return Ok(None);
+                    }
+                    (curr_start, next_start - Duration::days(1))
+                }
+                BillingModel::Postpaid => {
+                    if billing_run_date <= activation_date {
+                        return Ok(None);
+                    }
+                    (prev_start, curr_start - Duration::days(1))
+                }
+            };
+
+            if activation_date > end || end < start {
+                return Ok(None);
+            }
+
+            let cycle_days = (end - start).num_days() as u32 + 1;
+            Ok(Some(BillingPeriod {
+                start,
+                end,
+                cycle_days,
+            }))
+        }
+    }
 }
 
 /// Calculates daily prorated amount using exact `rust_decimal` arithmetic
 /// (`NUMERIC(18,4)` with `MidpointAwayFromZero` rounding).
 pub fn calculate_prorata(
-    _monthly_amount: Money,
-    _billable_days: u32,
-    _cycle_days: u32,
+    monthly_amount: Money,
+    billable_days: u32,
+    cycle_days: u32,
 ) -> Result<Money, BillingError> {
-    todo!("implement calculate_prorata for Issue #7")
+    if cycle_days == 0 {
+        return Err(BillingError::InvalidPeriod(
+            "cycle_days must be greater than zero".to_string(),
+        ));
+    }
+    if billable_days > cycle_days {
+        return Err(BillingError::InvalidPeriod(format!(
+            "billable_days ({billable_days}) exceeds cycle_days ({cycle_days})"
+        )));
+    }
+    if billable_days == 0 {
+        return Ok(Money::zero(monthly_amount.currency()));
+    }
+    if billable_days == cycle_days {
+        return Ok(monthly_amount);
+    }
+
+    let numerator = monthly_amount
+        .amount()
+        .checked_mul(Decimal::from(billable_days))
+        .ok_or(MoneyError::Overflow)?;
+    let raw = numerator
+        .checked_div(Decimal::from(cycle_days))
+        .ok_or(MoneyError::Overflow)?;
+    Ok(Money::new(raw, monthly_amount.currency())?)
 }
 
 /// Builds a complete invoice draft with prorated package/add-on MRC, optional OTC,
 /// prorated discount (capped at subtotal), and deterministic idempotency key.
 pub fn calculate_invoice_draft(
-    _item: &SubscriptionBillableItem,
-    _period: BillingPeriod,
-    _issue_date: NaiveDate,
-    _due_days: u32,
+    item: &SubscriptionBillableItem,
+    period: BillingPeriod,
+    issue_date: NaiveDate,
+    due_days: u32,
 ) -> Result<InvoiceDraft, BillingError> {
-    todo!("implement calculate_invoice_draft for Issue #7")
+    if period.cycle_days == 0 || period.end < period.start {
+        return Err(BillingError::InvalidPeriod(
+            "invalid billing period bounds".to_string(),
+        ));
+    }
+
+    let effective_start = period.start.max(item.activation_date);
+    if effective_start > period.end {
+        return Err(BillingError::InvalidPeriod(
+            "activation_date is after billing period end".to_string(),
+        ));
+    }
+
+    let billable_days = (period.end - effective_start).num_days() as u32 + 1;
+    let is_prorated = billable_days < period.cycle_days;
+    let idempotency_key = billing_idempotency_key(item.subscription_id, &period)?;
+
+    let mut items = Vec::with_capacity(2 + item.addons.len() * 2);
+    let mut subtotal = Money::zero(item.currency);
+
+    // 1. Package MRC (prorated)
+    let pkg_mrc = calculate_prorata(item.package_mrc, billable_days, period.cycle_days)?;
+    subtotal = subtotal.checked_add(pkg_mrc)?;
+    items.push(InvoiceLineDraft {
+        kind: InvoiceLineKind::PackageMrc,
+        description: format!("{} ({})", item.package_name, period.period_key()),
+        quantity: 1,
+        unit_amount: item.package_mrc,
+        line_amount: pkg_mrc,
+        is_prorated,
+    });
+
+    // 2. Package OTC (first invoice only, never prorated)
+    if item.include_otc && !item.package_otc.amount().is_zero() {
+        subtotal = subtotal.checked_add(item.package_otc)?;
+        items.push(InvoiceLineDraft {
+            kind: InvoiceLineKind::PackageOtc,
+            description: format!("{} - Installation OTC", item.package_name),
+            quantity: 1,
+            unit_amount: item.package_otc,
+            line_amount: item.package_otc,
+            is_prorated: false,
+        });
+    }
+
+    // 3. Add-ons (MRC prorated, optional OTC non-prorated)
+    for addon in &item.addons {
+        if addon.quantity <= 0 {
+            return Err(BillingError::InvalidQuantity(addon.quantity));
+        }
+        let qty_dec = Decimal::from(addon.quantity);
+
+        if !addon.mrc_unit.amount().is_zero() {
+            let full_mrc_raw = addon
+                .mrc_unit
+                .amount()
+                .checked_mul(qty_dec)
+                .ok_or(MoneyError::Overflow)?;
+            let full_mrc = Money::new(full_mrc_raw, item.currency)?;
+            let prorated_mrc = calculate_prorata(full_mrc, billable_days, period.cycle_days)?;
+            subtotal = subtotal.checked_add(prorated_mrc)?;
+            items.push(InvoiceLineDraft {
+                kind: InvoiceLineKind::AddonMrc,
+                description: format!("Add-on: {} ({})", addon.name, period.period_key()),
+                quantity: addon.quantity,
+                unit_amount: addon.mrc_unit,
+                line_amount: prorated_mrc,
+                is_prorated,
+            });
+        }
+
+        if item.include_otc && !addon.otc_unit.amount().is_zero() {
+            let otc_raw = addon
+                .otc_unit
+                .amount()
+                .checked_mul(qty_dec)
+                .ok_or(MoneyError::Overflow)?;
+            let otc_total = Money::new(otc_raw, item.currency)?;
+            subtotal = subtotal.checked_add(otc_total)?;
+            items.push(InvoiceLineDraft {
+                kind: InvoiceLineKind::AddonOtc,
+                description: format!("Add-on OTC: {}", addon.name),
+                quantity: addon.quantity,
+                unit_amount: addon.otc_unit,
+                line_amount: otc_total,
+                is_prorated: false,
+            });
+        }
+    }
+
+    // 4. Recurring discount (prorated, capped at subtotal so total >= 0)
+    let prorated_discount =
+        calculate_prorata(item.discount_amount, billable_days, period.cycle_days)?;
+    let applied_discount = if prorated_discount > subtotal {
+        subtotal
+    } else {
+        prorated_discount
+    };
+
+    if !applied_discount.amount().is_zero() {
+        items.push(InvoiceLineDraft {
+            kind: InvoiceLineKind::Discount,
+            description: format!("Subscription Discount ({})", period.period_key()),
+            quantity: 1,
+            unit_amount: applied_discount,
+            line_amount: applied_discount,
+            is_prorated,
+        });
+    }
+
+    let total_amount = subtotal.checked_sub(applied_discount)?;
+    let due_date = issue_date + Duration::days(i64::from(due_days));
+
+    Ok(InvoiceDraft {
+        subscription_id: item.subscription_id,
+        customer_id: item.customer_id,
+        idempotency_key,
+        billing_model: item.billing_model,
+        billing_cycle_type: item.billing_cycle_type,
+        period,
+        issue_date,
+        due_date,
+        currency: item.currency,
+        subtotal_amount: subtotal,
+        discount_amount: applied_discount,
+        total_amount,
+        is_prorated,
+        billable_days,
+        include_otc: item.include_otc,
+        items,
+    })
 }
 
 #[cfg(test)]

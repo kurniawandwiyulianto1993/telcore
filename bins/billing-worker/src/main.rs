@@ -1,4 +1,7 @@
-use billing_worker::{process_event_with_trace, BillingWorkerConfig};
+use billing_worker::{
+    process_event_with_trace, run_billing_batch, BillingBatchConfig, BillingWorkerConfig,
+};
+use chrono::{NaiveDate, Utc};
 use telcore_db::{create_pool, health_check, DbConfig};
 use telcore_events::{observability::init_json_tracing, JetStreamBus};
 
@@ -10,7 +13,7 @@ async fn main() -> anyhow::Result<()> {
     let config = BillingWorkerConfig::from_env()?;
     let db = create_pool(&DbConfig {
         database_url: config.database_url.clone(),
-        max_connections: 5,
+        max_connections: 10,
     })
     .await?;
     health_check(&db).await?;
@@ -19,9 +22,17 @@ async fn main() -> anyhow::Result<()> {
     bus.ensure_stream(&config.stream_name, vec!["telcore.billing.>".to_string()])
         .await?;
 
+    let batch_config = BillingBatchConfig {
+        chunk_size: config.chunk_size,
+        due_days: config.due_days,
+        enqueue_outbox: true,
+    };
+
     tracing::info!(
         stream = %config.stream_name,
         durable = %config.durable_name,
+        chunk_size = config.chunk_size,
+        due_days = config.due_days,
         "billing-worker started"
     );
 
@@ -38,7 +49,24 @@ async fn main() -> anyhow::Result<()> {
             ) => {
                 match next {
                     Ok(Some(envelope)) => {
-                        let _ = process_event_with_trace(&envelope);
+                        let trace_id = process_event_with_trace(&envelope);
+                        if envelope.event_type == "billing.cycle.triggered" {
+                            let run_date = envelope
+                                .payload
+                                .get("run_date")
+                                .and_then(|v| v.as_str())
+                                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                                .unwrap_or_else(|| Utc::now().date_naive());
+
+                            if let Err(err) = run_billing_batch(&db, run_date, &trace_id, &batch_config).await {
+                                tracing::error!(
+                                    trace_id = %trace_id,
+                                    run_date = %run_date,
+                                    error = %err,
+                                    "billing-worker failed batch run"
+                                );
+                            }
+                        }
                     }
                     Ok(None) => {}
                     Err(err) => {

@@ -2,8 +2,13 @@ use crate::DbError;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgPool;
-use telcore_core::{InvoiceDraft, SubscriptionBillableItem};
+use std::collections::HashMap;
+use telcore_core::{
+    BillableAddon, BillingCycleType, BillingModel, Currency, InvoiceDraft, Money,
+    SubscriptionBillableItem,
+};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,63 +69,568 @@ pub struct BatchInsertSummary {
     pub skipped_duplicate_count: usize,
 }
 
+fn parse_currency(raw: &str) -> Result<Currency, DbError> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "IDR" => Ok(Currency::IDR),
+        "USD" => Ok(Currency::USD),
+        other => Err(DbError::Validation(format!(
+            "unsupported currency: {other}"
+        ))),
+    }
+}
+
+fn generate_invoice_number(issue_date: NaiveDate) -> String {
+    let suffix = Uuid::now_v7().simple().to_string().to_ascii_uppercase();
+    format!("INV-{}-{}", issue_date.format("%Y%m%d"), suffix)
+}
+
 pub struct BillingRepo;
 
 impl BillingRepo {
     pub async fn create_billing_run(
-        _pool: &PgPool,
-        _run_date: NaiveDate,
-        _trace_id: &str,
+        pool: &PgPool,
+        run_date: NaiveDate,
+        trace_id: &str,
     ) -> Result<BillingRunRecord, DbError> {
-        todo!("implement BillingRepo::create_billing_run for Issue #7")
+        let row = sqlx::query_as!(
+            BillingRunRecord,
+            r#"
+            INSERT INTO billing_runs (run_date, trace_id, status)
+            VALUES ($1, $2, 'running')
+            RETURNING
+                id,
+                run_date,
+                trace_id,
+                status,
+                eligible_count,
+                created_count,
+                skipped_duplicate_count,
+                started_at,
+                completed_at
+            "#,
+            run_date,
+            trace_id,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(row)
     }
 
     pub async fn complete_billing_run(
-        _pool: &PgPool,
-        _run_id: Uuid,
-        _status: &str,
-        _eligible_count: i32,
-        _created_count: i32,
-        _skipped_duplicate_count: i32,
+        pool: &PgPool,
+        run_id: Uuid,
+        status: &str,
+        eligible_count: i32,
+        created_count: i32,
+        skipped_duplicate_count: i32,
     ) -> Result<BillingRunRecord, DbError> {
-        todo!("implement BillingRepo::complete_billing_run for Issue #7")
+        let row = sqlx::query_as!(
+            BillingRunRecord,
+            r#"
+            UPDATE billing_runs
+            SET status = $2,
+                eligible_count = $3,
+                created_count = $4,
+                skipped_duplicate_count = $5,
+                completed_at = NOW()
+            WHERE id = $1
+            RETURNING
+                id,
+                run_date,
+                trace_id,
+                status,
+                eligible_count,
+                created_count,
+                skipped_duplicate_count,
+                started_at,
+                completed_at
+            "#,
+            run_id,
+            status,
+            eligible_count,
+            created_count,
+            skipped_duplicate_count,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(row)
     }
 
     /// Fetches a deterministic keyset-paginated chunk of active subscriptions
     /// along with their package pricing and attached add-ons.
     pub async fn fetch_active_billable_chunk(
-        _pool: &PgPool,
-        _after_subscription_id: Option<Uuid>,
-        _limit: i64,
+        pool: &PgPool,
+        after_subscription_id: Option<Uuid>,
+        limit: i64,
     ) -> Result<Vec<SubscriptionBillableItem>, DbError> {
-        todo!("implement BillingRepo::fetch_active_billable_chunk for Issue #7")
+        let capped = limit.clamp(1, 5000);
+
+        let rows = sqlx::query!(
+            r#"
+            SELECT
+                s.id AS subscription_id,
+                s.customer_id,
+                s.billing_model,
+                s.billing_cycle_type,
+                s.effective_date,
+                s.discount_amount,
+                s.otc_billed,
+                p.name AS package_name,
+                p.currency,
+                p.mrc_amount AS package_mrc,
+                p.otc_amount AS package_otc
+            FROM subscriptions s
+            INNER JOIN service_packages p ON p.id = s.package_id
+            WHERE s.status = 'active'
+              AND ($1::uuid IS NULL OR s.id > $1)
+            ORDER BY s.id ASC
+            LIMIT $2
+            "#,
+            after_subscription_id,
+            capped,
+        )
+        .fetch_all(pool)
+        .await?;
+
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let sub_ids: Vec<Uuid> = rows.iter().map(|r| r.subscription_id).collect();
+        let addon_rows = sqlx::query!(
+            r#"
+            SELECT
+                sa.subscription_id,
+                sa.addon_id,
+                sa.quantity,
+                a.name AS addon_name,
+                a.currency,
+                a.mrc_amount,
+                a.otc_amount
+            FROM subscription_addons sa
+            INNER JOIN service_addons a ON a.id = sa.addon_id
+            WHERE sa.subscription_id = ANY($1::uuid[])
+            ORDER BY sa.subscription_id ASC, sa.created_at ASC
+            "#,
+            &sub_ids,
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let mut addons_by_sub: HashMap<Uuid, Vec<BillableAddon>> = HashMap::new();
+        for ar in addon_rows {
+            let currency = parse_currency(&ar.currency)?;
+            let mrc_unit = Money::new(ar.mrc_amount, currency)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            let otc_unit = Money::new(ar.otc_amount, currency)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            addons_by_sub
+                .entry(ar.subscription_id)
+                .or_default()
+                .push(BillableAddon {
+                    addon_id: ar.addon_id,
+                    name: ar.addon_name,
+                    quantity: ar.quantity,
+                    mrc_unit,
+                    otc_unit,
+                });
+        }
+
+        let mut result = Vec::with_capacity(rows.len());
+        for row in rows {
+            let currency = parse_currency(&row.currency)?;
+            let billing_model = BillingModel::parse(&row.billing_model)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            let billing_cycle_type = BillingCycleType::parse(&row.billing_cycle_type)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            let package_mrc = Money::new(row.package_mrc, currency)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            let package_otc = Money::new(row.package_otc, currency)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+            let discount_amount = Money::new(row.discount_amount, currency)
+                .map_err(|e| DbError::Validation(e.to_string()))?;
+
+            result.push(SubscriptionBillableItem {
+                subscription_id: row.subscription_id,
+                customer_id: row.customer_id,
+                currency,
+                billing_model,
+                billing_cycle_type,
+                activation_date: row.effective_date.date_naive(),
+                package_name: row.package_name,
+                package_mrc,
+                package_otc,
+                discount_amount,
+                addons: addons_by_sub
+                    .remove(&row.subscription_id)
+                    .unwrap_or_default(),
+                include_otc: !row.otc_billed,
+            });
+        }
+
+        Ok(result)
     }
 
     /// Atomically inserts a chunk of invoice drafts with `ON CONFLICT (idempotency_key) DO NOTHING`,
     /// inserts matching `invoice_items`, marks `subscriptions.otc_billed = TRUE` where applicable,
     /// and optionally enqueues `billing.invoice.issued` outbox events.
     pub async fn insert_invoices_batch(
-        _pool: &PgPool,
-        _billing_run_id: Uuid,
-        _drafts: &[InvoiceDraft],
-        _trace_id: &str,
-        _enqueue_outbox: bool,
+        pool: &PgPool,
+        billing_run_id: Uuid,
+        drafts: &[InvoiceDraft],
+        trace_id: &str,
+        enqueue_outbox: bool,
     ) -> Result<BatchInsertSummary, DbError> {
-        todo!("implement BillingRepo::insert_invoices_batch for Issue #7")
+        if drafts.is_empty() {
+            return Ok(BatchInsertSummary {
+                inserted_count: 0,
+                skipped_duplicate_count: 0,
+            });
+        }
+
+        let n = drafts.len();
+        let mut invoice_numbers = Vec::with_capacity(n);
+        let mut billing_run_ids = Vec::with_capacity(n);
+        let mut subscription_ids = Vec::with_capacity(n);
+        let mut customer_ids = Vec::with_capacity(n);
+        let mut idempotency_keys = Vec::with_capacity(n);
+        let mut billing_models = Vec::with_capacity(n);
+        let mut billing_cycle_types = Vec::with_capacity(n);
+        let mut period_starts = Vec::with_capacity(n);
+        let mut period_ends = Vec::with_capacity(n);
+        let mut issue_dates = Vec::with_capacity(n);
+        let mut due_dates = Vec::with_capacity(n);
+        let mut currencies = Vec::with_capacity(n);
+        let mut subtotals = Vec::with_capacity(n);
+        let mut discounts = Vec::with_capacity(n);
+        let mut totals = Vec::with_capacity(n);
+        let mut is_prorateds = Vec::with_capacity(n);
+        let mut billable_days = Vec::with_capacity(n);
+        let mut cycle_days = Vec::with_capacity(n);
+
+        for d in drafts {
+            invoice_numbers.push(generate_invoice_number(d.issue_date));
+            billing_run_ids.push(billing_run_id);
+            subscription_ids.push(d.subscription_id);
+            customer_ids.push(d.customer_id);
+            idempotency_keys.push(d.idempotency_key.as_str().to_string());
+            billing_models.push(d.billing_model.as_str().to_string());
+            billing_cycle_types.push(d.billing_cycle_type.as_str().to_string());
+            period_starts.push(d.period.start);
+            period_ends.push(d.period.end);
+            issue_dates.push(d.issue_date);
+            due_dates.push(d.due_date);
+            currencies.push(format!("{:?}", d.currency));
+            subtotals.push(d.subtotal_amount.amount());
+            discounts.push(d.discount_amount.amount());
+            totals.push(d.total_amount.amount());
+            is_prorateds.push(d.is_prorated);
+            billable_days.push(d.billable_days as i32);
+            cycle_days.push(d.period.cycle_days as i32);
+        }
+
+        let mut tx = pool.begin().await?;
+
+        let inserted_rows = sqlx::query!(
+            r#"
+            INSERT INTO invoices (
+                invoice_number,
+                billing_run_id,
+                subscription_id,
+                customer_id,
+                idempotency_key,
+                billing_model,
+                billing_cycle_type,
+                period_start,
+                period_end,
+                issue_date,
+                due_date,
+                currency,
+                subtotal_amount,
+                discount_amount,
+                total_amount,
+                is_prorated,
+                billable_days,
+                cycle_days
+            )
+            SELECT * FROM UNNEST(
+                $1::varchar[],
+                $2::uuid[],
+                $3::uuid[],
+                $4::uuid[],
+                $5::varchar[],
+                $6::varchar[],
+                $7::varchar[],
+                $8::date[],
+                $9::date[],
+                $10::date[],
+                $11::date[],
+                $12::varchar[],
+                $13::numeric(18,4)[],
+                $14::numeric(18,4)[],
+                $15::numeric(18,4)[],
+                $16::bool[],
+                $17::int4[],
+                $18::int4[]
+            )
+            ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING id, invoice_number, idempotency_key
+            "#,
+            &invoice_numbers,
+            &billing_run_ids,
+            &subscription_ids,
+            &customer_ids,
+            &idempotency_keys,
+            &billing_models,
+            &billing_cycle_types,
+            &period_starts,
+            &period_ends,
+            &issue_dates,
+            &due_dates,
+            &currencies,
+            &subtotals,
+            &discounts,
+            &totals,
+            &is_prorateds,
+            &billable_days,
+            &cycle_days,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let inserted_count = inserted_rows.len();
+        let skipped_duplicate_count = n.saturating_sub(inserted_count);
+
+        if inserted_count == 0 {
+            tx.commit().await?;
+            return Ok(BatchInsertSummary {
+                inserted_count: 0,
+                skipped_duplicate_count,
+            });
+        }
+
+        let inserted_map: HashMap<String, (Uuid, String)> = inserted_rows
+            .into_iter()
+            .map(|r| (r.idempotency_key, (r.id, r.invoice_number)))
+            .collect();
+
+        // Bulk insert invoice_items only for newly inserted invoices
+        let mut item_invoice_ids = Vec::new();
+        let mut item_kinds = Vec::new();
+        let mut item_descriptions = Vec::new();
+        let mut item_quantities = Vec::new();
+        let mut item_unit_amounts = Vec::new();
+        let mut item_line_amounts = Vec::new();
+        let mut item_is_prorateds = Vec::new();
+        let mut otc_billed_sub_ids = Vec::new();
+
+        // Outbox columns
+        let mut ob_aggregate_types = Vec::new();
+        let mut ob_aggregate_ids = Vec::new();
+        let mut ob_event_types = Vec::new();
+        let mut ob_subjects = Vec::new();
+        let mut ob_trace_ids = Vec::new();
+        let mut ob_payloads = Vec::new();
+        let mut ob_max_attempts = Vec::new();
+
+        for d in drafts {
+            if let Some((invoice_id, invoice_number)) = inserted_map.get(d.idempotency_key.as_str())
+            {
+                if d.include_otc {
+                    otc_billed_sub_ids.push(d.subscription_id);
+                }
+
+                for line in &d.items {
+                    item_invoice_ids.push(*invoice_id);
+                    item_kinds.push(line.kind.as_str().to_string());
+                    item_descriptions.push(line.description.clone());
+                    item_quantities.push(line.quantity);
+                    item_unit_amounts.push(line.unit_amount.amount());
+                    item_line_amounts.push(line.line_amount.amount());
+                    item_is_prorateds.push(line.is_prorated);
+                }
+
+                if enqueue_outbox {
+                    ob_aggregate_types.push("invoice".to_string());
+                    ob_aggregate_ids.push(invoice_id.to_string());
+                    ob_event_types.push("billing.invoice.issued".to_string());
+                    ob_subjects.push("telcore.billing.invoice.issued".to_string());
+                    ob_trace_ids.push(trace_id.to_string());
+                    ob_payloads.push(json!({
+                        "invoice_id": invoice_id,
+                        "invoice_number": invoice_number,
+                        "subscription_id": d.subscription_id,
+                        "customer_id": d.customer_id,
+                        "idempotency_key": d.idempotency_key.as_str(),
+                        "period_start": d.period.start,
+                        "period_end": d.period.end,
+                        "due_date": d.due_date,
+                        "total_amount": d.total_amount.amount().to_string(),
+                        "currency": format!("{:?}", d.currency),
+                    }));
+                    ob_max_attempts.push(5_i32);
+                }
+            }
+        }
+
+        if !item_invoice_ids.is_empty() {
+            sqlx::query!(
+                r#"
+                INSERT INTO invoice_items (
+                    invoice_id,
+                    item_kind,
+                    description,
+                    quantity,
+                    unit_amount,
+                    line_amount,
+                    is_prorated
+                )
+                SELECT * FROM UNNEST(
+                    $1::uuid[],
+                    $2::varchar[],
+                    $3::varchar[],
+                    $4::int4[],
+                    $5::numeric(18,4)[],
+                    $6::numeric(18,4)[],
+                    $7::bool[]
+                )
+                "#,
+                &item_invoice_ids,
+                &item_kinds,
+                &item_descriptions,
+                &item_quantities,
+                &item_unit_amounts,
+                &item_line_amounts,
+                &item_is_prorateds,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        if !otc_billed_sub_ids.is_empty() {
+            sqlx::query!(
+                r#"
+                UPDATE subscriptions
+                SET otc_billed = TRUE,
+                    updated_at = NOW()
+                WHERE id = ANY($1::uuid[])
+                  AND otc_billed = FALSE
+                "#,
+                &otc_billed_sub_ids,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        if enqueue_outbox && !ob_aggregate_ids.is_empty() {
+            sqlx::query!(
+                r#"
+                INSERT INTO outbox_events (
+                    aggregate_type,
+                    aggregate_id,
+                    event_type,
+                    subject,
+                    trace_id,
+                    payload,
+                    max_attempts
+                )
+                SELECT * FROM UNNEST(
+                    $1::varchar[],
+                    $2::varchar[],
+                    $3::varchar[],
+                    $4::varchar[],
+                    $5::varchar[],
+                    $6::jsonb[],
+                    $7::int4[]
+                )
+                "#,
+                &ob_aggregate_types,
+                &ob_aggregate_ids,
+                &ob_event_types,
+                &ob_subjects,
+                &ob_trace_ids,
+                &ob_payloads,
+                &ob_max_attempts,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+
+        Ok(BatchInsertSummary {
+            inserted_count,
+            skipped_duplicate_count,
+        })
     }
 
     pub async fn list_invoices_for_subscription(
-        _pool: &PgPool,
-        _subscription_id: Uuid,
+        pool: &PgPool,
+        subscription_id: Uuid,
     ) -> Result<Vec<InvoiceRecord>, DbError> {
-        todo!("implement BillingRepo::list_invoices_for_subscription for Issue #7")
+        let rows = sqlx::query_as!(
+            InvoiceRecord,
+            r#"
+            SELECT
+                id,
+                invoice_number,
+                billing_run_id,
+                subscription_id,
+                customer_id,
+                idempotency_key,
+                billing_model,
+                billing_cycle_type,
+                period_start,
+                period_end,
+                issue_date,
+                due_date,
+                currency,
+                subtotal_amount,
+                discount_amount,
+                total_amount,
+                status,
+                is_prorated,
+                billable_days,
+                cycle_days,
+                created_at,
+                updated_at
+            FROM invoices
+            WHERE subscription_id = $1
+            ORDER BY period_start DESC, created_at DESC
+            "#,
+            subscription_id,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
     pub async fn list_invoice_items(
-        _pool: &PgPool,
-        _invoice_id: Uuid,
+        pool: &PgPool,
+        invoice_id: Uuid,
     ) -> Result<Vec<InvoiceItemRecord>, DbError> {
-        todo!("implement BillingRepo::list_invoice_items for Issue #7")
+        let rows = sqlx::query_as!(
+            InvoiceItemRecord,
+            r#"
+            SELECT
+                id,
+                invoice_id,
+                item_kind,
+                description,
+                quantity,
+                unit_amount,
+                line_amount,
+                is_prorated,
+                created_at
+            FROM invoice_items
+            WHERE invoice_id = $1
+            ORDER BY created_at ASC, id ASC
+            "#,
+            invoice_id,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 }
 
@@ -244,7 +754,7 @@ mod tests {
         let first = BillingRepo::insert_invoices_batch(
             &pool,
             run1.id,
-            &[draft.clone()],
+            std::slice::from_ref(&draft),
             "trace-bil-1",
             true,
         )
