@@ -50,26 +50,38 @@ pub struct AuthContext {
 }
 
 impl AuthContext {
-    pub fn has_permission(&self, _permission: &str) -> bool {
-        todo!("implement AuthContext::has_permission")
+    pub fn has_permission(&self, permission: &str) -> bool {
+        self.permissions.contains(permission)
     }
 
-    pub fn can_access_branch(&self, _branch_id: Uuid) -> bool {
-        todo!("implement AuthContext::can_access_branch")
+    pub fn can_access_branch(&self, branch_id: Uuid) -> bool {
+        self.all_branches || self.branch_ids.contains(&branch_id)
     }
 
     pub fn authorize(
         &self,
-        _required_permission: &str,
-        _target_branch: Option<Uuid>,
+        required_permission: &str,
+        target_branch: Option<Uuid>,
     ) -> Result<(), AuthzError> {
-        todo!("implement AuthContext::authorize checking both permission and branch scope")
+        if !self.has_permission(required_permission) {
+            return Err(AuthzError::MissingPermission(
+                required_permission.to_string(),
+            ));
+        }
+
+        if let Some(branch_id) = target_branch {
+            if !self.can_access_branch(branch_id) {
+                return Err(AuthzError::BranchScopeDenied(branch_id));
+            }
+        }
+
+        Ok(())
     }
 }
 
 /// Returns `true` if a `resource:action` permission is a mutating/non-read permission.
-pub fn is_write_permission(_permission: &str) -> bool {
-    todo!("implement is_write_permission")
+pub fn is_write_permission(permission: &str) -> bool {
+    !permission.ends_with(":read")
 }
 
 #[cfg(test)]
@@ -92,7 +104,11 @@ mod tests {
     fn authorize_enforces_granular_permission_and_branch_scope() {
         let allowed_branch = Uuid::new_v4();
         let other_branch = Uuid::new_v4();
-        let ctx = sample_context(&["invoice:void", "branch:read"], vec![allowed_branch], false);
+        let ctx = sample_context(
+            &["invoice:void", "branch:read"],
+            vec![allowed_branch],
+            false,
+        );
 
         assert!(ctx.authorize("invoice:void", Some(allowed_branch)).is_ok());
         assert!(matches!(

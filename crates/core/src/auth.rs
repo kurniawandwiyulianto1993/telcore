@@ -1,7 +1,18 @@
 use crate::{AuthContext, SecretString};
+use argon2::{
+    password_hash::{
+        rand_core::{OsRng, RngCore},
+        PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
+    },
+    Algorithm, Argon2, Params, Version,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, Duration, Utc};
+use jsonwebtoken::{Algorithm as JwtAlgorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
+use std::fmt;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -19,20 +30,41 @@ pub enum AuthError {
     InvalidSecret,
 }
 
-pub fn hash_password(_password: &SecretString) -> Result<String, AuthError> {
-    todo!("implement Argon2id hash_password")
+fn argon2id_instance() -> Argon2<'static> {
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::default())
 }
 
-pub fn verify_password(_password: &SecretString, _phc_hash: &str) -> Result<bool, AuthError> {
-    todo!("implement Argon2id verify_password")
+pub fn hash_password(password: &SecretString) -> Result<String, AuthError> {
+    let salt = SaltString::generate(&mut OsRng);
+    argon2id_instance()
+        .hash_password(password.expose_secret().as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| AuthError::PasswordHashFailed)
+}
+
+pub fn verify_password(password: &SecretString, phc_hash: &str) -> Result<bool, AuthError> {
+    let parsed = PasswordHash::new(phc_hash).map_err(|_| AuthError::InvalidPasswordHash)?;
+    if parsed.algorithm.as_str() != "argon2id" {
+        return Err(AuthError::InvalidPasswordHash);
+    }
+    match argon2id_instance().verify_password(password.expose_secret().as_bytes(), &parsed) {
+        Ok(()) => Ok(true),
+        Err(argon2::password_hash::Error::Password) => Ok(false),
+        Err(_) => Err(AuthError::InvalidPasswordHash),
+    }
 }
 
 pub fn generate_refresh_token() -> SecretString {
-    todo!("implement generate_refresh_token")
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    let encoded = URL_SAFE_NO_PAD.encode(bytes);
+    SecretString::new(encoded).expect("32-byte base64url refresh token is always non-empty")
 }
 
-pub fn hash_refresh_token(_raw: &SecretString) -> String {
-    todo!("implement SHA-256 hash_refresh_token")
+pub fn hash_refresh_token(raw: &SecretString) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(raw.expose_secret().as_bytes());
+    hex::encode(hasher.finalize())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,29 +96,69 @@ impl AccessTokenClaims {
 
 #[derive(Clone)]
 pub struct JwtService {
-    _secret: SecretString,
-    _ttl_seconds: i64,
+    secret: SecretString,
+    ttl_seconds: i64,
+}
+
+impl fmt::Debug for JwtService {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JwtService")
+            .field("secret", &"[REDACTED]")
+            .field("ttl_seconds", &self.ttl_seconds)
+            .finish()
+    }
 }
 
 impl JwtService {
-    pub fn new(_secret: SecretString, _ttl_seconds: i64) -> Result<Self, AuthError> {
-        todo!("implement JwtService::new")
+    pub fn new(secret: SecretString, ttl_seconds: i64) -> Result<Self, AuthError> {
+        if secret.expose_secret().len() < 16 || ttl_seconds <= 0 {
+            return Err(AuthError::InvalidSecret);
+        }
+        Ok(Self {
+            secret,
+            ttl_seconds,
+        })
     }
 
     pub fn ttl_seconds(&self) -> i64 {
-        self._ttl_seconds
+        self.ttl_seconds
     }
 
     pub fn issue_access_token(
         &self,
-        _ctx: &AuthContext,
-        _now: DateTime<Utc>,
+        ctx: &AuthContext,
+        now: DateTime<Utc>,
     ) -> Result<String, AuthError> {
-        todo!("implement JwtService::issue_access_token")
+        let iat = usize::try_from(now.timestamp()).map_err(|_| AuthError::TokenSignFailed)?;
+        let exp_dt = now + Duration::seconds(self.ttl_seconds);
+        let exp = usize::try_from(exp_dt.timestamp()).map_err(|_| AuthError::TokenSignFailed)?;
+
+        let claims = AccessTokenClaims {
+            sub: ctx.user_id,
+            sid: ctx.session_id,
+            username: ctx.username.clone(),
+            roles: ctx.roles.clone(),
+            permissions: ctx.permissions.iter().cloned().collect(),
+            branch_ids: ctx.branch_ids.clone(),
+            all_branches: ctx.all_branches,
+            iat,
+            exp,
+        };
+
+        let key = EncodingKey::from_secret(self.secret.expose_secret().as_bytes());
+        jsonwebtoken::encode(&Header::new(JwtAlgorithm::HS256), &claims, &key)
+            .map_err(|_| AuthError::TokenSignFailed)
     }
 
-    pub fn verify_access_token(&self, _token: &str) -> Result<AccessTokenClaims, AuthError> {
-        todo!("implement JwtService::verify_access_token")
+    pub fn verify_access_token(&self, token: &str) -> Result<AccessTokenClaims, AuthError> {
+        let mut validation = Validation::new(JwtAlgorithm::HS256);
+        validation.validate_exp = true;
+        validation.leeway = 5;
+
+        let key = DecodingKey::from_secret(self.secret.expose_secret().as_bytes());
+        jsonwebtoken::decode::<AccessTokenClaims>(token, &key, &validation)
+            .map(|data| data.claims)
+            .map_err(|_| AuthError::InvalidToken)
     }
 }
 
@@ -99,26 +171,57 @@ pub enum RateLimitDecision {
 /// Pure deterministic login rate limiter (sliding window with explicit clock injection).
 #[derive(Debug, Clone)]
 pub struct LoginRateLimiter {
-    _max_failures: usize,
-    _window: Duration,
-    _failures: HashMap<String, Vec<DateTime<Utc>>>,
+    max_failures: usize,
+    window: Duration,
+    failures: HashMap<String, Vec<DateTime<Utc>>>,
 }
 
 impl LoginRateLimiter {
-    pub fn new(_max_failures: usize, _window: Duration) -> Self {
-        todo!("implement LoginRateLimiter::new")
+    pub fn new(max_failures: usize, window: Duration) -> Self {
+        Self {
+            max_failures: max_failures.max(1),
+            window,
+            failures: HashMap::new(),
+        }
     }
 
-    pub fn check(&mut self, _key: &str, _now: DateTime<Utc>) -> RateLimitDecision {
-        todo!("implement LoginRateLimiter::check")
+    fn prune_entries(entries: &mut Vec<DateTime<Utc>>, cutoff: DateTime<Utc>) {
+        entries.retain(|ts| *ts > cutoff);
     }
 
-    pub fn record_failure(&mut self, _key: &str, _now: DateTime<Utc>) {
-        todo!("implement LoginRateLimiter::record_failure")
+    pub fn check(&mut self, key: &str, now: DateTime<Utc>) -> RateLimitDecision {
+        let cutoff = now - self.window;
+        let Some(entries) = self.failures.get_mut(key) else {
+            return RateLimitDecision::Allowed;
+        };
+
+        Self::prune_entries(entries, cutoff);
+        if entries.is_empty() {
+            self.failures.remove(key);
+            return RateLimitDecision::Allowed;
+        }
+
+        if entries.len() >= self.max_failures {
+            let oldest = entries[0];
+            let unlock_at = oldest + self.window;
+            let retry_after = (unlock_at - now).num_seconds().max(1);
+            RateLimitDecision::Limited {
+                retry_after_seconds: retry_after,
+            }
+        } else {
+            RateLimitDecision::Allowed
+        }
     }
 
-    pub fn record_success(&mut self, _key: &str) {
-        todo!("implement LoginRateLimiter::record_success")
+    pub fn record_failure(&mut self, key: &str, now: DateTime<Utc>) {
+        let cutoff = now - self.window;
+        let entries = self.failures.entry(key.to_string()).or_default();
+        Self::prune_entries(entries, cutoff);
+        entries.push(now);
+    }
+
+    pub fn record_success(&mut self, key: &str) {
+        self.failures.remove(key);
     }
 }
 
@@ -179,7 +282,10 @@ mod tests {
         let mut limiter = LoginRateLimiter::new(3, Duration::minutes(15));
         let t0 = Utc::now();
 
-        assert_eq!(limiter.check("127.0.0.1:admin", t0), RateLimitDecision::Allowed);
+        assert_eq!(
+            limiter.check("127.0.0.1:admin", t0),
+            RateLimitDecision::Allowed
+        );
         limiter.record_failure("127.0.0.1:admin", t0);
         limiter.record_failure("127.0.0.1:admin", t0 + Duration::seconds(10));
         limiter.record_failure("127.0.0.1:admin", t0 + Duration::seconds(20));
