@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  DATABASE_URL: postgres://telcore:telcore@127.0.0.1:5432/telcore
+  NATS_URL: nats://127.0.0.1:4222
+
+jobs:
+  rust-ci:
+    name: Rust fmt, clippy, unit & integration tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: telcore
+          POSTGRES_PASSWORD: telcore
+          POSTGRES_DB: telcore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U telcore -d telcore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+          - 8222:8222
+        options: >-
+          --entrypoint nats-server
+        # JetStream enabled via default override in step if needed; see below
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Start NATS JetStream container
+        run: |
+          docker rm -f telcore-ci-nats >/dev/null 2>&1 || true
+          docker run -d --name telcore-ci-nats -p 4223:4222 -p 8223:8222 nats:2.10-alpine -js -m 8222
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:8223/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          echo "NATS_URL=nats://127.0.0.1:4223" >> "$GITHUB_ENV"
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Guardrail — no #[ignore] tests
+        run: |
+          if grep -rn --include="*.rs" -E '#\[ignore(\(|\])' crates bins 2>/dev/null; then
+            echo "ERROR: Found #[ignore] on test."
+            exit 1
+          fi
+
+      - name: Guardrail — no f32/f64 in billing/accounting
+        run: |
+          if grep -rn --include="*.rs" -E '\b(f32|f64)\b' crates/core/src/billing crates/core/src/accounting 2>/dev/null; then
+            echo "ERROR: Found f32/f64 in billing/accounting."
+            exit 1
+          fi
+
+      - name: Check workspace
+        run: cargo check --workspace --all-targets
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --workspace --lib -- --nocapture
+
+      - name: Run full workspace tests (unit + real Postgres & NATS integration)
+        run: cargo test --workspace

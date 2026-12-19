@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
+use uuid::Uuid;
 
 pub const TRACE_ID_HEADER: &str = "x-trace-id";
 
@@ -18,11 +19,15 @@ pub struct TraceId(String);
 
 impl TraceId {
     pub fn new() -> Self {
-        todo!("implement TraceId::new using UUID v4")
+        Self(Uuid::new_v4().to_string())
     }
 
-    pub fn parse(_raw: &str) -> Result<Self, TraceError> {
-        todo!("implement TraceId::parse trimming whitespace and rejecting empty strings")
+    pub fn parse(raw: &str) -> Result<Self, TraceError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(TraceError::EmptyTraceId);
+        }
+        Ok(Self(trimmed.to_string()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -47,8 +52,12 @@ impl fmt::Display for TraceId {
 pub struct IdempotencyKey(String);
 
 impl IdempotencyKey {
-    pub fn parse(_raw: &str) -> Result<Self, TraceError> {
-        todo!("implement IdempotencyKey::parse trimming whitespace and rejecting empty strings")
+    pub fn parse(raw: &str) -> Result<Self, TraceError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(TraceError::EmptyIdempotencyKey);
+        }
+        Ok(Self(trimmed.to_string()))
     }
 
     pub fn as_str(&self) -> &str {

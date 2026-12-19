@@ -1,31 +1,47 @@
-use metrics_exporter_prometheus::PrometheusHandle;
-use std::io::Write;
-use tracing_subscriber::fmt::MakeWriter;
+use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
+use tracing_subscriber::{fmt::MakeWriter, EnvFilter};
 
 /// Initializes structured JSON tracing to stdout for a Telcore service binary.
-pub fn init_json_tracing(_service_name: &str) {
-    todo!("implement init_json_tracing")
+pub fn init_json_tracing(service_name: &str) {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,telcore=debug"));
+
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .json()
+        .with_current_span(true)
+        .with_span_list(true)
+        .with_target(true)
+        .try_init();
+
+    tracing::info!(service = service_name, "structured JSON tracing initialized");
 }
 
 /// Builds a JSON tracing subscriber writing to a custom writer (used in tests and services).
-pub fn build_json_subscriber<W>(_writer: W) -> impl tracing::Subscriber + Send + Sync
+pub fn build_json_subscriber<W>(writer: W) -> impl tracing::Subscriber + Send + Sync
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let _ = _writer;
-    todo!("implement build_json_subscriber");
-    #[allow(unreachable_code)]
-    tracing_subscriber::fmt().json().finish()
+    tracing_subscriber::fmt()
+        .with_writer(writer)
+        .json()
+        .with_current_span(true)
+        .with_span_list(true)
+        .with_target(true)
+        .finish()
 }
 
-/// Installs or builds a Prometheus metrics recorder handle compatible with Prometheus/VictoriaMetrics.
+/// Installs a Prometheus metrics recorder handle compatible with Prometheus/VictoriaMetrics.
 pub fn init_prometheus_recorder() -> Result<PrometheusHandle, String> {
-    todo!("implement init_prometheus_recorder")
+    PrometheusBuilder::new()
+        .install_recorder()
+        .map_err(|err| format!("failed to install prometheus recorder: {err}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::sync::{Arc, Mutex};
     use tracing::info;
 

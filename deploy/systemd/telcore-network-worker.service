@@ -1,0 +1,21 @@
+[Unit]
+Description=Telcore Network Worker (Isolated Management VLAN AAA/CoA & OLT Provisioning)
+After=network-online.target nats-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=telcore
+Group=telcore
+EnvironmentFile=/etc/telcore/network-worker.env
+ExecStart=/usr/local/bin/network-worker
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

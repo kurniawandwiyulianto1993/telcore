@@ -1,5 +1,5 @@
 use rust_decimal::Decimal;
-use sqlx::{migrate::Migrator, PgPool};
+use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool};
 use thiserror::Error;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -12,7 +12,19 @@ pub struct DbConfig {
 
 impl DbConfig {
     pub fn from_env() -> Result<Self, DbError> {
-        todo!("implement DbConfig::from_env")
+        let database_url =
+            std::env::var("DATABASE_URL").map_err(|_| DbError::MissingEnv("DATABASE_URL"))?;
+        let max_connections = match std::env::var("DATABASE_MAX_CONNECTIONS") {
+            Ok(raw) => raw.parse::<u32>().map_err(|_| DbError::InvalidConfig {
+                key: "DATABASE_MAX_CONNECTIONS",
+                value: raw,
+            })?,
+            Err(_) => 10,
+        };
+        Ok(Self {
+            database_url,
+            max_connections,
+        })
     }
 }
 
@@ -28,22 +40,39 @@ pub enum DbError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
-pub async fn create_pool(_config: &DbConfig) -> Result<PgPool, DbError> {
-    todo!("implement create_pool")
+pub async fn create_pool(config: &DbConfig) -> Result<PgPool, DbError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(config.max_connections)
+        .connect(&config.database_url)
+        .await?;
+    Ok(pool)
 }
 
-pub async fn run_migrations(_pool: &PgPool) -> Result<(), DbError> {
-    todo!("implement run_migrations")
+pub async fn run_migrations(pool: &PgPool) -> Result<(), DbError> {
+    MIGRATOR.run(pool).await?;
+    Ok(())
 }
 
 /// Compile-time checked health probe against PostgreSQL.
-pub async fn health_check(_pool: &PgPool) -> Result<(), DbError> {
-    todo!("implement health_check with sqlx::query_scalar!")
+pub async fn health_check(pool: &PgPool) -> Result<(), DbError> {
+    let ok: i32 = sqlx::query_scalar!(r#"SELECT 1::int4 AS "ok!""#)
+        .fetch_one(pool)
+        .await?;
+    if ok != 1 {
+        return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
+    }
+    Ok(())
 }
 
 /// Compile-time checked round-trip verification for `NUMERIC(18,4)` monetary values.
-pub async fn verify_numeric_roundtrip(_pool: &PgPool, _amount: Decimal) -> Result<Decimal, DbError> {
-    todo!("implement verify_numeric_roundtrip with sqlx::query_scalar!")
+pub async fn verify_numeric_roundtrip(pool: &PgPool, amount: Decimal) -> Result<Decimal, DbError> {
+    let value: Decimal = sqlx::query_scalar!(
+        r#"SELECT ($1::numeric(18,4)) AS "amount!""#,
+        amount
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(value)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 use thiserror::Error;
 
 /// Standard PostgreSQL NUMERIC(18,4) scale.
@@ -49,21 +50,52 @@ pub struct TaxBreakdown {
     pub total: Money,
 }
 
+fn max_money_decimal() -> Decimal {
+    // 99_999_999_999_999.9999 == 999_999_999_999_999_999 * 10^-4
+    Decimal::new(999_999_999_999_999_999, MONEY_SCALE)
+}
+
+fn normalize_scale(amount: Decimal) -> Decimal {
+    let rounded = amount.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::MidpointAwayFromZero);
+    let mut scaled = rounded;
+    if scaled.scale() < MONEY_SCALE {
+        let diff = MONEY_SCALE - scaled.scale();
+        let factor = 10_i128.pow(diff);
+        if let Some(m) = scaled.mantissa().checked_mul(factor) {
+            scaled = Decimal::from_i128_with_scale(m, MONEY_SCALE);
+        }
+    }
+    scaled
+}
+
 impl Money {
-    pub fn new(_amount: Decimal, _currency: Currency) -> Result<Self, MoneyError> {
-        todo!("implement Money::new with NUMERIC(18,4) validation and scale normalization")
+    pub fn new(amount: Decimal, currency: Currency) -> Result<Self, MoneyError> {
+        let normalized = normalize_scale(amount);
+        let limit = max_money_decimal();
+        if normalized.abs() > limit {
+            return Err(MoneyError::OutOfRange(normalized));
+        }
+        Ok(Self {
+            amount: normalized,
+            currency,
+        })
     }
 
-    pub fn idr(_amount: Decimal) -> Result<Self, MoneyError> {
-        todo!("implement Money::idr")
+    pub fn idr(amount: Decimal) -> Result<Self, MoneyError> {
+        Self::new(amount, Currency::IDR)
     }
 
-    pub fn parse(_raw: &str, _currency: Currency) -> Result<Self, MoneyError> {
-        todo!("implement Money::parse")
+    pub fn parse(raw: &str, currency: Currency) -> Result<Self, MoneyError> {
+        let dec = Decimal::from_str(raw.trim())
+            .map_err(|_| MoneyError::InvalidFormat(raw.to_string()))?;
+        Self::new(dec, currency)
     }
 
-    pub fn zero(_currency: Currency) -> Self {
-        todo!("implement Money::zero")
+    pub fn zero(currency: Currency) -> Self {
+        Self {
+            amount: Decimal::from_i128_with_scale(0, MONEY_SCALE),
+            currency,
+        }
     }
 
     pub fn amount(&self) -> Decimal {
@@ -74,23 +106,56 @@ impl Money {
         self.currency
     }
 
-    pub fn checked_add(self, _rhs: Self) -> Result<Self, MoneyError> {
-        todo!("implement Money::checked_add")
+    pub fn checked_add(self, rhs: Self) -> Result<Self, MoneyError> {
+        if self.currency != rhs.currency {
+            return Err(MoneyError::CurrencyMismatch {
+                expected: self.currency,
+                actual: rhs.currency,
+            });
+        }
+        let sum = self
+            .amount
+            .checked_add(rhs.amount)
+            .ok_or(MoneyError::Overflow)?;
+        Self::new(sum, self.currency)
     }
 
-    pub fn checked_sub(self, _rhs: Self) -> Result<Self, MoneyError> {
-        todo!("implement Money::checked_sub")
+    pub fn checked_sub(self, rhs: Self) -> Result<Self, MoneyError> {
+        if self.currency != rhs.currency {
+            return Err(MoneyError::CurrencyMismatch {
+                expected: self.currency,
+                actual: rhs.currency,
+            });
+        }
+        let diff = self
+            .amount
+            .checked_sub(rhs.amount)
+            .ok_or(MoneyError::Overflow)?;
+        Self::new(diff, self.currency)
     }
 
-    pub fn calculate_tax(self, _rate: TaxRate) -> Result<TaxBreakdown, MoneyError> {
-        todo!("implement Money::calculate_tax")
+    pub fn calculate_tax(self, rate: TaxRate) -> Result<TaxBreakdown, MoneyError> {
+        let raw_tax = self
+            .amount
+            .checked_mul(rate.0)
+            .ok_or(MoneyError::Overflow)?;
+        let tax = Self::new(raw_tax, self.currency)?;
+        let total = self.checked_add(tax)?;
+        Ok(TaxBreakdown {
+            dpp: self,
+            tax,
+            total,
+        })
     }
 }
 
 impl TaxRate {
     /// Creates a tax rate from a decimal fraction (e.g. `0.11` for 11% PPN).
-    pub fn from_fraction(_fraction: Decimal) -> Result<Self, MoneyError> {
-        todo!("implement TaxRate::from_fraction")
+    pub fn from_fraction(fraction: Decimal) -> Result<Self, MoneyError> {
+        if fraction.is_sign_negative() || fraction > Decimal::ONE {
+            return Err(MoneyError::InvalidTaxRate(fraction));
+        }
+        Ok(Self(fraction))
     }
 
     pub fn as_decimal(&self) -> Decimal {

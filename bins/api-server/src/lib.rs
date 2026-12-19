@@ -1,7 +1,18 @@
-use axum::Router;
+use axum::{
+    extract::{Request, State},
+    http::{header, HeaderName, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
 use metrics_exporter_prometheus::PrometheusHandle;
+use serde::Serialize;
 use sqlx::PgPool;
+use std::time::Instant;
+use telcore_core::{TraceId, TRACE_ID_HEADER};
 use telcore_events::JetStreamBus;
+use tracing::Instrument;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,12 +30,136 @@ pub struct ApiConfig {
 
 impl ApiConfig {
     pub fn from_env() -> Result<Self, anyhow::Error> {
-        todo!("implement ApiConfig::from_env")
+        let bind_addr =
+            std::env::var("API_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        let database_url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
+        let nats_url =
+            std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+        Ok(Self {
+            bind_addr,
+            database_url,
+            nats_url,
+        })
     }
 }
 
-pub fn build_router(_state: AppState) -> Router {
-    todo!("implement build_router with /healthz, /metrics, and x-trace-id correlation middleware")
+#[derive(Debug, Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    service: &'static str,
+    checks: HealthChecks,
+}
+
+#[derive(Debug, Serialize)]
+struct HealthChecks {
+    postgres: &'static str,
+    nats: &'static str,
+}
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz_handler))
+        .route("/metrics", get(metrics_handler))
+        .layer(middleware::from_fn(trace_and_metrics_middleware))
+        .with_state(state)
+}
+
+async fn trace_and_metrics_middleware(mut req: Request, next: Next) -> Response {
+    let start = Instant::now();
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+
+    let trace_id = req
+        .headers()
+        .get(TRACE_ID_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| TraceId::parse(raw).ok())
+        .unwrap_or_default();
+
+    req.extensions_mut().insert(trace_id.clone());
+
+    let span = tracing::info_span!(
+        "http_request",
+        trace_id = %trace_id,
+        method = %method,
+        path = %path,
+    );
+
+    let mut response = next.run(req).instrument(span).await;
+    let status = response.status().as_u16().to_string();
+    let elapsed_secs = start.elapsed().as_secs_f64();
+
+    metrics::counter!(
+        "telcore_http_requests_total",
+        "method" => method.clone(),
+        "path" => path.clone(),
+        "status" => status
+    )
+    .increment(1);
+    metrics::histogram!(
+        "telcore_http_request_duration_seconds",
+        "method" => method,
+        "path" => path
+    )
+    .record(elapsed_secs);
+
+    if let Ok(header_value) = HeaderValue::from_str(trace_id.as_str()) {
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static(TRACE_ID_HEADER), header_value);
+    }
+
+    response
+}
+
+async fn healthz_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let pg_ok = match &state.db {
+        Some(pool) => telcore_db::health_check(pool).await.is_ok(),
+        None => true,
+    };
+    let nats_ok = match &state.events {
+        Some(bus) => bus.health_check().await.is_ok(),
+        None => true,
+    };
+
+    let all_ok = pg_ok && nats_ok;
+    let status_code = if all_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    let body = HealthResponse {
+        status: if all_ok { "ok" } else { "degraded" },
+        service: "api-server",
+        checks: HealthChecks {
+            postgres: match (&state.db, pg_ok) {
+                (None, _) => "not_configured",
+                (Some(_), true) => "ok",
+                (Some(_), false) => "error",
+            },
+            nats: match (&state.events, nats_ok) {
+                (None, _) => "not_configured",
+                (Some(_), true) => "ok",
+                (Some(_), false) => "error",
+            },
+        },
+    };
+
+    (status_code, Json(body))
+}
+
+async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let rendered = state.metrics.render();
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        rendered,
+    )
 }
 
 #[cfg(test)]
