@@ -1,5 +1,6 @@
 mod network;
 pub mod outbox_dispatcher;
+mod radius;
 
 use axum::{
     body::Bytes,
@@ -49,6 +50,7 @@ use telcore_db::{
         CreateManualPaymentInput, CreatePaymentChannelInput, CustomerDepositLedgerRecord,
         GatewayWebhookSettlementInput, PaymentRepo, VerifyManualPaymentInput,
     },
+    radius::RadiusPools,
     DbError,
 };
 use telcore_events::JetStreamBus;
@@ -65,6 +67,7 @@ pub struct AppState {
     pub jwt: Option<JwtService>,
     pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
     pub payment_webhook_secret: Option<SecretString>,
+    pub radius_db: Option<RadiusPools>,
 }
 
 impl AppState {
@@ -81,11 +84,17 @@ impl AppState {
             jwt,
             rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
             payment_webhook_secret: None,
+            radius_db: None,
         }
     }
 
     pub fn with_payment_webhook_secret(mut self, secret: SecretString) -> Self {
         self.payment_webhook_secret = Some(secret);
+        self
+    }
+
+    pub fn with_radius_db(mut self, radius_db: RadiusPools) -> Self {
+        self.radius_db = Some(radius_db);
         self
     }
 }
@@ -370,6 +379,22 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/ipam/allocations/{id}/release",
             post(network::release_ipam_allocation_handler),
         )
+        .route(
+            "/api/v1/radius/accounts",
+            get(radius::list_radius_accounts_handler).post(radius::upsert_radius_account_handler),
+        )
+        .route(
+            "/api/v1/radius/accounts/{subscription_id}/sync",
+            post(radius::sync_radius_account_handler),
+        )
+        .route(
+            "/api/v1/radius/sessions",
+            get(radius::list_radius_sessions_handler),
+        )
+        .route(
+            "/api/v1/radius/usage/{username}",
+            get(radius::get_radius_usage_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -510,6 +535,11 @@ fn required_permission_for_route(
         ("POST", "/api/v1/ipam/prefixes")
         | ("POST", "/api/v1/ipam/allocations")
         | ("POST", "/api/v1/ipam/allocations/{id}/release") => Some("ipam:write"),
+        ("GET", "/api/v1/radius/accounts")
+        | ("GET", "/api/v1/radius/sessions")
+        | ("GET", "/api/v1/radius/usage/{username}") => Some("radius:read"),
+        ("POST", "/api/v1/radius/accounts")
+        | ("POST", "/api/v1/radius/accounts/{subscription_id}/sync") => Some("radius:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -5843,5 +5873,257 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn freeradius_http_sync_radacct_sessions_and_auditor_rbac(pool: PgPool) {
+        use sqlx::postgres::PgPoolOptions;
+        use telcore_core::hash_password;
+        use telcore_db::radius::{
+            record_radacct_session, run_radius_migrations, verify_pppoe_auth_against_radius_db,
+            RecordRadacctInput,
+        };
+
+        let base_url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
+        let (prefix, _) = base_url.rsplit_once('/').expect("DATABASE_URL");
+        let admin_pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&format!("{prefix}/postgres"))
+            .await
+            .expect("admin");
+        let radius_db = format!("api_rad_{}", Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE DATABASE {radius_db}"))
+            .execute(&admin_pool)
+            .await
+            .expect("create radius db");
+        let radius_pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&format!("{prefix}/{radius_db}"))
+            .await
+            .expect("connect radius db");
+        run_radius_migrations(&radius_pool)
+            .await
+            .expect("radius migrations");
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        )
+        .with_radius_db(RadiusPools::from_single_pool(radius_pool.clone()));
+
+        let noc_hash = hash_password(&SecretString::new("RadNoc!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "rad_noc".to_string(),
+                email: "rad_noc@telcore.local".to_string(),
+                password_hash: noc_hash,
+                full_name: "RADIUS NOC".to_string(),
+                role_slugs: vec!["noc_engineer".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc");
+
+        let aud_hash = hash_password(&SecretString::new("RadAud!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "rad_auditor".to_string(),
+                email: "rad_auditor@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "RADIUS Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("auditor");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let noc_bearer = login("rad_noc", "RadNoc!2026").await;
+        let aud_bearer = login("rad_auditor", "RadAud!2026").await;
+
+        let branch_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('RAD-JKT', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let pkg_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('RAD-100', 'Fiber 100', 100, 50, 'IDR', 100000, 350000, 'gold', 'prof-100m') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let cust_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('RAD-C1', 'residential', 'AAA HTTP', '08129999000', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let loc_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id",
+            cust_id,
+            branch_id
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('RAD-S1', $1, $2, $3, 'active') RETURNING id",
+            cust_id,
+            loc_id,
+            pkg_id
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        // 1. NOC registers & syncs PPPoE account to isolated FreeRADIUS DB
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/radius/accounts")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{sub_id}","username":"http.pppoe@telcore.id","access_method":"pppoe","password_plaintext":"HttpPpp0e!"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+
+        // Verify FreeRADIUS DB directly
+        let auth = verify_pppoe_auth_against_radius_db(
+            &radius_pool,
+            "http.pppoe@telcore.id",
+            "HttpPpp0e!",
+        )
+        .await
+        .expect("auth");
+        assert!(auth.accepted);
+
+        // Record active session in isolated radacct and read via HTTP API
+        record_radacct_session(
+            &radius_pool,
+            RecordRadacctInput {
+                acctsessionid: "http-sess-1".into(),
+                acctuniqueid: "http-uniq-1".into(),
+                username: "http.pppoe@telcore.id".into(),
+                nasipaddress: "10.1.0.1".into(),
+                nasportid: Some("vlan200".into()),
+                acctsessiontime: 900,
+                acctinputoctets: 1_000_000,
+                acctoutputoctets: 4_000_000,
+                framedipaddress: Some("100.64.0.10".into()),
+                framedipv6prefix: None,
+                callingstationid: None,
+                is_stopped: false,
+            },
+        )
+        .await
+        .expect("radacct");
+
+        // 2. Auditor can read sessions & usage (200 OK) but cannot mutate (403 Forbidden)
+        let sess_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/radius/sessions?username=http.pppoe@telcore.id")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sess_resp.status(), StatusCode::OK);
+        let sessions: Vec<serde_json::Value> =
+            serde_json::from_slice(&sess_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("sessions json");
+        assert_eq!(sessions.len(), 1);
+
+        let usage_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/radius/usage/http.pppoe@telcore.id")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(usage_resp.status(), StatusCode::OK);
+        let usage: serde_json::Value = serde_json::from_slice(
+            &usage_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("usage json");
+        assert_eq!(usage["total_bytes"], 5_000_000);
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/radius/accounts")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{sub_id}","username":"denied","access_method":"pppoe"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        radius_pool.close().await;
+        let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {radius_db} WITH (FORCE)"))
+            .execute(&admin_pool)
+            .await;
+        admin_pool.close().await;
     }
 }

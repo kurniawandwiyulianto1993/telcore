@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::net::Ipv4Addr;
 use thiserror::Error;
+
+use crate::network::CidrPrefix;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RadiusError {
@@ -93,21 +96,183 @@ pub struct QuotaUsageSummary {
     pub total_session_seconds: u64,
 }
 
-pub fn validate_radius_username(_raw: &str) -> Result<String, RadiusError> {
-    Err(RadiusError::InvalidUsername("not implemented".to_string()))
+pub fn validate_radius_username(raw: &str) -> Result<String, RadiusError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(RadiusError::InvalidUsername(raw.to_string()));
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(RadiusError::InvalidUsername(raw.to_string()));
+    }
+    Ok(trimmed.to_string())
 }
 
-pub fn build_radius_sync_plan(_spec: &RadiusAccountSpec) -> Result<RadiusSyncPlan, RadiusError> {
-    Err(RadiusError::InvalidUsername("not implemented".to_string()))
+fn parse_static_ipv4(raw: &str) -> Result<String, RadiusError> {
+    let trimmed = raw.trim();
+    if let Some((ip_part, prefix_part)) = trimmed.split_once('/') {
+        if prefix_part != "32" {
+            return Err(RadiusError::InvalidStaticIpv4(trimmed.to_string()));
+        }
+        let ip: Ipv4Addr = ip_part
+            .parse()
+            .map_err(|_| RadiusError::InvalidStaticIpv4(trimmed.to_string()))?;
+        Ok(ip.to_string())
+    } else {
+        let ip: Ipv4Addr = trimmed
+            .parse()
+            .map_err(|_| RadiusError::InvalidStaticIpv4(trimmed.to_string()))?;
+        Ok(ip.to_string())
+    }
 }
 
-pub fn aggregate_quota_usage(_samples: &[RadacctSample]) -> QuotaUsageSummary {
+pub fn build_radius_sync_plan(spec: &RadiusAccountSpec) -> Result<RadiusSyncPlan, RadiusError> {
+    let username = validate_radius_username(&spec.username)?;
+
+    if spec.state == RadiusServiceState::Terminated {
+        return Ok(RadiusSyncPlan {
+            username,
+            radcheck: vec![RadiusAvPair {
+                attribute: "Auth-Type".to_string(),
+                op: ":=".to_string(),
+                value: "Reject".to_string(),
+            }],
+            radreply: Vec::new(),
+            radusergroup: Vec::new(),
+        });
+    }
+
+    let radcheck = match spec.access_method {
+        AccessMethod::Pppoe => {
+            let pw = spec
+                .password
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .ok_or(RadiusError::MissingPassword)?;
+            vec![RadiusAvPair {
+                attribute: "Cleartext-Password".to_string(),
+                op: ":=".to_string(),
+                value: pw.to_string(),
+            }]
+        }
+        AccessMethod::Ipoe => vec![RadiusAvPair {
+            attribute: "Auth-Type".to_string(),
+            op: ":=".to_string(),
+            value: "Accept".to_string(),
+        }],
+    };
+
+    if spec.state == RadiusServiceState::Isolated {
+        let iso_group = spec.isolation_group.trim();
+        if iso_group.is_empty() || iso_group.len() > 64 {
+            return Err(RadiusError::InvalidGroup(spec.isolation_group.clone()));
+        }
+        return Ok(RadiusSyncPlan {
+            username,
+            radcheck,
+            radreply: vec![
+                RadiusAvPair {
+                    attribute: "Framed-Pool".to_string(),
+                    op: ":=".to_string(),
+                    value: "pool-isolir".to_string(),
+                },
+                RadiusAvPair {
+                    attribute: "Mikrotik-Rate-Limit".to_string(),
+                    op: ":=".to_string(),
+                    value: "128k/128k".to_string(),
+                },
+                RadiusAvPair {
+                    attribute: "Filter-Id".to_string(),
+                    op: ":=".to_string(),
+                    value: "isolir".to_string(),
+                },
+            ],
+            radusergroup: vec![RadiusUserGroupEntry {
+                groupname: iso_group.to_string(),
+                priority: 1,
+            }],
+        });
+    }
+
+    if spec.download_mbps == 0 || spec.upload_mbps == 0 {
+        return Err(RadiusError::InvalidBandwidth);
+    }
+    let profile = spec.radius_profile.trim();
+    if profile.is_empty() || profile.len() > 64 {
+        return Err(RadiusError::InvalidGroup(spec.radius_profile.clone()));
+    }
+
+    let mut radreply = vec![
+        RadiusAvPair {
+            attribute: "Mikrotik-Rate-Limit".to_string(),
+            op: ":=".to_string(),
+            value: format!("{}M/{}M", spec.upload_mbps, spec.download_mbps),
+        },
+        RadiusAvPair {
+            attribute: "Filter-Id".to_string(),
+            op: ":=".to_string(),
+            value: profile.to_string(),
+        },
+    ];
+
+    if let Some(ref raw_v4) = spec.static_ipv4 {
+        if !raw_v4.trim().is_empty() {
+            let ip = parse_static_ipv4(raw_v4)?;
+            radreply.push(RadiusAvPair {
+                attribute: "Framed-IP-Address".to_string(),
+                op: ":=".to_string(),
+                value: ip,
+            });
+        }
+    }
+
+    if let Some(ref raw_v6) = spec.ipv6_pd {
+        if !raw_v6.trim().is_empty() {
+            let cidr = CidrPrefix::parse(raw_v6)
+                .map_err(|_| RadiusError::InvalidIpv6Pd(raw_v6.clone()))?;
+            if cidr.ip_version() != 6 {
+                return Err(RadiusError::InvalidIpv6Pd(raw_v6.clone()));
+            }
+            radreply.push(RadiusAvPair {
+                attribute: "Delegated-IPv6-Prefix".to_string(),
+                op: ":=".to_string(),
+                value: cidr.canonical_string(),
+            });
+        }
+    }
+
+    Ok(RadiusSyncPlan {
+        username,
+        radcheck,
+        radreply,
+        radusergroup: vec![RadiusUserGroupEntry {
+            groupname: profile.to_string(),
+            priority: 1,
+        }],
+    })
+}
+
+pub fn aggregate_quota_usage(samples: &[RadacctSample]) -> QuotaUsageSummary {
+    let mut upload_bytes = 0u64;
+    let mut download_bytes = 0u64;
+    let mut active_sessions = 0u64;
+    let mut total_session_seconds = 0u64;
+
+    for s in samples {
+        upload_bytes = upload_bytes.saturating_add(s.input_octets);
+        download_bytes = download_bytes.saturating_add(s.output_octets);
+        total_session_seconds = total_session_seconds.saturating_add(s.session_seconds);
+        if s.is_active {
+            active_sessions = active_sessions.saturating_add(1);
+        }
+    }
+
     QuotaUsageSummary {
-        upload_bytes: 0,
-        download_bytes: 0,
-        total_bytes: 0,
-        active_sessions: 0,
-        total_session_seconds: 0,
+        upload_bytes,
+        download_bytes,
+        total_bytes: upload_bytes.saturating_add(download_bytes),
+        active_sessions,
+        total_session_seconds,
     }
 }
 
@@ -187,8 +352,14 @@ mod tests {
                 priority: 1,
             }]
         );
-        assert!(isolated.radreply.iter().any(|r| r.attribute == "Framed-Pool" && r.value == "pool-isolir"));
-        assert!(!isolated.radreply.iter().any(|r| r.attribute == "Framed-IP-Address"));
+        assert!(isolated
+            .radreply
+            .iter()
+            .any(|r| r.attribute == "Framed-Pool" && r.value == "pool-isolir"));
+        assert!(!isolated
+            .radreply
+            .iter()
+            .any(|r| r.attribute == "Framed-IP-Address"));
 
         let terminated = build_radius_sync_plan(&RadiusAccountSpec {
             username: "cust2002@telcore.id".into(),

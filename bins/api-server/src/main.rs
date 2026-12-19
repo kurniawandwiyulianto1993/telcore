@@ -2,7 +2,11 @@ use api_server::{build_router, outbox_dispatcher::OutboxDispatcher, ApiConfig, A
 use chrono::Utc;
 use std::time::Duration;
 use telcore_core::{JwtService, OutboxRetryPolicy};
-use telcore_db::{create_pool, run_migrations, DbConfig};
+use telcore_db::{
+    create_pool,
+    radius::{run_radius_migrations, RadiusDbConfig, RadiusPools},
+    run_migrations, DbConfig,
+};
 use telcore_events::{
     observability::{init_json_tracing, init_prometheus_recorder},
     JetStreamBus,
@@ -54,6 +58,11 @@ async fn main() -> anyhow::Result<()> {
     let mut app_state = AppState::with_default_limiter(Some(db), Some(events), metrics, Some(jwt));
     if let Some(secret) = config.payment_webhook_secret.clone() {
         app_state = app_state.with_payment_webhook_secret(secret);
+    }
+    if let Ok(radius_cfg) = RadiusDbConfig::from_env() {
+        let radius_pools = RadiusPools::connect(&radius_cfg).await?;
+        run_radius_migrations(&radius_pools.write).await?;
+        app_state = app_state.with_radius_db(radius_pools);
     }
     let app = build_router(app_state);
 

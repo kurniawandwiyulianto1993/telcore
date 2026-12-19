@@ -1410,10 +1410,13 @@ dependencies = [
  "metrics",
  "serde",
  "serde_json",
+ "sqlx",
  "telcore-core",
+ "telcore-db",
  "telcore-events",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
