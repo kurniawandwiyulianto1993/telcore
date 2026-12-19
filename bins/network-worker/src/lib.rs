@@ -566,4 +566,300 @@ mod tests {
 
         server_handle.await.expect("mock NAS task");
     }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn e2e_va_payment_settlement_unisolates_freeradius_and_coa_under_60s(erp_pool: PgPool) {
+        use chrono::NaiveDate;
+        use rust_decimal::Decimal;
+        use std::str::FromStr;
+        use std::time::Instant;
+        use telcore_core::{NasVendorProfile, PaymentChannel};
+        use telcore_db::{
+            dunning::{
+                create_promise_to_pay, run_dunning_cycle, CreatePromiseToPayInput,
+                RunDunningCycleInput,
+            },
+            payments::{GatewayWebhookSettlementInput, PaymentRepo},
+            provisioning::{upsert_nas_coa_config, UpsertNasCoaConfigInput},
+        };
+
+        // 1. Setup isolated FreeRADIUS PostgreSQL database
+        let base_url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
+        let (prefix, _) = base_url.rsplit_once('/').expect("DATABASE_URL");
+        let admin_pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&format!("{prefix}/postgres"))
+            .await
+            .expect("admin");
+        let radius_db = format!("nw_e2e_{}", Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE DATABASE {radius_db}"))
+            .execute(&admin_pool)
+            .await
+            .expect("create radius db");
+        let radius_pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&format!("{prefix}/{radius_db}"))
+            .await
+            .expect("connect radius db");
+        run_radius_migrations(&radius_pool)
+            .await
+            .expect("radius migrations");
+
+        // 2. Spin up loopback UDP mock BRAS expecting 2 CoA packets (suspend + resume)
+        let nas_socket = UdpSocket::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock bras");
+        let nas_port = i32::from(nas_socket.local_addr().expect("addr").port());
+        let secret = b"telcore-e2e-bras-secret".to_vec();
+        let secret_bg = secret.clone();
+        let bras_handle = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            for _ in 0..2 {
+                let (len, peer) = nas_socket.recv_from(&mut buf).await.expect("recv");
+                let pkt = &buf[..len];
+                let ident = pkt[1];
+                let mut req_auth = [0u8; 16];
+                req_auth.copy_from_slice(&pkt[4..20]);
+                let resp = encode_rfc5176_response(
+                    RadiusPacketCode::CoaAck,
+                    ident,
+                    &req_auth,
+                    Some("BRAS CoA applied"),
+                    None,
+                    &secret_bg,
+                )
+                .expect("encode ack");
+                nas_socket.send_to(&resp, peer).await.expect("send ack");
+            }
+        });
+
+        // 3. Seed ERP subscription, RADIUS account, NAS config, and unpaid invoice
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('E2E-JKT', 'Jakarta E2E') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("branch");
+        let pid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('E2E-100', 'Fiber 100', 100, 100, 'IDR', 0, 350000, 'gold', 'prof-100m') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("pkg");
+        let cid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('E2E-C1', 'residential', 'E2E AutoResume', '08129999000', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("cust");
+        let lid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id",
+            cid,
+            bid
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("loc");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('E2E-S1', $1, $2, $3, 'active') RETURNING id",
+            cid,
+            lid,
+            pid
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("sub");
+
+        upsert_subscription_radius_account(
+            &erp_pool,
+            UpsertRadiusAccountInput {
+                subscription_id: sub_id,
+                username: "e2e.auto@telcore.id".into(),
+                access_method: AccessMethod::Pppoe,
+                password_secret_id: None,
+                isolation_group: Some("isolir-group".into()),
+            },
+        )
+        .await
+        .expect("radius account");
+
+        upsert_nas_coa_config(
+            &erp_pool,
+            UpsertNasCoaConfigInput {
+                device_id: None,
+                nas_ip: "127.0.0.1".into(),
+                coa_port: Some(nas_port),
+                vendor_profile: NasVendorProfile::Mikrotik,
+                strategy: NasStrategy::Coa,
+                secret_id: None,
+                timeout_ms: Some(2000),
+            },
+        )
+        .await
+        .expect("nas cfg");
+
+        let inv_id: Uuid = sqlx::query_scalar!(
+            r#"
+            INSERT INTO invoices (
+                invoice_number, subscription_id, customer_id, idempotency_key,
+                billing_model, billing_cycle_type, period_start, period_end,
+                issue_date, due_date, subtotal_amount, discount_amount, total_amount,
+                status, billable_days, cycle_days
+            )
+            VALUES (
+                'INV-E2E-001', $1, $2, 'idem-e2e-inv-1',
+                'prepaid', 'calendar_first', '2026-12-01', '2026-12-31',
+                '2026-12-01', '2026-12-10', 350000, 0, 350000,
+                'issued', 30, 30
+            )
+            RETURNING id
+            "#,
+            sub_id,
+            cid,
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("inv");
+
+        // Initial FreeRADIUS sync: active user gets prof-100m
+        sync_subscription_to_radius(&erp_pool, &radius_pool, sub_id, Some("pw123"))
+            .await
+            .expect("initial radius sync");
+        let auth_active =
+            verify_pppoe_auth_against_radius_db(&radius_pool, "e2e.auto@telcore.id", "pw123")
+                .await
+                .expect("auth active");
+        assert!(auth_active.accepted);
+        assert_eq!(auth_active.groups, vec!["prof-100m".to_string()]);
+
+        // 4. Acceptance Criterion #2: Active Promise-to-Pay skips dunning until promised date expires
+        create_promise_to_pay(
+            &erp_pool,
+            CreatePromiseToPayInput {
+                subscription_id: sub_id,
+                invoice_id: Some(inv_id),
+                promised_until: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+                reason: "Customer promised to pay via VA on Dec 18".into(),
+                granted_by: None,
+                granted_by_username: Some("cs_team".into()),
+                request_id: "req-e2e-ptp".into(),
+            },
+        )
+        .await
+        .expect("create ptp");
+
+        let dunning_with_ptp = run_dunning_cycle(
+            &erp_pool,
+            RunDunningCycleInput {
+                run_date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                policy_code: Some("default".into()),
+                trace_id: "trace-e2e-ptp".into(),
+            },
+        )
+        .await
+        .expect("dunning with ptp");
+        assert_eq!(dunning_with_ptp.skipped_by_ptp, 1);
+        assert_eq!(dunning_with_ptp.suspended_count, 0);
+
+        // 5. After PTP expires (Dec 19): Dunning suspends -> FreeRADIUS isolir-group + BRAS CoA
+        let dunning_suspend = run_dunning_cycle(
+            &erp_pool,
+            RunDunningCycleInput {
+                run_date: NaiveDate::from_ymd_opt(2026, 12, 19).unwrap(),
+                policy_code: Some("default".into()),
+                trace_id: "trace-e2e-suspend".into(),
+            },
+        )
+        .await
+        .expect("dunning suspend");
+        assert_eq!(dunning_suspend.suspended_count, 1);
+
+        sync_subscription_to_radius(&erp_pool, &radius_pool, sub_id, Some("pw123"))
+            .await
+            .expect("isolir radius sync");
+        let auth_isolir =
+            verify_pppoe_auth_against_radius_db(&radius_pool, "e2e.auto@telcore.id", "pw123")
+                .await
+                .expect("auth isolir");
+        assert!(auth_isolir.accepted);
+        assert_eq!(auth_isolir.groups, vec!["isolir-group".to_string()]);
+
+        let suspend_jobs = claim_due_provisioning_jobs(&erp_pool, Utc::now(), 5)
+            .await
+            .expect("claim suspend job");
+        assert_eq!(suspend_jobs.len(), 1);
+        assert_eq!(suspend_jobs[0].event_type, "service.suspended");
+        let suspend_res =
+            execute_provisioning_job(&erp_pool, &suspend_jobs[0], &secret, 2000, 1, 30)
+                .await
+                .expect("exec suspend coa");
+        assert_eq!(suspend_res.status, "succeeded");
+        assert_eq!(suspend_res.nas_response_code.as_deref(), Some("CoA-ACK"));
+
+        // 6. Acceptance Criterion #1: VA payment settlement -> FreeRADIUS un-isolation + BRAS CoA in < 60s
+        let started = Instant::now();
+        let settlement = PaymentRepo::settle_gateway_payment(
+            &erp_pool,
+            GatewayWebhookSettlementInput {
+                invoice_id: inv_id,
+                channel: PaymentChannel::VaDynamic,
+                amount: Decimal::from_str("350000.0000").unwrap(),
+                currency: "IDR".into(),
+                idempotency_key: "wh-e2e-va-001".into(),
+                external_reference: Some("VA-E2E-999".into()),
+                trace_id: "trace-e2e-va-resume".into(),
+            },
+        )
+        .await
+        .expect("settle VA payment");
+        assert_eq!(settlement.invoice_status, "paid");
+
+        // Subscription is immediately active and service.resumed job is queued
+        let sub_status: String =
+            sqlx::query_scalar!("SELECT status FROM subscriptions WHERE id = $1", sub_id)
+                .fetch_one(&erp_pool)
+                .await
+                .unwrap();
+        assert_eq!(sub_status, "active");
+
+        // Sync FreeRADIUS back to active profile & send CoA-Request to BRAS
+        sync_subscription_to_radius(&erp_pool, &radius_pool, sub_id, Some("pw123"))
+            .await
+            .expect("resume radius sync");
+        let resume_jobs = claim_due_provisioning_jobs(&erp_pool, Utc::now(), 5)
+            .await
+            .expect("claim resume job");
+        assert_eq!(resume_jobs.len(), 1);
+        assert_eq!(resume_jobs[0].event_type, "service.resumed");
+        let resume_res = execute_provisioning_job(&erp_pool, &resume_jobs[0], &secret, 2000, 1, 30)
+            .await
+            .expect("exec resume coa");
+        assert_eq!(resume_res.status, "succeeded");
+        assert_eq!(resume_res.nas_response_code.as_deref(), Some("CoA-ACK"));
+
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(60),
+            "auto-resume must complete in < 60s, took {:?}",
+            elapsed
+        );
+
+        let auth_resumed =
+            verify_pppoe_auth_against_radius_db(&radius_pool, "e2e.auto@telcore.id", "pw123")
+                .await
+                .expect("auth resumed");
+        assert!(auth_resumed.accepted);
+        assert_eq!(auth_resumed.groups, vec!["prof-100m".to_string()]);
+
+        bras_handle.await.expect("bras task");
+        radius_pool.close().await;
+        let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {radius_db} WITH (FORCE)"))
+            .execute(&admin_pool)
+            .await;
+    }
 }

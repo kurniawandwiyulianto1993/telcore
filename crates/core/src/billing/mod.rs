@@ -1,4 +1,5 @@
 pub mod adjustment_tax;
+pub mod dunning;
 pub mod payment;
 pub mod pdf;
 
@@ -7,6 +8,11 @@ pub use adjustment_tax::{
     determine_adjustment_initial_status, validate_coretax_xml, AdjustmentStatus, AdjustmentType,
     CoretaxExportSummary, DppMode, FlexibleTaxBreakdown, SlaRestitutionCalculation,
     SlaRestitutionInput, TaxMode, TaxRule, TaxSubledgerEntry,
+};
+pub use dunning::{
+    calculate_late_fee, evaluate_circuit_breaker, evaluate_dunning_candidate,
+    format_reminder_stage, CircuitBreakerDecision, DunningAction, DunningCandidate, DunningChannel,
+    DunningEvaluation, DunningPolicyConfig,
 };
 pub use payment::{
     calculate_payment_settlement, compute_webhook_signature, generate_dynamic_va_number,
