@@ -10,6 +10,7 @@ pub mod inventory;
 pub mod money;
 pub mod network;
 pub mod outbox;
+pub mod procurement;
 pub mod radius;
 pub mod rbac;
 pub mod secret;
