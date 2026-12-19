@@ -3,6 +3,7 @@ pub mod auth;
 pub mod billing;
 pub mod branch;
 pub mod catalog;
+pub mod coa;
 pub mod customer;
 pub mod money;
 pub mod network;
@@ -41,6 +42,11 @@ pub use billing::{
 pub use branch::{validate_branch_name, BranchCode, BranchError};
 pub use catalog::{
     validate_package_spec, AddonKind, CatalogCode, CatalogError, SlaTier, SubscriptionStatus,
+};
+pub use coa::{
+    compute_retry_delay_secs, decode_rfc5176_response, encode_rfc5176_packet,
+    encode_rfc5176_response, select_packet_code, CoaError, NasStrategy, NasVendorProfile,
+    ProvisioningEventType, RadiusPacketCode, Rfc5176Request, Rfc5176Response,
 };
 pub use customer::{
     validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
