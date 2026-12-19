@@ -10,6 +10,7 @@ workspace = true
 chrono.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 telcore-core.workspace = true
 thiserror.workspace = true

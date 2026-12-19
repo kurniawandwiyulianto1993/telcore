@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod branch;
 pub mod money;
+pub mod outbox;
 pub mod rbac;
 pub mod secret;
 pub mod trace;
@@ -11,6 +12,7 @@ pub use auth::{
 };
 pub use branch::{validate_branch_name, BranchCode, BranchError};
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
+pub use outbox::OutboxRetryPolicy;
 pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};
 pub use secret::{
     EncryptedPayload, MasterKey, SecretCipher, SecretError, SecretKind, SecretString,

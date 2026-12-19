@@ -1,7 +1,7 @@
 use crate::DbError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use telcore_core::{validate_branch_name, BranchCode};
 use uuid::Uuid;
 
@@ -52,7 +52,10 @@ fn map_pg_error(err: sqlx::Error) -> DbError {
 pub struct BranchRepo;
 
 impl BranchRepo {
-    pub async fn create(pool: &PgPool, input: CreateBranchInput) -> Result<BranchRecord, DbError> {
+    pub async fn create_in_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        input: CreateBranchInput,
+    ) -> Result<BranchRecord, DbError> {
         let name = validate_branch_name(&input.name)
             .map_err(|err| DbError::Validation(err.to_string()))?;
 
@@ -68,9 +71,16 @@ impl BranchRepo {
             input.region,
             input.address,
         )
-        .fetch_one(pool)
+        .fetch_one(&mut **tx)
         .await
         .map_err(map_pg_error)
+    }
+
+    pub async fn create(pool: &PgPool, input: CreateBranchInput) -> Result<BranchRecord, DbError> {
+        let mut tx = pool.begin().await?;
+        let created = Self::create_in_tx(&mut tx, input).await?;
+        tx.commit().await?;
+        Ok(created)
     }
 
     pub async fn get_by_id(pool: &PgPool, id: Uuid) -> Result<Option<BranchRecord>, DbError> {
