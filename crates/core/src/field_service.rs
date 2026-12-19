@@ -104,30 +104,77 @@ pub enum FieldServiceError {
 }
 
 pub fn validate_work_order_transition(
-    _from: WorkOrderStatus,
-    _to: WorkOrderStatus,
+    from: WorkOrderStatus,
+    to: WorkOrderStatus,
 ) -> Result<(), FieldServiceError> {
-    todo!("implement work order transition validation")
+    let allowed = matches!(
+        (from, to),
+        (WorkOrderStatus::Assigned, WorkOrderStatus::Accepted)
+            | (WorkOrderStatus::Assigned, WorkOrderStatus::Cancelled)
+            | (WorkOrderStatus::Accepted, WorkOrderStatus::CheckedIn)
+            | (WorkOrderStatus::Accepted, WorkOrderStatus::Cancelled)
+            | (WorkOrderStatus::CheckedIn, WorkOrderStatus::Completed)
+            | (WorkOrderStatus::CheckedIn, WorkOrderStatus::Cancelled)
+    );
+    if !allowed {
+        return Err(FieldServiceError::IllegalTransition {
+            from: from.as_str(),
+            to: to.as_str(),
+        });
+    }
+    Ok(())
 }
 
-pub fn validate_gps_checkin(_lat: f64, _lon: f64) -> Result<(), FieldServiceError> {
-    todo!("implement GPS check-in validation")
+pub fn validate_gps_checkin(lat: f64, lon: f64) -> Result<(), FieldServiceError> {
+    if !lat.is_finite()
+        || !lon.is_finite()
+        || !(-90.0..=90.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+    {
+        return Err(FieldServiceError::InvalidGps(format!(
+            "latitude ({lat}) or longitude ({lon}) out of bounds"
+        )));
+    }
+    Ok(())
 }
 
 pub fn validate_optical_attenuation_dbm(
-    _rx_power_dbm: Decimal,
+    rx_power_dbm: Decimal,
 ) -> Result<OpticalSignalQuality, FieldServiceError> {
-    todo!("implement optical attenuation validation and classification")
+    let max_valid = Decimal::ZERO;
+    let min_valid = Decimal::from(-45);
+    if rx_power_dbm > max_valid || rx_power_dbm < min_valid {
+        return Err(FieldServiceError::InvalidOpticalPower(format!(
+            "optical Rx power {rx_power_dbm} dBm is outside physical range [-45, 0]"
+        )));
+    }
+    let good_high = Decimal::from(-8);
+    let good_low = Decimal::from(-25);
+    let warn_low = Decimal::from(-28);
+
+    if rx_power_dbm <= good_high && rx_power_dbm >= good_low {
+        Ok(OpticalSignalQuality::Good)
+    } else if rx_power_dbm < good_low && rx_power_dbm >= warn_low {
+        Ok(OpticalSignalQuality::Warning)
+    } else {
+        Ok(OpticalSignalQuality::Critical)
+    }
 }
 
 pub fn can_technician_view_work_order(
-    _viewer_id: Uuid,
-    _is_field_tech_only: bool,
-    _assigned_technician_id: Uuid,
-    _viewer_team_id: Option<Uuid>,
-    _wo_team_id: Option<Uuid>,
+    viewer_id: Uuid,
+    is_field_tech_only: bool,
+    assigned_technician_id: Uuid,
+    viewer_team_id: Option<Uuid>,
+    wo_team_id: Option<Uuid>,
 ) -> bool {
-    todo!("implement technician work order visibility isolation")
+    if !is_field_tech_only {
+        return true;
+    }
+    if viewer_id == assigned_technician_id {
+        return true;
+    }
+    matches!((viewer_team_id, wo_team_id), (Some(vt), Some(wt)) if vt == wt)
 }
 
 #[cfg(test)]
@@ -137,26 +184,31 @@ mod tests {
 
     #[test]
     fn work_order_transitions_enforce_accept_checkin_complete_sequence() {
-        assert!(
-            validate_work_order_transition(WorkOrderStatus::Assigned, WorkOrderStatus::Accepted)
-                .is_ok()
-        );
-        assert!(
-            validate_work_order_transition(WorkOrderStatus::Accepted, WorkOrderStatus::CheckedIn)
-                .is_ok()
-        );
-        assert!(
-            validate_work_order_transition(WorkOrderStatus::CheckedIn, WorkOrderStatus::Completed)
-                .is_ok()
-        );
-        assert!(
-            validate_work_order_transition(WorkOrderStatus::Assigned, WorkOrderStatus::Completed)
-                .is_err()
-        );
-        assert!(
-            validate_work_order_transition(WorkOrderStatus::Completed, WorkOrderStatus::Cancelled)
-                .is_err()
-        );
+        assert!(validate_work_order_transition(
+            WorkOrderStatus::Assigned,
+            WorkOrderStatus::Accepted
+        )
+        .is_ok());
+        assert!(validate_work_order_transition(
+            WorkOrderStatus::Accepted,
+            WorkOrderStatus::CheckedIn
+        )
+        .is_ok());
+        assert!(validate_work_order_transition(
+            WorkOrderStatus::CheckedIn,
+            WorkOrderStatus::Completed
+        )
+        .is_ok());
+        assert!(validate_work_order_transition(
+            WorkOrderStatus::Assigned,
+            WorkOrderStatus::Completed
+        )
+        .is_err());
+        assert!(validate_work_order_transition(
+            WorkOrderStatus::Completed,
+            WorkOrderStatus::Cancelled
+        )
+        .is_err());
     }
 
     #[test]
@@ -188,7 +240,6 @@ mod tests {
         let team_1 = Uuid::new_v4();
         let team_2 = Uuid::new_v4();
 
-        // Tech A can see own WO
         assert!(can_technician_view_work_order(
             tech_a,
             true,
@@ -196,7 +247,6 @@ mod tests {
             Some(team_1),
             Some(team_2)
         ));
-        // Tech A can see same-team WO
         assert!(can_technician_view_work_order(
             tech_a,
             true,
@@ -204,7 +254,6 @@ mod tests {
             Some(team_1),
             Some(team_1)
         ));
-        // Tech A CANNOT see other tech's WO in different team
         assert!(!can_technician_view_work_order(
             tech_a,
             true,
@@ -212,7 +261,6 @@ mod tests {
             Some(team_1),
             Some(team_2)
         ));
-        // Supervisor / NOC (not field_tech_only) can see all
         assert!(can_technician_view_work_order(
             tech_a,
             false,

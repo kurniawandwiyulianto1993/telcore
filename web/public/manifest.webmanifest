@@ -1,0 +1,12 @@
+{
+  "name": "Telcore Teknisi Lapangan PWA",
+  "short_name": "Telcore Field",
+  "description": "Aplikasi Mobile PWA Teknisi Lapangan Telcore untuk Work Order PSB, Check-in GPS, Scan CPE, Redaman Optik, dan BAA Digital.",
+  "start_url": "/field-service",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0f172a",
+  "background_color": "#ffffff",
+  "lang": "id"
+}

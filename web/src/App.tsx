@@ -12,6 +12,7 @@ import { ExportsPage } from './pages/ExportsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NetworkIpamPage } from './pages/NetworkIpamPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { TechnicianPwaPage } from './pages/TechnicianPwaPage';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
@@ -42,6 +43,7 @@ export function App({ fetchImpl }: AppProps): React.ReactElement {
           <Route path="/ar-aging" element={<ArAgingPage />} />
           <Route path="/exports" element={<ExportsPage />} />
           <Route path="/network" element={<NetworkIpamPage />} />
+          <Route path="/field-service" element={<TechnicianPwaPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/" element={<Navigate to="/branches" replace />} />
         </Route>
