@@ -1,4 +1,4 @@
-# ISP-ERP
+# Telcore
 
 Integrated **BSS (Business Support System)**, **OSS (Operations Support System)**, dan **Back-Office ERP** untuk operasional perusahaan ISP Residensial (FTTH/Broadband) maupun Korporat (Dedicated/B2B).
 
