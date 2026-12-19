@@ -1,4 +1,5 @@
 pub mod accounting;
+pub mod analytics;
 pub mod auth;
 pub mod billing;
 pub mod branch;
@@ -26,6 +27,11 @@ pub use accounting::{
     JournalExportRow, JournalLineDraft, JournalReferenceType, COA_ACCOUNTS_RECEIVABLE,
     COA_CASH_BANK, COA_CUSTOMER_DEPOSIT, COA_DEFERRED_REVENUE, COA_SALES_RETURNS,
     COA_SERVICE_REVENUE, COA_VAT_OUTPUT,
+};
+pub use analytics::{
+    compute_arpu, compute_churn_rate_percent, compute_collection_ratio_percent,
+    compute_sla_compliance_percent, validate_analytics_date_range, AnalyticsError,
+    CustomerSegmentFilter, MAX_ANALYTICS_RANGE_DAYS,
 };
 pub use auth::{
     generate_refresh_token, hash_password, hash_refresh_token, verify_password, AccessTokenClaims,
