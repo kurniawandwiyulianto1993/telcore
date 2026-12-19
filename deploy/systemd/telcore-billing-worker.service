@@ -1,0 +1,21 @@
+[Unit]
+Description=Telcore Billing Worker (Batch Billing, Dunning & Notifications)
+After=network-online.target postgresql.service nats-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=telcore
+Group=telcore
+EnvironmentFile=/etc/telcore/billing-worker.env
+ExecStart=/usr/local/bin/billing-worker
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

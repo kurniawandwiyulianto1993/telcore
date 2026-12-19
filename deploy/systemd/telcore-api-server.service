@@ -1,0 +1,21 @@
+[Unit]
+Description=Telcore API Server (Axum HTTP BSS/OSS Control Plane)
+After=network-online.target postgresql.service nats-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=telcore
+Group=telcore
+EnvironmentFile=/etc/telcore/api-server.env
+ExecStart=/usr/local/bin/api-server
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

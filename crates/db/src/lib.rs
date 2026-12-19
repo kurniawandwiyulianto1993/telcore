@@ -1,0 +1,112 @@
+use rust_decimal::Decimal;
+use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool};
+use thiserror::Error;
+
+pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+#[derive(Debug, Clone)]
+pub struct DbConfig {
+    pub database_url: String,
+    pub max_connections: u32,
+}
+
+impl DbConfig {
+    pub fn from_env() -> Result<Self, DbError> {
+        let database_url =
+            std::env::var("DATABASE_URL").map_err(|_| DbError::MissingEnv("DATABASE_URL"))?;
+        let max_connections = match std::env::var("DATABASE_MAX_CONNECTIONS") {
+            Ok(raw) => raw.parse::<u32>().map_err(|_| DbError::InvalidConfig {
+                key: "DATABASE_MAX_CONNECTIONS",
+                value: raw,
+            })?,
+            Err(_) => 10,
+        };
+        Ok(Self {
+            database_url,
+            max_connections,
+        })
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum DbError {
+    #[error("missing required environment variable: {0}")]
+    MissingEnv(&'static str),
+    #[error("invalid configuration value for {key}: {value}")]
+    InvalidConfig { key: &'static str, value: String },
+    #[error("database error: {0}")]
+    Sqlx(#[from] sqlx::Error),
+    #[error("migration error: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+}
+
+pub async fn create_pool(config: &DbConfig) -> Result<PgPool, DbError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(config.max_connections)
+        .connect(&config.database_url)
+        .await?;
+    Ok(pool)
+}
+
+pub async fn run_migrations(pool: &PgPool) -> Result<(), DbError> {
+    MIGRATOR.run(pool).await?;
+    Ok(())
+}
+
+/// Compile-time checked health probe against PostgreSQL.
+pub async fn health_check(pool: &PgPool) -> Result<(), DbError> {
+    let ok: i32 = sqlx::query_scalar!(r#"SELECT 1::int4 AS "ok!""#)
+        .fetch_one(pool)
+        .await?;
+    if ok != 1 {
+        return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
+    }
+    Ok(())
+}
+
+/// Compile-time checked round-trip verification for `NUMERIC(18,4)` monetary values.
+pub async fn verify_numeric_roundtrip(pool: &PgPool, amount: Decimal) -> Result<Decimal, DbError> {
+    let value: Decimal = sqlx::query_scalar!(r#"SELECT ($1::numeric(18,4)) AS "amount!""#, amount)
+        .fetch_one(pool)
+        .await?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::str::FromStr;
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn health_check_succeeds_against_real_postgres(pool: PgPool) {
+        health_check(&pool)
+            .await
+            .expect("health_check should succeed against live PostgreSQL");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn numeric_18_4_roundtrip_preserves_exact_decimal_precision(pool: PgPool) {
+        let samples = [
+            "0.0001",
+            "277500.0000",
+            "-150000.2500",
+            "99999999999999.9999",
+        ];
+
+        for raw in samples {
+            let expected = Decimal::from_str(raw).expect("valid decimal");
+            let actual = verify_numeric_roundtrip(&pool, expected)
+                .await
+                .expect("roundtrip query should succeed");
+            assert_eq!(actual, expected);
+            assert_eq!(actual.to_string(), raw);
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn run_migrations_is_idempotent(pool: PgPool) {
+        run_migrations(&pool)
+            .await
+            .expect("re-running migrations should be idempotent");
+    }
+}

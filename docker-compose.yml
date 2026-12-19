@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: telcore-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-telcore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-telcore}
+      POSTGRES_DB: ${POSTGRES_DB:-telcore}
+    ports:
+      - "5432:5432"
+    volumes:
+      - telcore_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-telcore} -d ${POSTGRES_DB:-telcore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: telcore-nats
+    command: ["-js", "-m", "8222", "-sd", "/data"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - telcore_natsdata:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  telcore_pgdata:
+  telcore_natsdata:
