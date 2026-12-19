@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod auth;
 pub mod branches;
+pub mod customers;
 pub mod outbox;
 pub mod secrets;
 

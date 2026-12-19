@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod branch;
+pub mod customer;
 pub mod money;
 pub mod outbox;
 pub mod rbac;
@@ -11,6 +12,10 @@ pub use auth::{
     AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
 };
 pub use branch::{validate_branch_name, BranchCode, BranchError};
+pub use customer::{
+    validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
+    CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,
+};
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
 pub use outbox::OutboxRetryPolicy;
 pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};

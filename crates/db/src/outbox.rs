@@ -98,6 +98,61 @@ impl OutboxRepo {
         Ok(row)
     }
 
+    /// Atomically claims due pending events using `FOR UPDATE SKIP LOCKED`
+    /// and advances `next_attempt_at` by `lease_seconds` so concurrent replicas
+    /// never double-dispatch the same batch.
+    pub async fn claim_due_pending(
+        pool: &PgPool,
+        now: DateTime<Utc>,
+        lease_seconds: i64,
+        limit: i64,
+    ) -> Result<Vec<OutboxEventRecord>, DbError> {
+        let capped = limit.clamp(1, 500);
+        let lease_until = now + chrono::Duration::seconds(lease_seconds.max(1));
+        let rows = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            WITH due AS (
+                SELECT id
+                FROM outbox_events
+                WHERE status = 'pending'
+                  AND next_attempt_at <= $1
+                ORDER BY next_attempt_at ASC, created_at ASC
+                LIMIT $2
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE outbox_events o
+            SET next_attempt_at = $3,
+                updated_at = NOW()
+            FROM due
+            WHERE o.id = due.id
+            RETURNING
+                o.id,
+                o.aggregate_type,
+                o.aggregate_id,
+                o.event_type,
+                o.subject,
+                o.trace_id,
+                o.payload,
+                o.status,
+                o.attempt_count,
+                o.max_attempts,
+                o.next_attempt_at,
+                o.last_error,
+                o.published_at,
+                o.dlq_at,
+                o.created_at,
+                o.updated_at
+            "#,
+            now,
+            capped,
+            lease_until,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
     pub async fn fetch_due_pending(
         pool: &PgPool,
         now: DateTime<Utc>,
@@ -411,5 +466,39 @@ mod tests {
         assert_eq!(requeued.status, "pending");
         assert_eq!(requeued.attempt_count, 0);
         assert!(requeued.dlq_at.is_none());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn claim_due_pending_prevents_duplicate_dispatch_across_replicas(pool: PgPool) {
+        let ev = OutboxRepo::enqueue(
+            &pool,
+            NewOutboxEvent {
+                aggregate_type: "customer".to_string(),
+                aggregate_id: "CUST-001".to_string(),
+                event_type: "customer.created".to_string(),
+                subject: "telcore.crm.customer.created".to_string(),
+                trace_id: "trace-claim-001".to_string(),
+                payload: json!({"code": "CUST-001"}),
+                max_attempts: 3,
+            },
+        )
+        .await
+        .expect("enqueue");
+
+        let now = Utc::now() + Duration::seconds(1);
+        let replica_a = OutboxRepo::claim_due_pending(&pool, now, 30, 10)
+            .await
+            .expect("replica a claim");
+        assert_eq!(replica_a.len(), 1);
+        assert_eq!(replica_a[0].id, ev.id);
+
+        // Replica B polling at the same timestamp must not receive the already-leased event
+        let replica_b = OutboxRepo::claim_due_pending(&pool, now, 30, 10)
+            .await
+            .expect("replica b claim");
+        assert!(
+            replica_b.is_empty(),
+            "concurrent replica must not receive already-claimed outbox rows"
+        );
     }
 }
