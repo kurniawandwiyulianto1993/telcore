@@ -51,7 +51,6 @@ dependencies = [
  "telcore-events",
  "tokio",
  "tower",
- "tower-http",
  "tracing",
 ]
 
@@ -2411,7 +2410,6 @@ version = "0.1.0"
 dependencies = [
  "rust_decimal",
  "sqlx",
- "telcore-core",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2659,24 +2657,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
-]
-
-[[package]]
-name = "tower-http"
-version = "0.6.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840"
-dependencies = [
- "bitflags",
- "bytes",
- "http",
- "http-body",
- "pin-project-lite",
- "tower",
- "tower-layer",
- "tower-service",
- "tracing",
- "uuid",
 ]
 
 [[package]]

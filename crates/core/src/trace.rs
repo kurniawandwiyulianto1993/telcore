@@ -87,7 +87,10 @@ mod tests {
     fn parses_and_trims_valid_trace_id_and_rejects_blank() {
         let parsed = TraceId::parse("  req-12345  ").expect("valid trace id");
         assert_eq!(parsed.as_str(), "req-12345");
-        assert!(matches!(TraceId::parse("   "), Err(TraceError::EmptyTraceId)));
+        assert!(matches!(
+            TraceId::parse("   "),
+            Err(TraceError::EmptyTraceId)
+        ));
     }
 
     #[test]

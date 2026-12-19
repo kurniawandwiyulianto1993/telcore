@@ -66,12 +66,9 @@ pub async fn health_check(pool: &PgPool) -> Result<(), DbError> {
 
 /// Compile-time checked round-trip verification for `NUMERIC(18,4)` monetary values.
 pub async fn verify_numeric_roundtrip(pool: &PgPool, amount: Decimal) -> Result<Decimal, DbError> {
-    let value: Decimal = sqlx::query_scalar!(
-        r#"SELECT ($1::numeric(18,4)) AS "amount!""#,
-        amount
-    )
-    .fetch_one(pool)
-    .await?;
+    let value: Decimal = sqlx::query_scalar!(r#"SELECT ($1::numeric(18,4)) AS "amount!""#, amount)
+        .fetch_one(pool)
+        .await?;
     Ok(value)
 }
 

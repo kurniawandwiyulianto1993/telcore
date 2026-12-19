@@ -12,10 +12,10 @@ impl NetworkWorkerConfig {
     pub fn from_env() -> Result<Self, anyhow::Error> {
         let nats_url =
             std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
-        let stream_name = std::env::var("NETWORK_NATS_STREAM")
-            .unwrap_or_else(|_| "TELCORE_NETWORK".to_string());
-        let durable_name = std::env::var("NETWORK_NATS_DURABLE")
-            .unwrap_or_else(|_| "network_worker".to_string());
+        let stream_name =
+            std::env::var("NETWORK_NATS_STREAM").unwrap_or_else(|_| "TELCORE_NETWORK".to_string());
+        let durable_name =
+            std::env::var("NETWORK_NATS_DURABLE").unwrap_or_else(|_| "network_worker".to_string());
 
         Ok(Self {
             nats_url,

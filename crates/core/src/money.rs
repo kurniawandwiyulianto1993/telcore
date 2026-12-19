@@ -8,7 +8,9 @@ pub const MONEY_SCALE: u32 = 4;
 /// Maximum absolute value representable in NUMERIC(18,4): 99_999_999_999_999.9999.
 pub const MAX_MONEY_AMOUNT: &str = "99999999999999.9999";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 pub enum Currency {
     #[default]
     IDR,
@@ -56,7 +58,8 @@ fn max_money_decimal() -> Decimal {
 }
 
 fn normalize_scale(amount: Decimal) -> Decimal {
-    let rounded = amount.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::MidpointAwayFromZero);
+    let rounded =
+        amount.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::MidpointAwayFromZero);
     let mut scaled = rounded;
     if scaled.scale() < MONEY_SCALE {
         let diff = MONEY_SCALE - scaled.scale();

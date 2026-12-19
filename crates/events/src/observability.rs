@@ -3,8 +3,8 @@ use tracing_subscriber::{fmt::MakeWriter, EnvFilter};
 
 /// Initializes structured JSON tracing to stdout for a Telcore service binary.
 pub fn init_json_tracing(service_name: &str) {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,telcore=debug"));
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,telcore=debug"));
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -14,7 +14,10 @@ pub fn init_json_tracing(service_name: &str) {
         .with_target(true)
         .try_init();
 
-    tracing::info!(service = service_name, "structured JSON tracing initialized");
+    tracing::info!(
+        service = service_name,
+        "structured JSON tracing initialized"
+    );
 }
 
 /// Builds a JSON tracing subscriber writing to a custom writer (used in tests and services).

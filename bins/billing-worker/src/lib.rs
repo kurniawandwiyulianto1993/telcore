@@ -15,10 +15,10 @@ impl BillingWorkerConfig {
             .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
         let nats_url =
             std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
-        let stream_name = std::env::var("BILLING_NATS_STREAM")
-            .unwrap_or_else(|_| "TELCORE_BILLING".to_string());
-        let durable_name = std::env::var("BILLING_NATS_DURABLE")
-            .unwrap_or_else(|_| "billing_worker".to_string());
+        let stream_name =
+            std::env::var("BILLING_NATS_STREAM").unwrap_or_else(|_| "TELCORE_BILLING".to_string());
+        let durable_name =
+            std::env::var("BILLING_NATS_DURABLE").unwrap_or_else(|_| "billing_worker".to_string());
 
         Ok(Self {
             database_url,

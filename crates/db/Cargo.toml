@@ -9,7 +9,6 @@ workspace = true
 [dependencies]
 rust_decimal.workspace = true
 sqlx.workspace = true
-telcore-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

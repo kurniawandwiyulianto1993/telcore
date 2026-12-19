@@ -31,15 +31,6 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
-      nats:
-        image: nats:2.10-alpine
-        ports:
-          - 4222:4222
-          - 8222:8222
-        options: >-
-          --entrypoint nats-server
-        # JetStream enabled via default override in step if needed; see below
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,14 +46,13 @@ jobs:
       - name: Start NATS JetStream container
         run: |
           docker rm -f telcore-ci-nats >/dev/null 2>&1 || true
-          docker run -d --name telcore-ci-nats -p 4223:4222 -p 8223:8222 nats:2.10-alpine -js -m 8222
+          docker run -d --name telcore-ci-nats -p 4222:4222 -p 8222:8222 nats:2.10-alpine -js -m 8222
           for i in $(seq 1 20); do
-            if curl -sf http://127.0.0.1:8223/healthz >/dev/null; then
+            if curl -sf http://127.0.0.1:8222/healthz >/dev/null; then
               break
             fi
             sleep 1
           done
-          echo "NATS_URL=nats://127.0.0.1:4223" >> "$GITHUB_ENV"
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -88,7 +78,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run unit tests
-        run: cargo test --workspace --lib -- --nocapture
+        run: cargo test --workspace --lib
 
       - name: Run full workspace tests (unit + real Postgres & NATS integration)
         run: cargo test --workspace
