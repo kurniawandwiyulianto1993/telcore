@@ -1,6 +1,13 @@
+pub mod adjustment_tax;
 pub mod payment;
 pub mod pdf;
 
+pub use adjustment_tax::{
+    build_coretax_export, calculate_sla_restitution, calculate_tax_breakdown,
+    determine_adjustment_initial_status, validate_coretax_xml, AdjustmentStatus, AdjustmentType,
+    CoretaxExportSummary, DppMode, FlexibleTaxBreakdown, SlaRestitutionCalculation,
+    SlaRestitutionInput, TaxMode, TaxRule, TaxSubledgerEntry,
+};
 pub use payment::{
     calculate_payment_settlement, compute_webhook_signature, generate_dynamic_va_number,
     generate_qris_payload, generate_static_va_number, verify_webhook_signature, PaymentChannel,
@@ -121,6 +128,8 @@ pub enum BillingError {
     InvalidPeriod(String),
     #[error("invalid quantity: {0}")]
     InvalidQuantity(i32),
+    #[error("invalid billing input: {0}")]
+    InvalidInput(String),
     #[error("monetary calculation error: {0}")]
     Money(#[from] MoneyError),
     #[error("idempotency key error: {0}")]

@@ -4067,4 +4067,297 @@ mod tests {
         .expect("json");
         assert_eq!(verify_json["invoice_status"], "paid");
     }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn adjustments_approval_threshold_tax_config_and_coretax_export_http(pool: PgPool) {
+        use telcore_core::{
+            calculate_invoice_draft, hash_password, resolve_billing_period, validate_coretax_xml,
+            BillingCycleType, BillingModel,
+        };
+        use telcore_db::billing::BillingRepo;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('CTX1', 'Coretax Branch') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let pw_hash = hash_password(&SecretString::new("TaxPass!2026").expect("pw")).expect("hash");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fin_staff_tax".to_string(),
+                email: "fin_staff_tax@telcore.id".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Finance Staff".to_string(),
+                role_slugs: vec!["finance_billing".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("fin user");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "fin_mgr_tax".to_string(),
+                email: "fin_mgr_tax@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Finance Manager".to_string(),
+                role_slugs: vec!["finance_manager".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("mgr user");
+
+        let login_as = |identifier: &str, st: AppState| {
+            let ident = identifier.to_string();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "identifier": ident,
+                                    "password": "TaxPass!2026"
+                                })
+                                .to_string(),
+                            ))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let body = resp.into_body().collect().await.expect("b").to_bytes();
+                let tok: TokenResponse = serde_json::from_slice(&body).expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let staff_bearer = login_as("fin_staff_tax", state.clone()).await;
+        let mgr_bearer = login_as("fin_mgr_tax", state.clone()).await;
+
+        let c_npwp: Uuid = sqlx::query_scalar(
+            "INSERT INTO customers (customer_code, customer_type, full_name, npwp, email, phone, billing_address) VALUES ('C-CTX-1', 'corporate', 'PT Net Korporat', '0123456789012345', 'c1@ex.com', '081211110001', 'Jl. A') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("c1");
+        let c_ret: Uuid = sqlx::query_scalar(
+            "INSERT INTO customers (customer_code, customer_type, full_name, nik, email, phone, billing_address) VALUES ('C-CTX-2', 'residential', 'Budi Non NPWP', '3174011203900077', 'c2@ex.com', '081211110002', 'Jl. B') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("c2");
+
+        let l1: Uuid = sqlx::query_scalar(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, 'S1', 'Jl. A') RETURNING id",
+        )
+        .bind(c_npwp)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("l1");
+        let l2: Uuid = sqlx::query_scalar(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, 'S2', 'Jl. B') RETURNING id",
+        )
+        .bind(c_ret)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("l2");
+
+        let pkg_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile) VALUES ('PKG-CTX-1', 'Fiber Biz', 500, 500, 'IDR', 0.0000, 1200000.0000, 'gold', 'p500') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        let sub1: Uuid = sqlx::query_scalar(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day) VALUES ('SUB-CTX-1', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1) RETURNING id",
+        )
+        .bind(c_npwp)
+        .bind(l1)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub1");
+        let sub2: Uuid = sqlx::query_scalar(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day) VALUES ('SUB-CTX-2', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1) RETURNING id",
+        )
+        .bind(c_ret)
+        .bind(l2)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub2");
+
+        let run_date = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).expect("mar");
+        let chunk = BillingRepo::fetch_active_billable_chunk(&pool, None, 10)
+            .await
+            .expect("chunk");
+        let drafts: Vec<_> = chunk
+            .iter()
+            .map(|item| {
+                let period = resolve_billing_period(
+                    BillingModel::Prepaid,
+                    BillingCycleType::CalendarFirst,
+                    item.activation_date,
+                    run_date,
+                )
+                .expect("res")
+                .expect("per");
+                calculate_invoice_draft(item, period, run_date, 14).expect("draft")
+            })
+            .collect();
+        let run = BillingRepo::create_billing_run(&pool, run_date, "trace-ctx-seed")
+            .await
+            .expect("run");
+        BillingRepo::insert_invoices_batch(&pool, run.id, &drafts, "trace-ctx-seed", false)
+            .await
+            .expect("insert");
+
+        let inv1_id = BillingRepo::list_invoices_for_subscription(&pool, sub1)
+            .await
+            .expect("i1")[0]
+            .id;
+        let _inv2_id = BillingRepo::list_invoices_for_subscription(&pool, sub2)
+            .await
+            .expect("i2")[0]
+            .id;
+
+        // 1. Finance staff issues Credit Note > 500,000 threshold -> 201 CREATED with status=pending_approval
+        let cn_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/invoices/{inv1_id}/adjustments"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &staff_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "adjustment_type": "credit_note",
+                            "amount": "600000.0000",
+                            "reason": "Koreksi kontrak enterprise",
+                            "idempotency_key": "http-cn-high-001"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cn_resp.status(), StatusCode::CREATED);
+        let cn_json: serde_json::Value =
+            serde_json::from_slice(&cn_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(cn_json["status"], "pending_approval");
+        let cn_id = cn_json["id"].as_str().expect("id").to_string();
+
+        // 2. Finance staff CANNOT approve high-value Credit Note -> 403 Forbidden
+        let staff_approve = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/adjustments/{cn_id}/decision"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &staff_bearer)
+                    .body(Body::from(r#"{"approve":true,"notes":"self approve"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(staff_approve.status(), StatusCode::FORBIDDEN);
+
+        // 3. Finance manager approves Credit Note -> 200 OK, status=approved
+        let mgr_approve = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/adjustments/{cn_id}/decision"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &mgr_bearer)
+                    .body(Body::from(
+                        r#"{"approve":true,"notes":"approved by manager"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(mgr_approve.status(), StatusCode::OK);
+        let mgr_json: serde_json::Value = serde_json::from_slice(
+            &mgr_approve
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(mgr_json["status"], "approved");
+
+        // 4. Receivable summary shows original_total immutable (1,200,000) & net_receivable = 600,000
+        let rec_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/invoices/{inv1_id}/receivable"))
+                    .header(header::AUTHORIZATION, &staff_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rec_resp.status(), StatusCode::OK);
+        let rec_json: serde_json::Value =
+            serde_json::from_slice(&rec_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(rec_json["original_total"], "1200000.0000");
+        assert_eq!(rec_json["net_receivable"], "600000.0000");
+
+        // 5. Export Coretax / e-Faktur for 2026-03 and validate XML schema + 100% VAT reconciliation
+        let exp_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/tax/coretax-export?period=2026-03")
+                    .header(header::AUTHORIZATION, &staff_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(exp_resp.status(), StatusCode::OK);
+        let exp_json: serde_json::Value =
+            serde_json::from_slice(&exp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(exp_json["npwp_entry_count"], 1);
+        assert_eq!(exp_json["non_npwp_entry_count"], 1);
+        assert_eq!(exp_json["grand_dpp_total"], "1650000.0000");
+        assert_eq!(exp_json["grand_vat_total"], "198000.0000");
+        let xml = exp_json["xml_payload"].as_str().expect("xml");
+        validate_coretax_xml(
+            xml,
+            Decimal::from_str_exact("1650000.0000").expect("dpp"),
+            Decimal::from_str_exact("198000.0000").expect("vat"),
+        )
+        .expect("valid coretax xml");
+    }
 }
