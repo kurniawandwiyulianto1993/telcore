@@ -3,7 +3,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::HashMap;
 use telcore_core::{
     BillableAddon, BillingCycleType, BillingModel, Currency, InvoiceDraft, Money,
@@ -82,6 +82,38 @@ fn parse_currency(raw: &str) -> Result<Currency, DbError> {
 fn generate_invoice_number(issue_date: NaiveDate) -> String {
     let suffix = Uuid::now_v7().simple().to_string().to_ascii_uppercase();
     format!("INV-{}-{}", issue_date.format("%Y%m%d"), suffix)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceNotificationRecord {
+    pub id: Uuid,
+    pub invoice_id: Uuid,
+    pub channel: String,
+    pub recipient: String,
+    pub idempotency_key: String,
+    pub status: String,
+    pub attempt_count: i32,
+    pub max_attempts: i32,
+    pub next_attempt_at: DateTime<Utc>,
+    pub provider_message_id: Option<String>,
+    pub last_error: Option<String>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub trace_id: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceDeliveryContext {
+    pub invoice: InvoiceRecord,
+    pub items: Vec<InvoiceItemRecord>,
+    pub branch_code: String,
+    pub branch_name: String,
+    pub customer_code: String,
+    pub customer_name: String,
+    pub customer_email: Option<String>,
+    pub customer_phone: String,
+    pub billing_address: String,
 }
 
 pub struct BillingRepo;
@@ -632,6 +664,79 @@ impl BillingRepo {
         .await?;
         Ok(rows)
     }
+
+    /// Atomically allocates `count` gapless sequential invoice numbers for `(branch_id, period_ym)`
+    /// inside an active database transaction (row-locked, anti-race condition).
+    pub async fn allocate_invoice_numbers_in_tx(
+        _tx: &mut Transaction<'_, Postgres>,
+        _branch_id: Uuid,
+        _branch_code: &str,
+        _period_ym: &str,
+        _count: i64,
+    ) -> Result<Vec<String>, DbError> {
+        todo!("implement BillingRepo::allocate_invoice_numbers_in_tx for Issue #8")
+    }
+
+    pub async fn set_invoice_pdf_storage_key(
+        _pool: &PgPool,
+        _invoice_id: Uuid,
+        _storage_key: &str,
+    ) -> Result<(), DbError> {
+        todo!("implement BillingRepo::set_invoice_pdf_storage_key for Issue #8")
+    }
+
+    pub async fn get_invoice_delivery_context(
+        _pool: &PgPool,
+        _invoice_id: Uuid,
+    ) -> Result<Option<InvoiceDeliveryContext>, DbError> {
+        todo!("implement BillingRepo::get_invoice_delivery_context for Issue #8")
+    }
+
+    pub async fn ensure_invoice_notification(
+        _pool: &PgPool,
+        _invoice_id: Uuid,
+        _channel: &str,
+        _recipient: &str,
+        _idempotency_key: &str,
+        _trace_id: &str,
+        _max_attempts: i32,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        todo!("implement BillingRepo::ensure_invoice_notification for Issue #8")
+    }
+
+    pub async fn mark_notification_sent(
+        _pool: &PgPool,
+        _notification_id: Uuid,
+        _provider_message_id: &str,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        todo!("implement BillingRepo::mark_notification_sent for Issue #8")
+    }
+
+    pub async fn record_notification_failure(
+        _pool: &PgPool,
+        _notification_id: Uuid,
+        _error_message: &str,
+        _next_attempt_at: DateTime<Utc>,
+        _permanent_failure: bool,
+    ) -> Result<InvoiceNotificationRecord, DbError> {
+        todo!("implement BillingRepo::record_notification_failure for Issue #8")
+    }
+
+    pub async fn claim_due_notifications(
+        _pool: &PgPool,
+        _now: DateTime<Utc>,
+        _lease_seconds: i64,
+        _limit: i64,
+    ) -> Result<Vec<InvoiceNotificationRecord>, DbError> {
+        todo!("implement BillingRepo::claim_due_notifications for Issue #8")
+    }
+
+    pub async fn list_invoice_notifications(
+        _pool: &PgPool,
+        _invoice_id: Uuid,
+    ) -> Result<Vec<InvoiceNotificationRecord>, DbError> {
+        todo!("implement BillingRepo::list_invoice_notifications for Issue #8")
+    }
 }
 
 #[cfg(test)]
@@ -806,5 +911,51 @@ mod tests {
             delete_err.is_err(),
             "deleting issued invoice must be rejected by DB trigger"
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sequential_invoice_numbering_is_gapless_and_race_free_under_concurrency(pool: PgPool) {
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('SEQ', 'Sequence Branch') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        // Rolled-back allocation must NOT leave a gap
+        {
+            let mut tx = pool.begin().await.expect("begin rollback tx");
+            let rolled =
+                BillingRepo::allocate_invoice_numbers_in_tx(&mut tx, branch_id, "SEQ", "202604", 3)
+                    .await
+                    .expect("allocate before rollback");
+            assert_eq!(rolled.len(), 3);
+            tx.rollback().await.expect("rollback");
+        }
+
+        // 10 concurrent transactions allocating 1 invoice number each
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let p = pool.clone();
+            handles.push(tokio::spawn(async move {
+                let mut tx = p.begin().await.expect("begin tx");
+                let nums = BillingRepo::allocate_invoice_numbers_in_tx(
+                    &mut tx, branch_id, "SEQ", "202604", 1,
+                )
+                .await
+                .expect("allocate");
+                tx.commit().await.expect("commit");
+                nums
+            }));
+        }
+
+        let mut all = Vec::new();
+        for h in handles {
+            all.extend(h.await.expect("join"));
+        }
+        all.sort();
+
+        let expected: Vec<String> = (1..=10).map(|i| format!("INV-SEQ-202604-{i:06}")).collect();
+        assert_eq!(all, expected, "sequence must be gapless and race-free");
     }
 }

@@ -1,3 +1,10 @@
+pub mod pdf;
+
+pub use pdf::{
+    format_sequential_invoice_number, invoice_pdf_storage_key, render_invoice_pdf,
+    InvoicePdfDocument, InvoicePdfLineItem,
+};
+
 use crate::money::{Currency, Money, MoneyError};
 use crate::trace::{IdempotencyKey, TraceError};
 use chrono::{Datelike, Duration, NaiveDate};
