@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod billing;
 pub mod branch;
 pub mod catalog;
 pub mod customer;
@@ -11,6 +12,12 @@ pub mod trace;
 pub use auth::{
     generate_refresh_token, hash_password, hash_refresh_token, verify_password, AccessTokenClaims,
     AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
+};
+pub use billing::{
+    billing_idempotency_key, calculate_invoice_draft, calculate_prorata, days_in_month,
+    resolve_billing_period, BillableAddon, BillingCycleType, BillingError, BillingModel,
+    BillingPeriod, InvoiceDraft, InvoiceLineDraft, InvoiceLineKind, InvoiceStatus,
+    SubscriptionBillableItem,
 };
 pub use branch::{validate_branch_name, BranchCode, BranchError};
 pub use catalog::{

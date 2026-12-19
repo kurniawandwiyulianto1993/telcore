@@ -258,8 +258,10 @@ name = "billing-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "dotenvy",
  "metrics",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",
@@ -268,6 +270,7 @@ dependencies = [
  "telcore-events",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
