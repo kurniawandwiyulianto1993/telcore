@@ -153,6 +153,7 @@ async fn apply_settlement_in_tx(
         SELECT
             id,
             invoice_number,
+            subscription_id,
             customer_id,
             currency,
             total_amount,
@@ -296,6 +297,17 @@ async fn apply_settlement_in_tx(
                 }),
                 max_attempts: 5,
             },
+        )
+        .await?;
+
+        crate::dunning::auto_resume_subscription_in_tx(
+            tx,
+            inv.subscription_id,
+            trace_id,
+            &format!(
+                "Auto-resume after payment settled for invoice {}",
+                inv.invoice_number
+            ),
         )
         .await?;
     }

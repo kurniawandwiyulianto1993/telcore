@@ -1,3 +1,4 @@
+mod dunning;
 mod network;
 pub mod outbox_dispatcher;
 mod provisioning;
@@ -410,6 +411,27 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/network/provisioning-jobs/{id}/retry",
             post(provisioning::manual_retry_provisioning_job_handler),
         )
+        .route(
+            "/api/v1/dunning/policies",
+            get(dunning::list_dunning_policies_handler)
+                .post(dunning::upsert_dunning_policy_handler),
+        )
+        .route(
+            "/api/v1/dunning/promise-to-pay",
+            get(dunning::list_promise_to_pay_handler).post(dunning::create_promise_to_pay_handler),
+        )
+        .route(
+            "/api/v1/dunning/run",
+            post(dunning::run_dunning_cycle_handler),
+        )
+        .route(
+            "/api/v1/dunning/auto-resume/{subscription_id}",
+            post(dunning::auto_resume_subscription_handler),
+        )
+        .route(
+            "/api/v1/dunning/executions",
+            get(dunning::list_dunning_executions_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -560,6 +582,13 @@ fn required_permission_for_route(
         ("POST", "/api/v1/network/nas-coa-configs")
         | ("POST", "/api/v1/network/provisioning-jobs")
         | ("POST", "/api/v1/network/provisioning-jobs/{id}/retry") => Some("network:coa_execute"),
+        ("GET", "/api/v1/dunning/policies")
+        | ("GET", "/api/v1/dunning/promise-to-pay")
+        | ("GET", "/api/v1/dunning/executions") => Some("dunning:read"),
+        ("POST", "/api/v1/dunning/policies")
+        | ("POST", "/api/v1/dunning/promise-to-pay")
+        | ("POST", "/api/v1/dunning/run")
+        | ("POST", "/api/v1/dunning/auto-resume/{subscription_id}") => Some("dunning:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -6345,5 +6374,227 @@ mod tests {
             serde_json::from_slice(&noc_retry.into_body().collect().await.expect("b").to_bytes())
                 .expect("retried json");
         assert_eq!(retried["status"], "queued");
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn dunning_ptp_http_audit_log_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let cs_hash = hash_password(&SecretString::new("DunCs!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "dun_cs".to_string(),
+                email: "dun_cs@telcore.local".to_string(),
+                password_hash: cs_hash,
+                full_name: "Dunning CS".to_string(),
+                role_slugs: vec!["sales_cs".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("cs");
+
+        let aud_hash = hash_password(&SecretString::new("DunAud!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "dun_aud".to_string(),
+                email: "dun_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Dunning Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let cs_bearer = login("dun_cs", "DunCs!2026").await;
+        let aud_bearer = login("dun_aud", "DunAud!2026").await;
+
+        // Seed active subscription with overdue invoice
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('DUN-HTTP', 'HTTP Branch') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let pid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('DUN-HTTP-50', 'Fiber 50', 50, 50, 'IDR', 0, 250000, 'silver', 'prof-50m') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let cid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('DUN-HTTP-C1', 'residential', 'HTTP Dunning Cust', '0812777777', 'Medan') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let lid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Medan') RETURNING id",
+            cid,
+            bid
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('DUN-HTTP-S1', $1, $2, $3, 'active') RETURNING id",
+            cid,
+            lid,
+            pid
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+        let inv_id: Uuid = sqlx::query_scalar!(
+            r#"
+            INSERT INTO invoices (
+                invoice_number, subscription_id, customer_id, idempotency_key,
+                billing_model, billing_cycle_type, period_start, period_end,
+                issue_date, due_date, subtotal_amount, discount_amount, total_amount,
+                status, billable_days, cycle_days
+            )
+            VALUES (
+                'INV-DUN-HTTP-1', $1, $2, 'idem-dun-http-1',
+                'prepaid', 'calendar_first', '2026-12-01', '2026-12-31',
+                '2026-12-01', '2026-12-10', 250000, 0, 250000,
+                'issued', 30, 30
+            )
+            RETURNING id
+            "#,
+            sub_id,
+            cid,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("inv");
+
+        // Auditor can read policies (200) but CANNOT grant Promise-to-Pay (403)
+        let aud_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/dunning/policies")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/dunning/promise-to-pay")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{sub_id}","invoice_id":"{inv_id}","promised_until":"2026-12-20","reason":"blocked"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        // CS grants Promise-to-Pay (201) -> audit log recorded
+        let cs_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/dunning/promise-to-pay")
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(TRACE_ID_HEADER, "req-http-ptp-1")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{sub_id}","invoice_id":"{inv_id}","promised_until":"2026-12-20","reason":"Approved by CS"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cs_post.status(), StatusCode::CREATED);
+
+        // Run dunning cycle on 2026-12-16 -> skipped by PTP
+        let run_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/dunning/run")
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"run_date":"2026-12-16","policy_code":"default"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(run_resp.status(), StatusCode::OK);
+        let summary: serde_json::Value =
+            serde_json::from_slice(&run_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(summary["skipped_by_ptp"], 1);
+        assert_eq!(summary["suspended_count"], 0);
+
+        // Auditor can read execution logs
+        let exec_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/dunning/executions?subscription_id={sub_id}"
+                    ))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(exec_resp.status(), StatusCode::OK);
     }
 }

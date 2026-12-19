@@ -6,6 +6,15 @@ pub mod billing;
 pub mod branches;
 pub mod catalog;
 pub mod customers;
+pub mod dunning;
+
+pub use dunning::{
+    auto_resume_subscription_in_tx, create_promise_to_pay, get_dunning_policy,
+    list_dunning_executions, list_dunning_policies, list_promise_to_pay, run_dunning_cycle,
+    trigger_auto_resume_on_payment_settled, upsert_dunning_policy, AutoResumeOutcome,
+    CreatePromiseToPayInput, DunningCycleSummary, DunningExecutionRecord, DunningPolicyRecord,
+    PromiseToPayRecord, RunDunningCycleInput, UpsertDunningPolicyInput,
+};
 pub mod network;
 pub mod outbox;
 pub mod payments;

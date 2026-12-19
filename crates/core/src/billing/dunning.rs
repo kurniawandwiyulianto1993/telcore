@@ -25,7 +25,7 @@ pub struct DunningPolicyConfig {
     pub reminder_offsets_days: Vec<i64>,
     /// Days after `due_date` before automatic isolation triggers (`days_overdue > grace_period_days`).
     pub grace_period_days: i64,
-    /// Flat late fee amount in invoice currency (`Decimal`, zero `f32`/`f64`).
+    /// Flat late fee amount in invoice currency (fixed-point `Decimal` arithmetic).
     pub late_fee_flat: Decimal,
     /// Percentage late fee rate (e.g. `2.5` means 2.5% of unpaid invoice amount).
     pub late_fee_percent: Decimal,
@@ -96,40 +96,165 @@ pub enum CircuitBreakerDecision {
     },
 }
 
-pub fn format_reminder_stage(_days_offset: i64) -> String {
-    todo!("implement format_reminder_stage")
+/// Formats a day offset relative to invoice due date as a dunning stage label (`H-5`, `H0`, `H+1`).
+pub fn format_reminder_stage(days_offset: i64) -> String {
+    if days_offset < 0 {
+        format!("H{days_offset}")
+    } else if days_offset == 0 {
+        "H0".to_string()
+    } else {
+        format!("H+{days_offset}")
+    }
 }
 
+/// Computes exact `Decimal` late fee (`flat_fee + unpaid_amount * percent_rate / 100`), rounded to
+/// 4 decimal places using banker's rounding (fixed-point `Decimal` arithmetic).
 pub fn calculate_late_fee(
-    _unpaid_amount: Decimal,
-    _flat_fee: Decimal,
-    _percent_rate: Decimal,
+    unpaid_amount: Decimal,
+    flat_fee: Decimal,
+    percent_rate: Decimal,
 ) -> Result<Decimal, BillingError> {
-    todo!("implement calculate_late_fee")
+    if unpaid_amount < Decimal::ZERO {
+        return Err(BillingError::InvalidInput(
+            "unpaid_amount cannot be negative".into(),
+        ));
+    }
+    if flat_fee < Decimal::ZERO {
+        return Err(BillingError::InvalidInput(
+            "late_fee_flat cannot be negative".into(),
+        ));
+    }
+    if percent_rate < Decimal::ZERO {
+        return Err(BillingError::InvalidInput(
+            "late_fee_percent cannot be negative".into(),
+        ));
+    }
+    let hundred = Decimal::from(100);
+    let pct_component = (unpaid_amount * percent_rate) / hundred;
+    let total = (flat_fee + pct_component).round_dp(4);
+    Ok(total)
 }
 
+/// Evaluates the dunning action for an unpaid invoice candidate on `today`.
 pub fn evaluate_dunning_candidate(
-    _policy: &DunningPolicyConfig,
-    _candidate: &DunningCandidate,
-    _today: NaiveDate,
+    policy: &DunningPolicyConfig,
+    candidate: &DunningCandidate,
+    today: NaiveDate,
 ) -> Result<DunningEvaluation, BillingError> {
-    todo!("implement evaluate_dunning_candidate")
+    if policy.grace_period_days < 0 {
+        return Err(BillingError::InvalidInput(
+            "grace_period_days cannot be negative".into(),
+        ));
+    }
+    if candidate.unpaid_amount <= Decimal::ZERO {
+        return Ok(DunningEvaluation {
+            days_offset: (today - candidate.due_date).num_days(),
+            action: DunningAction::None,
+            late_fee: Decimal::ZERO,
+        });
+    }
+
+    let days_offset = (today - candidate.due_date).num_days();
+
+    // 1. Overdue beyond grace period -> check Promise-to-Pay first, else suspend
+    if days_offset > policy.grace_period_days {
+        if let Some(promised_until) = candidate.active_ptp_until {
+            if today <= promised_until {
+                return Ok(DunningEvaluation {
+                    days_offset,
+                    action: DunningAction::SkippedByPromiseToPay { promised_until },
+                    late_fee: Decimal::ZERO,
+                });
+            }
+        }
+        let late_fee = calculate_late_fee(
+            candidate.unpaid_amount,
+            policy.late_fee_flat,
+            policy.late_fee_percent,
+        )?;
+        return Ok(DunningEvaluation {
+            days_offset,
+            action: DunningAction::SuspendService {
+                days_overdue: days_offset,
+                late_fee,
+            },
+            late_fee,
+        });
+    }
+
+    // 2. Scheduled staged reminder (e.g. H-5, H-1, H+1)
+    if policy.reminder_offsets_days.contains(&days_offset) {
+        return Ok(DunningEvaluation {
+            days_offset,
+            action: DunningAction::SendReminder {
+                stage: format_reminder_stage(days_offset),
+                channels: vec![DunningChannel::Email, DunningChannel::Whatsapp],
+                days_offset,
+            },
+            late_fee: Decimal::ZERO,
+        });
+    }
+
+    Ok(DunningEvaluation {
+        days_offset,
+        action: DunningAction::None,
+        late_fee: Decimal::ZERO,
+    })
 }
 
+/// Evaluates whether a batch of suspension candidates trips the mass-isolation circuit breaker.
 pub fn evaluate_circuit_breaker(
-    _active_subscription_count: i64,
-    _suspension_candidate_count: i64,
-    _max_percent: Decimal,
-    _min_active_base: i64,
+    active_subscription_count: i64,
+    suspension_candidate_count: i64,
+    max_percent: Decimal,
+    min_active_base: i64,
 ) -> Result<CircuitBreakerDecision, BillingError> {
-    todo!("implement evaluate_circuit_breaker")
+    if active_subscription_count < 0 || suspension_candidate_count < 0 || min_active_base < 0 {
+        return Err(BillingError::InvalidInput(
+            "circuit breaker counts cannot be negative".into(),
+        ));
+    }
+    if max_percent <= Decimal::ZERO || max_percent > Decimal::from(100) {
+        return Err(BillingError::InvalidInput(
+            "circuit_breaker_max_percent must be in (0, 100]".into(),
+        ));
+    }
+    if active_subscription_count == 0 || suspension_candidate_count == 0 {
+        return Ok(CircuitBreakerDecision::Allowed {
+            candidate_count: suspension_candidate_count,
+            active_base: active_subscription_count,
+            ratio_percent: Decimal::ZERO,
+        });
+    }
+
+    let ratio_percent = (Decimal::from(suspension_candidate_count) * Decimal::from(100)
+        / Decimal::from(active_subscription_count))
+    .round_dp(4);
+
+    if active_subscription_count >= min_active_base && ratio_percent > max_percent {
+        return Ok(CircuitBreakerDecision::Tripped {
+            candidate_count: suspension_candidate_count,
+            active_base: active_subscription_count,
+            ratio_percent,
+            threshold_percent: max_percent,
+        });
+    }
+
+    Ok(CircuitBreakerDecision::Allowed {
+        candidate_count: suspension_candidate_count,
+        active_base: active_subscription_count,
+        ratio_percent,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::str::FromStr;
-    fn dec(s: &str) -> Decimal { Decimal::from_str(s).expect("valid decimal") }
+
+    fn dec(s: &str) -> Decimal {
+        Decimal::from_str(s).expect("valid decimal")
+    }
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).expect("valid date")
