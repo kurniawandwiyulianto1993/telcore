@@ -1,10 +1,17 @@
+pub mod auth;
 pub mod branch;
 pub mod money;
+pub mod rbac;
 pub mod secret;
 pub mod trace;
 
+pub use auth::{
+    generate_refresh_token, hash_password, hash_refresh_token, verify_password, AccessTokenClaims,
+    AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
+};
 pub use branch::{validate_branch_name, BranchCode, BranchError};
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
+pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};
 pub use secret::{
     EncryptedPayload, MasterKey, SecretCipher, SecretError, SecretKind, SecretString,
     AES_GCM_NONCE_LEN, MASTER_KEY_LEN,

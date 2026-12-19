@@ -1,4 +1,5 @@
 use api_server::{build_router, ApiConfig, AppState};
+use telcore_core::JwtService;
 use telcore_db::{create_pool, run_migrations, DbConfig};
 use telcore_events::{
     observability::{init_json_tracing, init_prometheus_recorder},
@@ -21,12 +22,14 @@ async fn main() -> anyhow::Result<()> {
     run_migrations(&db).await?;
 
     let events = JetStreamBus::connect(&config.nats_url).await?;
+    let jwt = JwtService::new(config.jwt_secret.clone(), config.jwt_ttl_seconds)?;
 
-    let app = build_router(AppState {
-        db: Some(db),
-        events: Some(events),
+    let app = build_router(AppState::with_default_limiter(
+        Some(db),
+        Some(events),
         metrics,
-    });
+        Some(jwt),
+    ));
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(bind_addr = %config.bind_addr, "api-server listening");

@@ -6,11 +6,15 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use chrono::Duration;
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use telcore_core::{BranchCode, TraceId, TRACE_ID_HEADER};
+use telcore_core::{
+    BranchCode, JwtService, LoginRateLimiter, SecretString, TraceId, TRACE_ID_HEADER,
+};
 use telcore_db::{
     branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
     DbError,
@@ -24,6 +28,25 @@ pub struct AppState {
     pub db: Option<PgPool>,
     pub events: Option<JetStreamBus>,
     pub metrics: PrometheusHandle,
+    pub jwt: Option<JwtService>,
+    pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
+}
+
+impl AppState {
+    pub fn with_default_limiter(
+        db: Option<PgPool>,
+        events: Option<JetStreamBus>,
+        metrics: PrometheusHandle,
+        jwt: Option<JwtService>,
+    ) -> Self {
+        Self {
+            db,
+            events,
+            metrics,
+            jwt,
+            rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +54,8 @@ pub struct ApiConfig {
     pub bind_addr: String,
     pub database_url: String,
     pub nats_url: String,
+    pub jwt_secret: SecretString,
+    pub jwt_ttl_seconds: i64,
 }
 
 impl ApiConfig {
@@ -41,10 +66,19 @@ impl ApiConfig {
             .unwrap_or_else(|_| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
         let nats_url =
             std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+        let raw_jwt_secret = std::env::var("JWT_SECRET")
+            .unwrap_or_else(|_| "telcore-dev-jwt-secret-change-in-production".to_string());
+        let jwt_secret = SecretString::new(raw_jwt_secret)?;
+        let jwt_ttl_seconds = std::env::var("JWT_TTL_SECONDS")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(900);
         Ok(Self {
             bind_addr,
             database_url,
             nats_url,
+            jwt_secret,
+            jwt_ttl_seconds,
         })
     }
 }
@@ -65,6 +99,25 @@ struct HealthChecks {
 #[derive(Debug, Serialize)]
 struct ErrorBody {
     error: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub identifier: String,
+    pub password: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TokenResponse {
+    pub token_type: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +146,13 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz_handler))
         .route("/metrics", get(metrics_handler))
+        .route("/api/v1/auth/login", post(login_handler))
+        .route("/api/v1/auth/refresh", post(refresh_handler))
+        .route("/api/v1/auth/logout", post(logout_handler))
+        .route(
+            "/api/v1/auth/users/{id}/force-logout",
+            post(force_logout_handler),
+        )
         .route(
             "/api/v1/branches",
             post(create_branch_handler).get(list_branches_handler),
@@ -214,6 +274,32 @@ async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
         )],
         rendered,
     )
+}
+
+async fn login_handler(
+    State(_state): State<AppState>,
+    Json(_payload): Json<LoginRequest>,
+) -> Response {
+    todo!("implement login_handler with Argon2id, JWT, refresh token, and rate limiting")
+}
+
+async fn refresh_handler(
+    State(_state): State<AppState>,
+    Json(_payload): Json<RefreshRequest>,
+) -> Response {
+    todo!("implement refresh_handler with refresh token rotation and theft detection")
+}
+
+async fn logout_handler(State(_state): State<AppState>, _req: Request) -> Response {
+    todo!("implement logout_handler")
+}
+
+async fn force_logout_handler(
+    State(_state): State<AppState>,
+    Path(_user_id): Path<Uuid>,
+    _req: Request,
+) -> Response {
+    todo!("implement force_logout_handler")
 }
 
 fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
@@ -343,10 +429,7 @@ async fn activate_branch_handler(State(state): State<AppState>, Path(id): Path<U
     set_branch_active_handler(state, id, true).await
 }
 
-async fn deactivate_branch_handler(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Response {
+async fn deactivate_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
     set_branch_active_handler(state, id, false).await
 }
 
@@ -384,7 +467,8 @@ mod tests {
     use http_body_util::BodyExt;
     use std::path::Path as FsPath;
     use std::sync::OnceLock;
-    use telcore_core::TRACE_ID_HEADER;
+    use telcore_core::{hash_password, TRACE_ID_HEADER};
+    use telcore_db::auth::{AuthRepo, CreateUserInput};
     use tower::ServiceExt;
 
     fn test_metrics_handle() -> PrometheusHandle {
@@ -397,13 +481,22 @@ mod tests {
             .clone()
     }
 
+    fn test_jwt_service() -> JwtService {
+        JwtService::new(
+            SecretString::new("test-jwt-secret-key-for-telcore-api-server").expect("secret"),
+            900,
+        )
+        .expect("jwt")
+    }
+
     #[tokio::test]
     async fn healthz_returns_ok_and_preserves_incoming_trace_id() {
-        let app = build_router(AppState {
-            db: None,
-            events: None,
-            metrics: test_metrics_handle(),
-        });
+        let app = build_router(AppState::with_default_limiter(
+            None,
+            None,
+            test_metrics_handle(),
+            None,
+        ));
 
         let req = Request::builder()
             .uri("/healthz")
@@ -433,11 +526,12 @@ mod tests {
 
     #[tokio::test]
     async fn healthz_generates_trace_id_when_header_is_absent() {
-        let app = build_router(AppState {
-            db: None,
-            events: None,
-            metrics: test_metrics_handle(),
-        });
+        let app = build_router(AppState::with_default_limiter(
+            None,
+            None,
+            test_metrics_handle(),
+            None,
+        ));
 
         let req = Request::builder()
             .uri("/healthz")
@@ -456,11 +550,7 @@ mod tests {
 
     #[tokio::test]
     async fn metrics_endpoint_exposes_prometheus_format_after_requests() {
-        let state = AppState {
-            db: None,
-            events: None,
-            metrics: test_metrics_handle(),
-        };
+        let state = AppState::with_default_limiter(None, None, test_metrics_handle(), None);
 
         let _ = build_router(state.clone())
             .oneshot(
@@ -498,11 +588,7 @@ mod tests {
 
     #[sqlx::test(migrations = "../../crates/db/migrations")]
     async fn branches_crud_http_api_and_matched_path_metrics(pool: PgPool) {
-        let state = AppState {
-            db: Some(pool),
-            events: None,
-            metrics: test_metrics_handle(),
-        };
+        let state = AppState::with_default_limiter(Some(pool), None, test_metrics_handle(), None);
 
         // 1. Create branch
         let create_resp = build_router(state.clone())
@@ -602,6 +688,267 @@ mod tests {
             !metrics_text.contains(&branch_id),
             "raw UUID must not appear in Prometheus path label"
         );
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn rbac_middleware_enforces_auditor_readonly_branch_scope_and_refresh_theft(
+        pool: PgPool,
+    ) {
+        let b1 = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("MDN-A").expect("code"),
+                name: "Branch A".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("b1");
+        let b2 = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("MDN-B").expect("code"),
+                name: "Branch B".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("b2");
+
+        let pw_hash =
+            hash_password(&SecretString::new("Password#2026").expect("pw")).expect("hash");
+
+        let auditor = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "auditor1".to_string(),
+                email: "auditor@telcore.id".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Internal Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![b1.id],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("auditor user");
+
+        let admin = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "superadmin".to_string(),
+                email: "admin@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Super Admin".to_string(),
+                role_slugs: vec!["super_admin".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin user");
+
+        let state = AppState::with_default_limiter(
+            Some(pool),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        );
+
+        // 1. Login as auditor
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"auditor@telcore.id","password":"Password#2026"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let aud_tokens: TokenResponse = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("tokens");
+
+        // 2. Auditor can read branch within scope (b1) -> 200 OK
+        let read_b1 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/branches/{}", b1.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", aud_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(read_b1.status(), StatusCode::OK);
+
+        // 3. Auditor CANNOT read branch outside scope (b2) -> 403 Forbidden
+        let read_b2 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/branches/{}", b2.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", aud_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(read_b2.status(), StatusCode::FORBIDDEN);
+
+        // 4. Auditor has ZERO write rights on ALL mutation endpoints -> 403 Forbidden
+        let mutations = [
+            (
+                "POST",
+                "/api/v1/branches".to_string(),
+                r#"{"code":"NEW-01","name":"Forbidden"}"#,
+            ),
+            (
+                "PATCH",
+                format!("/api/v1/branches/{}", b1.id),
+                r#"{"name":"Hacked"}"#,
+            ),
+            ("POST", format!("/api/v1/branches/{}/deactivate", b1.id), ""),
+            ("DELETE", format!("/api/v1/branches/{}", b1.id), ""),
+            (
+                "POST",
+                format!("/api/v1/auth/users/{}/force-logout", admin.id),
+                "",
+            ),
+        ];
+
+        for (method, uri, body_str) in mutations {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", aud_tokens.access_token),
+                );
+            if !body_str.is_empty() {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+            }
+            let resp = build_router(state.clone())
+                .oneshot(builder.body(Body::from(body_str)).expect("req"))
+                .await
+                .expect("resp");
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "auditor must receive 403 on {method} {uri}"
+            );
+        }
+
+        // 5. Refresh rotation & reuse theft detection
+        let rot1 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/refresh")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"refresh_token": aud_tokens.refresh_token}).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rot1.status(), StatusCode::OK);
+        let rotated_tokens: TokenResponse = serde_json::from_slice(
+            &rot1.into_body().collect().await.expect("body").to_bytes(),
+        )
+        .expect("rotated");
+
+        // Reusing old refresh token triggers theft detection (401) and kills session chain
+        let reuse_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/refresh")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"refresh_token": aud_tokens.refresh_token}).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(reuse_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // Even the newly rotated access token is now rejected because session was revoked
+        let post_theft = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/branches/{}", b1.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", rotated_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(post_theft.status(), StatusCode::UNAUTHORIZED);
+
+        // 6. Super Admin can force-logout auditor
+        let admin_login = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"superadmin","password":"Password#2026"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(admin_login.status(), StatusCode::OK);
+        let admin_tokens: TokenResponse = serde_json::from_slice(
+            &admin_login
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes(),
+        )
+        .expect("admin tokens");
+
+        let force_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/auth/users/{}/force-logout", auditor.id))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", admin_tokens.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(force_resp.status(), StatusCode::OK);
     }
 
     #[test]

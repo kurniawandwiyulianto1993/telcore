@@ -273,3 +273,44 @@ mod tests {
             .is_none());
     }
 }
+
+#[cfg(test)]
+mod fk_tests {
+    use super::*;
+    use crate::secrets::EncryptedSecretStore;
+    use telcore_core::{MasterKey, SecretKind, SecretString};
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn deleting_branch_with_referenced_secret_returns_conflict(pool: PgPool) {
+        let branch = BranchRepo::create(
+            &pool,
+            CreateBranchInput {
+                code: BranchCode::parse("POP-FK").expect("code"),
+                name: "POP With Secret".to_string(),
+                region: None,
+                address: None,
+            },
+        )
+        .await
+        .expect("create branch");
+
+        let key = MasterKey::parse("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+            .expect("key");
+        let store = EncryptedSecretStore::new(pool.clone(), key);
+        store
+            .put_secret(
+                Some(branch.id),
+                "radius-fk-test",
+                SecretKind::RadiusSecret,
+                &SecretString::new("secret-value").expect("secret"),
+            )
+            .await
+            .expect("put secret");
+
+        let res = BranchRepo::delete(&pool, branch.id).await;
+        assert!(
+            matches!(res, Err(DbError::Conflict(_))),
+            "expected DbError::Conflict on FK violation (23503), got: {res:?}"
+        );
+    }
+}
