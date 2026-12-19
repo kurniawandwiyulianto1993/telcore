@@ -57,7 +57,7 @@ impl OutboxDispatcher {
         now: DateTime<Utc>,
         batch_size: i64,
     ) -> Result<DispatchStats, telcore_db::DbError> {
-        let events = OutboxRepo::fetch_due_pending(&self.pool, now, batch_size).await?;
+        let events = OutboxRepo::claim_due_pending(&self.pool, now, 30, batch_size).await?;
         let mut stats = DispatchStats::default();
 
         for event in events {

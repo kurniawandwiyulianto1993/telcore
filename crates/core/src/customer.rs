@@ -20,7 +20,9 @@ impl CustomerType {
         match raw.trim().to_ascii_lowercase().as_str() {
             "residential" => Ok(Self::Residential),
             "corporate" => Ok(Self::Corporate),
-            _ => Err(CustomerValidationError::InvalidCustomerType(raw.to_string())),
+            _ => Err(CustomerValidationError::InvalidCustomerType(
+                raw.to_string(),
+            )),
         }
     }
 }
@@ -60,8 +62,12 @@ pub enum CustomerValidationError {
 pub struct Nik(String);
 
 impl Nik {
-    pub fn parse(_raw: &str) -> Result<Self, CustomerValidationError> {
-        todo!("implement Nik::parse (16 digits)")
+    pub fn parse(raw: &str) -> Result<Self, CustomerValidationError> {
+        let cleaned: String = raw.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+        if cleaned.len() != 16 || !cleaned.chars().all(|c| c.is_ascii_digit()) {
+            return Err(CustomerValidationError::InvalidNik);
+        }
+        Ok(Self(cleaned))
     }
 
     pub fn as_str(&self) -> &str {
@@ -75,8 +81,17 @@ impl Nik {
 pub struct Npwp(String);
 
 impl Npwp {
-    pub fn parse(_raw: &str) -> Result<Self, CustomerValidationError> {
-        todo!("implement Npwp::parse (15 or 16 digits after stripping dots/hyphens)")
+    pub fn parse(raw: &str) -> Result<Self, CustomerValidationError> {
+        let cleaned: String = raw
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '-' | '.'))
+            .collect();
+        if !(cleaned.len() == 15 || cleaned.len() == 16)
+            || !cleaned.chars().all(|c| c.is_ascii_digit())
+        {
+            return Err(CustomerValidationError::InvalidNpwp);
+        }
+        Ok(Self(cleaned))
     }
 
     pub fn as_str(&self) -> &str {
@@ -90,8 +105,16 @@ impl Npwp {
 pub struct CustomerCode(String);
 
 impl CustomerCode {
-    pub fn parse(_raw: &str) -> Result<Self, CustomerValidationError> {
-        todo!("implement CustomerCode::parse")
+    pub fn parse(raw: &str) -> Result<Self, CustomerValidationError> {
+        let normalized = raw.trim().to_ascii_uppercase();
+        if !(3..=32).contains(&normalized.len())
+            || !normalized
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(CustomerValidationError::InvalidCustomerCode);
+        }
+        Ok(Self(normalized))
     }
 
     pub fn as_str(&self) -> &str {
@@ -109,17 +132,61 @@ pub struct ValidatedCustomerIdentity {
 
 /// Enforces profile consistency between residential and corporate customers.
 pub fn validate_customer_identity(
-    _customer_type: CustomerType,
-    _company_name: Option<&str>,
-    _raw_nik: Option<&str>,
-    _raw_npwp: Option<&str>,
+    customer_type: CustomerType,
+    company_name: Option<&str>,
+    raw_nik: Option<&str>,
+    raw_npwp: Option<&str>,
 ) -> Result<ValidatedCustomerIdentity, CustomerValidationError> {
-    todo!("implement validate_customer_identity")
+    let cleaned_company = company_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+
+    let nik = match raw_nik.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(v) => Some(Nik::parse(v)?),
+        None => None,
+    };
+
+    let npwp = match raw_npwp.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(v) => Some(Npwp::parse(v)?),
+        None => None,
+    };
+
+    match customer_type {
+        CustomerType::Residential => {
+            if cleaned_company.is_some() {
+                return Err(CustomerValidationError::ResidentialForbidsCompanyName);
+            }
+            if nik.is_none() {
+                return Err(CustomerValidationError::ResidentialRequiresNik);
+            }
+        }
+        CustomerType::Corporate => {
+            if cleaned_company.is_none() || npwp.is_none() {
+                return Err(CustomerValidationError::CorporateRequiresCompanyAndNpwp);
+            }
+        }
+    }
+
+    Ok(ValidatedCustomerIdentity {
+        customer_type,
+        company_name: cleaned_company,
+        nik,
+        npwp,
+    })
 }
 
 /// Validates an Object Storage key (non-empty, no path traversal `..` or leading `/`).
-pub fn validate_storage_key(_raw: &str) -> Result<String, CustomerValidationError> {
-    todo!("implement validate_storage_key")
+pub fn validate_storage_key(raw: &str) -> Result<String, CustomerValidationError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+    {
+        return Err(CustomerValidationError::InvalidStorageKey);
+    }
+    Ok(trimmed.to_string())
 }
 
 #[cfg(test)]
@@ -177,7 +244,10 @@ mod tests {
             None,
         )
         .expect("valid residential");
-        assert_eq!(res_ok.nik.as_ref().map(Nik::as_str), Some("1271012345678901"));
+        assert_eq!(
+            res_ok.nik.as_ref().map(Nik::as_str),
+            Some("1271012345678901")
+        );
 
         // Corporate requires company_name AND NPWP
         assert!(matches!(
@@ -200,8 +270,14 @@ mod tests {
             Some("01.234.567.8-901.000"),
         )
         .expect("valid corporate");
-        assert_eq!(corp_ok.company_name.as_deref(), Some("PT Telcore Nusantara"));
-        assert_eq!(corp_ok.npwp.as_ref().map(Npwp::as_str), Some("012345678901000"));
+        assert_eq!(
+            corp_ok.company_name.as_deref(),
+            Some("PT Telcore Nusantara")
+        );
+        assert_eq!(
+            corp_ok.npwp.as_ref().map(Npwp::as_str),
+            Some("012345678901000")
+        );
     }
 
     #[test]

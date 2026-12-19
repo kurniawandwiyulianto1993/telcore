@@ -102,12 +102,55 @@ impl OutboxRepo {
     /// and advances `next_attempt_at` by `lease_seconds` so concurrent replicas
     /// never double-dispatch the same batch.
     pub async fn claim_due_pending(
-        _pool: &PgPool,
-        _now: DateTime<Utc>,
-        _lease_seconds: i64,
-        _limit: i64,
+        pool: &PgPool,
+        now: DateTime<Utc>,
+        lease_seconds: i64,
+        limit: i64,
     ) -> Result<Vec<OutboxEventRecord>, DbError> {
-        todo!("implement OutboxRepo::claim_due_pending with FOR UPDATE SKIP LOCKED")
+        let capped = limit.clamp(1, 500);
+        let lease_until = now + chrono::Duration::seconds(lease_seconds.max(1));
+        let rows = sqlx::query_as!(
+            OutboxEventRecord,
+            r#"
+            WITH due AS (
+                SELECT id
+                FROM outbox_events
+                WHERE status = 'pending'
+                  AND next_attempt_at <= $1
+                ORDER BY next_attempt_at ASC, created_at ASC
+                LIMIT $2
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE outbox_events o
+            SET next_attempt_at = $3,
+                updated_at = NOW()
+            FROM due
+            WHERE o.id = due.id
+            RETURNING
+                o.id,
+                o.aggregate_type,
+                o.aggregate_id,
+                o.event_type,
+                o.subject,
+                o.trace_id,
+                o.payload,
+                o.status,
+                o.attempt_count,
+                o.max_attempts,
+                o.next_attempt_at,
+                o.last_error,
+                o.published_at,
+                o.dlq_at,
+                o.created_at,
+                o.updated_at
+            "#,
+            now,
+            capped,
+            lease_until,
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
     }
 
     pub async fn fetch_due_pending(
@@ -458,5 +501,4 @@ mod tests {
             "concurrent replica must not receive already-claimed outbox rows"
         );
     }
-
 }
