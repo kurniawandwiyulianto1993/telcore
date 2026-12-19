@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod coa;
 pub mod crm_pipeline;
 pub mod customer;
+pub mod field_service;
 pub mod inventory;
 pub mod money;
 pub mod network;
@@ -63,6 +64,11 @@ pub use crm_pipeline::{
 pub use customer::{
     validate_customer_identity, validate_storage_key, ContactPerson, CustomerCode, CustomerType,
     CustomerValidationError, Nik, Npwp, ValidatedCustomerIdentity,
+};
+pub use field_service::{
+    can_technician_view_work_order, validate_gps_checkin, validate_optical_attenuation_dbm,
+    validate_work_order_transition, FieldServiceError, OpticalSignalQuality, WorkOrderKind,
+    WorkOrderStatus,
 };
 pub use inventory::{
     calculate_stock_value, normalize_mac_address, normalize_serial_number, validate_cpe_transition,
