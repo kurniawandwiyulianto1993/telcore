@@ -7,6 +7,7 @@ pub mod customer;
 pub mod money;
 pub mod network;
 pub mod outbox;
+pub mod radius;
 pub mod rbac;
 pub mod secret;
 pub mod trace;
@@ -51,6 +52,11 @@ pub use network::{
     CidrPrefix, DeviceRole, IpamPurpose, NetworkError,
 };
 pub use outbox::OutboxRetryPolicy;
+pub use radius::{
+    aggregate_quota_usage, build_radius_sync_plan, validate_radius_username, AccessMethod,
+    QuotaUsageSummary, RadacctSample, RadiusAccountSpec, RadiusAvPair, RadiusError,
+    RadiusServiceState, RadiusSyncPlan, RadiusUserGroupEntry,
+};
 pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};
 pub use secret::{
     EncryptedPayload, MasterKey, SecretCipher, SecretError, SecretKind, SecretString,

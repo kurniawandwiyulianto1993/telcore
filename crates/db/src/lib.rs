@@ -9,6 +9,7 @@ pub mod customers;
 pub mod network;
 pub mod outbox;
 pub mod payments;
+pub mod radius;
 pub mod secrets;
 
 use rust_decimal::Decimal;
