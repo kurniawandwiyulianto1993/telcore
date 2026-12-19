@@ -10,6 +10,7 @@ pub mod inventory;
 pub mod money;
 pub mod network;
 pub mod outbox;
+pub mod procurement;
 pub mod radius;
 pub mod rbac;
 pub mod secret;
@@ -73,6 +74,11 @@ pub use network::{
     CidrPrefix, DeviceRole, IpamPurpose, NetworkError,
 };
 pub use outbox::OutboxRetryPolicy;
+pub use procurement::{
+    is_company_owned_cpe, resolve_po_receipt_status, validate_dismantle_transition,
+    validate_goods_receipt_serials, validate_pr_transition, DismantleStatus, PoStatus, PrStatus,
+    ProcurementError, COA_ACCOUNTS_RECEIVABLE_PENALTY, COA_CPE_REPLACEMENT_PENALTY_REVENUE,
+};
 pub use radius::{
     aggregate_quota_usage, build_radius_sync_plan, validate_radius_username, AccessMethod,
     QuotaUsageSummary, RadacctSample, RadiusAccountSpec, RadiusAvPair, RadiusError,

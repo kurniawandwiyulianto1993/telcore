@@ -3,6 +3,7 @@ mod dunning;
 mod inventory;
 mod network;
 pub mod outbox_dispatcher;
+mod procurement;
 mod provisioning;
 mod radius;
 
@@ -503,6 +504,33 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/inventory/devices/{id}/history",
             get(inventory::list_device_history_handler),
         )
+        .route(
+            "/api/v1/procurement/purchase-requests",
+            get(procurement::list_purchase_requests_handler)
+                .post(procurement::create_purchase_request_handler),
+        )
+        .route(
+            "/api/v1/procurement/purchase-requests/{id}/transition",
+            post(procurement::transition_purchase_request_handler),
+        )
+        .route(
+            "/api/v1/procurement/purchase-orders",
+            get(procurement::list_purchase_orders_handler)
+                .post(procurement::create_purchase_order_handler),
+        )
+        .route(
+            "/api/v1/procurement/goods-receipts",
+            get(procurement::list_goods_receipts_handler)
+                .post(procurement::record_goods_receipt_handler),
+        )
+        .route(
+            "/api/v1/inventory/dismantle-orders",
+            get(procurement::list_dismantle_orders_handler),
+        )
+        .route(
+            "/api/v1/inventory/dismantle-orders/{id}/transition",
+            post(procurement::transition_dismantle_order_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -683,6 +711,17 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/inventory/stock/consume")
         | ("POST", "/api/v1/inventory/devices")
         | ("POST", "/api/v1/inventory/devices/{id}/transition") => Some("inventory:write"),
+        ("GET", "/api/v1/procurement/purchase-requests")
+        | ("GET", "/api/v1/procurement/purchase-orders")
+        | ("GET", "/api/v1/procurement/goods-receipts")
+        | ("GET", "/api/v1/inventory/dismantle-orders") => Some("procurement:read"),
+        ("POST", "/api/v1/procurement/purchase-requests")
+        | ("POST", "/api/v1/procurement/purchase-requests/{id}/transition")
+        | ("POST", "/api/v1/procurement/purchase-orders")
+        | ("POST", "/api/v1/procurement/goods-receipts")
+        | ("POST", "/api/v1/inventory/dismantle-orders/{id}/transition") => {
+            Some("procurement:write")
+        }
         _ => Some("admin:unknown"),
     }
 }
@@ -7209,5 +7248,263 @@ mod tests {
         assert_eq!(hist_json.len(), 2);
         assert_eq!(hist_json[0]["to_status"], "in_warehouse");
         assert_eq!(hist_json[1]["to_status"], "reserved");
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn procurement_pr_po_gr_dismantle_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+        let wh_hash = hash_password(&SecretString::new("ProcWh!2026").expect("pw")).expect("hash");
+        let aud_hash =
+            hash_password(&SecretString::new("ProcAud!2026").expect("pw")).expect("hash");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "proc_wh".to_string(),
+                email: "proc_wh@telcore.local".to_string(),
+                password_hash: wh_hash,
+                full_name: "Procurement Admin".to_string(),
+                role_slugs: vec!["warehouse_procurement".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("wh user");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "proc_aud".to_string(),
+                email: "proc_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Procurement Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud user");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let wh_bearer = login("proc_wh", "ProcWh!2026").await;
+        let aud_bearer = login("proc_aud", "ProcAud!2026").await;
+
+        // Auditor can read PRs (200) and dismantle orders (200), but CANNOT create PR (403)
+        let aud_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/procurement/purchase-requests")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_get.status(), StatusCode::OK);
+
+        let aud_dsm_get = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/inventory/dismantle-orders")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_dsm_get.status(), StatusCode::OK);
+
+        // Setup warehouse & serialized ONT item
+        let wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"code":"WH-PR-HTTP","name":"Gudang PR","warehouse_kind":"central"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(wh_resp.status(), StatusCode::CREATED);
+        let wh_json: serde_json::Value =
+            serde_json::from_slice(&wh_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let wh_id = wh_json["id"].as_str().expect("wh_id");
+
+        let item_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/items")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"sku":"ONT-PR-HTTP","name":"ONT HTTP","item_kind":"serialized","category":"ont","standard_unit_cost":"380000.0000"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(item_resp.status(), StatusCode::CREATED);
+        let item_json: serde_json::Value =
+            serde_json::from_slice(&item_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let item_id = item_json["id"].as_str().expect("item_id");
+
+        let aud_post = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/purchase-requests")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"target_warehouse_id":"{wh_id}","item_id":"{item_id}","requested_qty":"2"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_post.status(), StatusCode::FORBIDDEN);
+
+        // PR -> Submit -> Approve -> PO -> Goods Receipt with bulk SN/MAC
+        let pr_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/purchase-requests")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"target_warehouse_id":"{wh_id}","item_id":"{item_id}","requested_qty":"2"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pr_resp.status(), StatusCode::CREATED);
+        let pr_json: serde_json::Value =
+            serde_json::from_slice(&pr_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let pr_id = pr_json["id"].as_str().expect("pr_id");
+
+        for st in ["submitted", "approved"] {
+            let tr = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!(
+                            "/api/v1/procurement/purchase-requests/{pr_id}/transition"
+                        ))
+                        .header(header::AUTHORIZATION, &wh_bearer)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(format!(r#"{{"to_status":"{st}"}}"#)))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(tr.status(), StatusCode::OK);
+        }
+
+        let po_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/purchase-orders")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"purchase_request_id":"{pr_id}","vendor_name":"PT Vendor Fiber"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(po_resp.status(), StatusCode::CREATED);
+        let po_json: serde_json::Value =
+            serde_json::from_slice(&po_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let po_id = po_json["id"].as_str().expect("po_id");
+
+        let gr_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/goods-receipts")
+                    .header(header::AUTHORIZATION, &wh_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"purchase_order_id":"{po_id}","received_qty":"2","ownership":"loaned","serials":[{{"serial_number":"http-sn-01","mac_address":"aa-bb-cc-99-00-01"}},{{"serial_number":"http-sn-02","mac_address":"aa-bb-cc-99-00-02"}}]}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(gr_resp.status(), StatusCode::CREATED);
+        let gr_json: serde_json::Value =
+            serde_json::from_slice(&gr_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(gr_json["purchase_order_status"], "received");
+        assert_eq!(gr_json["created_serial_numbers"][0], "HTTP-SN-01");
+        assert_eq!(gr_json["created_serial_numbers"][1], "HTTP-SN-02");
+
+        // Verify devices are queryable as in_warehouse
+        let dev_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/inventory/devices?status=in_warehouse&warehouse_id={wh_id}"
+                    ))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dev_resp.status(), StatusCode::OK);
+        let devs: Vec<serde_json::Value> =
+            serde_json::from_slice(&dev_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(devs.len(), 2);
     }
 }
