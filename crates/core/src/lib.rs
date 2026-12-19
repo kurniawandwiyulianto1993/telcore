@@ -27,6 +27,9 @@ pub use auth::{
     AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
 };
 pub use billing::{
+    calculate_late_fee, evaluate_circuit_breaker, evaluate_dunning_candidate,
+    format_reminder_stage, CircuitBreakerDecision, DunningAction, DunningCandidate,
+    DunningChannel, DunningEvaluation, DunningPolicyConfig,
     billing_idempotency_key, build_coretax_export, calculate_invoice_draft,
     calculate_payment_settlement, calculate_prorata, calculate_sla_restitution,
     calculate_tax_breakdown, compute_webhook_signature, days_in_month,
