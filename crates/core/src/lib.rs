@@ -14,6 +14,7 @@ pub mod procurement;
 pub mod radius;
 pub mod rbac;
 pub mod secret;
+pub mod ticketing;
 pub mod trace;
 
 pub use accounting::{
@@ -85,6 +86,13 @@ pub use radius::{
     RadiusServiceState, RadiusSyncPlan, RadiusUserGroupEntry,
 };
 pub use rbac::{is_write_permission, AuthContext, AuthzError, RoleSlug};
+pub use ticketing::{
+    compute_elapsed_sla_minutes, compute_priority, evaluate_sla_status,
+    should_dispatch_customer_notification, validate_attachment_key, validate_ticket_category,
+    validate_ticket_transition, CommentVisibility, ImpactLevel, SlaCalendar, SlaClockSnapshot,
+    SlaEscalationLevel, SlaPauseInterval, TicketPriority, TicketStatus, TicketType,
+    TicketingError, UrgencyLevel,
+};
 pub use secret::{
     EncryptedPayload, MasterKey, SecretCipher, SecretError, SecretKind, SecretString,
     AES_GCM_NONCE_LEN, MASTER_KEY_LEN,
