@@ -68,10 +68,26 @@ interface IpamAllocationItem {
   status: string;
 }
 
+interface ProvisioningJobItem {
+  id: string;
+  event_type: string;
+  username: string;
+  nas_ip: string;
+  strategy: string;
+  packet_type: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  nas_response_code?: string | null;
+  nas_response_message?: string | null;
+  last_error?: string | null;
+}
+
 export function NetworkIpamPage(): React.ReactElement {
   const { client, isAuditor, hasPermission } = useAuth();
   const canWriteNetwork = !isAuditor && hasPermission('network:write');
   const canWriteIpam = !isAuditor && hasPermission('ipam:write');
+  const canExecuteCoa = !isAuditor && hasPermission('network:coa_execute');
 
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [pops, setPops] = useState<PopItem[]>([]);
@@ -80,6 +96,7 @@ export function NetworkIpamPage(): React.ReactElement {
   const [odps, setOdps] = useState<OdpItem[]>([]);
   const [prefixes, setPrefixes] = useState<IpamPrefixItem[]>([]);
   const [allocations, setAllocations] = useState<IpamAllocationItem[]>([]);
+  const [provisioningJobs, setProvisioningJobs] = useState<ProvisioningJobItem[]>([]);
 
   const [branchId, setBranchId] = useState('');
   const [popCode, setPopCode] = useState('');
@@ -111,7 +128,7 @@ export function NetworkIpamPage(): React.ReactElement {
 
   const loadAll = useCallback(async () => {
     try {
-      const [brData, popData, devData, odcData, odpData, pfxData, allocData] = await Promise.all([
+      const [brData, popData, devData, odcData, odpData, pfxData, allocData, jobData] = await Promise.all([
         client.request<BranchItem[]>('/api/v1/branches').catch(() => []),
         client.request<PopItem[]>('/api/v1/network/pops').catch(() => []),
         client.request<DeviceItem[]>('/api/v1/network/devices').catch(() => []),
@@ -119,6 +136,7 @@ export function NetworkIpamPage(): React.ReactElement {
         client.request<OdpItem[]>('/api/v1/network/odps').catch(() => []),
         client.request<IpamPrefixItem[]>('/api/v1/ipam/prefixes').catch(() => []),
         client.request<IpamAllocationItem[]>('/api/v1/ipam/allocations').catch(() => []),
+        client.request<ProvisioningJobItem[]>('/api/v1/network/provisioning-jobs').catch(() => []),
       ]);
       const brList = Array.isArray(brData) ? brData : [];
       const popList = Array.isArray(popData) ? popData : [];
@@ -130,6 +148,7 @@ export function NetworkIpamPage(): React.ReactElement {
       setOdps(Array.isArray(odpData) ? odpData : []);
       setPrefixes(Array.isArray(pfxData) ? pfxData : []);
       setAllocations(Array.isArray(allocData) ? allocData : []);
+      setProvisioningJobs(Array.isArray(jobData) ? jobData : []);
 
       if (brList.length > 0 && !branchId) {
         setBranchId(brList[0].id);
@@ -281,6 +300,18 @@ export function NetworkIpamPage(): React.ReactElement {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal melepas alokasi IPAM');
+    }
+  };
+
+  const onManualRetryJob = async (id: string) => {
+    setError(null);
+    setMessage(null);
+    try {
+      await client.request(`/api/v1/network/provisioning-jobs/${id}/retry`, { method: 'POST' });
+      setMessage('Job provisioning dijadwalkan ulang untuk retry');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memicu retry manual');
     }
   };
 
@@ -654,6 +685,56 @@ export function NetworkIpamPage(): React.ReactElement {
                         onClick={() => void onReleaseAllocation(a.id)}
                       >
                         Lepas
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="card">
+        <h3>4. Antrean Provisioning &amp; RADIUS CoA / Disconnect</h3>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Event</th>
+              <th>Username</th>
+              <th>NAS / Strategi</th>
+              <th>Status</th>
+              <th>Percobaan</th>
+              <th>Respons NAS</th>
+              {canExecuteCoa && <th>Aksi</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {provisioningJobs.map((j) => (
+              <tr key={j.id}>
+                <td>{j.event_type}</td>
+                <td>{j.username}</td>
+                <td>
+                  {j.nas_ip} ({j.strategy.toUpperCase()})
+                </td>
+                <td>{j.status}</td>
+                <td>
+                  {j.attempts}/{j.max_attempts}
+                </td>
+                <td>
+                  {j.nas_response_code
+                    ? `${j.nas_response_code}${j.nas_response_message ? `: ${j.nas_response_message}` : ''}`
+                    : (j.last_error ?? '-')}
+                </td>
+                {canExecuteCoa && (
+                  <td>
+                    {(j.status === 'failed' || j.status === 'retrying') && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void onManualRetryJob(j.id)}
+                      >
+                        Retry Manual
                       </button>
                     )}
                   </td>

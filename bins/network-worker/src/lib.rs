@@ -1,7 +1,18 @@
+pub mod coa_client;
+
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use telcore_core::{RadiusSyncPlan, TraceId};
-use telcore_db::radius::sync_subscription_to_radius;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use telcore_core::{
+    NasStrategy, ProvisioningEventType, RadiusPacketCode, RadiusSyncPlan, Rfc5176Request, TraceId,
+};
+use telcore_db::{
+    provisioning::{
+        enqueue_provisioning_job, mark_provisioning_job_failure, mark_provisioning_job_succeeded,
+        EnqueueProvisioningJobInput, NetworkProvisioningJob,
+    },
+    radius::sync_subscription_to_radius,
+};
 use telcore_events::EventEnvelope;
 use uuid::Uuid;
 
@@ -36,6 +47,21 @@ pub struct RadiusSyncEvent {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServiceProvisioningEvent {
+    pub subscription_id: Uuid,
+    pub event_type: ProvisioningEventType,
+    pub username: String,
+    pub nas_ip: String,
+    pub coa_port: Option<i32>,
+    pub strategy: Option<NasStrategy>,
+    pub acct_session_id: Option<String>,
+    pub framed_ip: Option<String>,
+    pub filter_id: Option<String>,
+    pub mikrotik_rate_limit: Option<String>,
+    pub max_attempts: Option<i32>,
+}
+
 /// Processes a network provisioning event within a tracing span correlated to its `trace_id`.
 pub fn process_event_with_trace<T>(envelope: &EventEnvelope<T>) -> TraceId {
     let span = tracing::info_span!(
@@ -55,8 +81,8 @@ pub fn process_event_with_trace<T>(envelope: &EventEnvelope<T>) -> TraceId {
     envelope.trace_id.clone()
 }
 
-/// Consumes a `RadiusSyncEvent` (triggered by package change, static IP allocation, suspension, or
-/// termination) and synchronizes the subscription's AAA state into the isolated FreeRADIUS DB.
+/// Consumes a `RadiusSyncEvent` and synchronizes the subscription's AAA state into the isolated
+/// FreeRADIUS database.
 pub async fn handle_radius_sync_event(
     erp_pool: &PgPool,
     radius_write_pool: &PgPool,
@@ -78,15 +104,152 @@ pub async fn handle_radius_sync_event(
     Ok(plan)
 }
 
+/// Idempotently enqueues a NATS JetStream service lifecycle event (`service.activated`,
+/// `service.suspended`, `service.resumed`, `service.plan_changed`, `service.terminated`) into the
+/// persistent `network_provisioning_jobs` queue.
+pub async fn enqueue_service_event(
+    erp_pool: &PgPool,
+    envelope: &EventEnvelope<ServiceProvisioningEvent>,
+) -> Result<NetworkProvisioningJob, anyhow::Error> {
+    let _trace = process_event_with_trace(envelope);
+    let p = &envelope.payload;
+    let payload_json = serde_json::json!({
+        "acct_session_id": p.acct_session_id,
+        "framed_ip": p.framed_ip,
+        "filter_id": p.filter_id,
+        "mikrotik_rate_limit": p.mikrotik_rate_limit,
+    });
+    let job = enqueue_provisioning_job(
+        erp_pool,
+        EnqueueProvisioningJobInput {
+            idempotency_key: envelope.idempotency_key.as_str().to_string(),
+            trace_id: envelope.trace_id.as_str().to_string(),
+            subscription_id: p.subscription_id,
+            event_type: p.event_type,
+            username: p.username.clone(),
+            nas_ip: p.nas_ip.clone(),
+            coa_port: p.coa_port,
+            strategy: p.strategy,
+            payload: payload_json,
+            max_attempts: p.max_attempts,
+        },
+    )
+    .await?;
+    Ok(job)
+}
+
+/// Executes a claimed `NetworkProvisioningJob` by sending an RFC 5176 CoA-Request or
+/// Disconnect-Request UDP packet to the target BRAS/NAS, recording the NAS response and updating
+/// status (`succeeded`, `retrying`, or `failed`).
+pub async fn execute_provisioning_job(
+    erp_pool: &PgPool,
+    job: &NetworkProvisioningJob,
+    shared_secret: &[u8],
+    timeout_ms: u64,
+    base_backoff_secs: u64,
+    max_backoff_secs: u64,
+) -> Result<NetworkProvisioningJob, anyhow::Error> {
+    let ip: IpAddr = job.nas_ip.parse()?;
+    let port = u16::try_from(job.coa_port)?;
+    let target = SocketAddr::new(ip, port);
+
+    let code = match job.packet_type.as_str() {
+        "coa_request" => RadiusPacketCode::CoaRequest,
+        _ => RadiusPacketCode::DisconnectRequest,
+    };
+
+    let framed_ip = job
+        .payload
+        .get("framed_ip")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<Ipv4Addr>().ok());
+    let acct_session_id = job
+        .payload
+        .get("acct_session_id")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let filter_id = job
+        .payload
+        .get("filter_id")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let mikrotik_rate_limit = job
+        .payload
+        .get("mikrotik_rate_limit")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+
+    let identifier = (job.attempts as u8).wrapping_add(1);
+    let req = Rfc5176Request {
+        code,
+        identifier,
+        username: job.username.clone(),
+        acct_session_id,
+        framed_ip,
+        filter_id,
+        mikrotik_rate_limit,
+    };
+
+    match coa_client::send_rfc5176_udp(target, &req, shared_secret, timeout_ms).await {
+        Ok(resp) if resp.code.is_ack() => {
+            let msg = resp.reply_message.as_deref();
+            let updated =
+                mark_provisioning_job_succeeded(erp_pool, job.id, resp.code.as_str(), msg).await?;
+            Ok(updated)
+        }
+        Ok(resp) => {
+            let msg = resp
+                .reply_message
+                .clone()
+                .or_else(|| resp.error_cause.map(|c| format!("Error-Cause={c}")));
+            let err_str = format!("NAS rejected request with {}", resp.code.as_str());
+            let updated = mark_provisioning_job_failure(
+                erp_pool,
+                job.id,
+                Some(resp.code.as_str()),
+                msg.as_deref(),
+                &err_str,
+                base_backoff_secs,
+                max_backoff_secs,
+            )
+            .await?;
+            Ok(updated)
+        }
+        Err(err) => {
+            let err_str = err.to_string();
+            let updated = mark_provisioning_job_failure(
+                erp_pool,
+                job.id,
+                None,
+                None,
+                &err_str,
+                base_backoff_secs,
+                max_backoff_secs,
+            )
+            .await?;
+            Ok(updated)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Duration, Utc};
     use sqlx::postgres::PgPoolOptions;
-    use telcore_core::{AccessMethod, IdempotencyKey};
-    use telcore_db::radius::{
-        run_radius_migrations, upsert_subscription_radius_account,
-        verify_pppoe_auth_against_radius_db, UpsertRadiusAccountInput,
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
     };
+    use telcore_core::{encode_rfc5176_response, AccessMethod, IdempotencyKey};
+    use telcore_db::{
+        provisioning::claim_due_provisioning_jobs,
+        radius::{
+            run_radius_migrations, upsert_subscription_radius_account,
+            verify_pppoe_auth_against_radius_db, UpsertRadiusAccountInput,
+        },
+    };
+    use tokio::net::UdpSocket;
 
     #[test]
     fn network_worker_correlates_event_trace_id() {
@@ -123,7 +286,6 @@ mod tests {
             .await
             .expect("radius migrations");
 
-        // Seed ERP subscription
         let branch_id: Uuid = sqlx::query_scalar!(
             "INSERT INTO branches (code, name) VALUES ('NW-JKT', 'Jakarta') RETURNING id"
         )
@@ -208,5 +370,200 @@ mod tests {
             .execute(&admin_pool)
             .await;
         admin_pool.close().await;
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn network_worker_executes_rfc5176_coa_with_backoff_and_disconnect_against_udp_nas(
+        erp_pool: PgPool,
+    ) {
+        let secret = b"bras-shared-secret-2026".to_vec();
+        let nas_socket = UdpSocket::bind("127.0.0.1:0").await.expect("bind mock NAS");
+        let nas_port = i32::from(nas_socket.local_addr().expect("addr").port());
+
+        let coa_hits = Arc::new(AtomicUsize::new(0));
+        let coa_hits_bg = coa_hits.clone();
+        let secret_bg = secret.clone();
+
+        // Spawn real loopback UDP mock BRAS/NAS speaking RFC 5176
+        let server_handle = tokio::spawn(async move {
+            let mut buf = [0u8; 4096];
+            for _ in 0..3 {
+                let (len, peer) = nas_socket.recv_from(&mut buf).await.expect("recv");
+                assert!(len >= 20);
+                let code = buf[0];
+                let ident = buf[1];
+                let mut req_auth = [0u8; 16];
+                req_auth.copy_from_slice(&buf[4..20]);
+
+                let resp = if code == 43 {
+                    // CoA-Request: first attempt returns CoA-NAK, second returns CoA-ACK
+                    let hit = coa_hits_bg.fetch_add(1, Ordering::SeqCst);
+                    if hit == 0 {
+                        encode_rfc5176_response(
+                            RadiusPacketCode::CoaNak,
+                            ident,
+                            &req_auth,
+                            Some("Transient NAS busy"),
+                            Some(506),
+                            &secret_bg,
+                        )
+                        .expect("nak")
+                    } else {
+                        encode_rfc5176_response(
+                            RadiusPacketCode::CoaAck,
+                            ident,
+                            &req_auth,
+                            Some("CoA applied"),
+                            None,
+                            &secret_bg,
+                        )
+                        .expect("ack")
+                    }
+                } else {
+                    // Disconnect-Request (40) -> Disconnect-ACK (41)
+                    encode_rfc5176_response(
+                        RadiusPacketCode::DisconnectAck,
+                        ident,
+                        &req_auth,
+                        Some("Session disconnected"),
+                        None,
+                        &secret_bg,
+                    )
+                    .expect("disc ack")
+                };
+                nas_socket.send_to(&resp, peer).await.expect("send");
+            }
+        });
+
+        // Seed subscription
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('COA-JKT', 'JKT') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("branch");
+        let pid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('COA-100', 'F100', 100, 100, 'IDR', 0, 350000, 'gold', 'prof-100m') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("pkg");
+        let cid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('COA-C1', 'residential', 'CoA User', '0812888888', 'Jakarta') RETURNING id"
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("cust");
+        let lid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id",
+            cid,
+            bid
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("loc");
+        let sub_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('COA-S1', $1, $2, $3, 'active') RETURNING id",
+            cid,
+            lid,
+            pid
+        )
+        .fetch_one(&erp_pool)
+        .await
+        .expect("sub");
+
+        // 1. Enqueue service.plan_changed (CoA)
+        let coa_env = EventEnvelope::new(
+            "service.plan_changed",
+            TraceId::parse("trace-coa-001").expect("trace"),
+            IdempotencyKey::parse("idem-coa-001").expect("idem"),
+            ServiceProvisioningEvent {
+                subscription_id: sub_id,
+                event_type: ProvisioningEventType::ServicePlanChanged,
+                username: "coa.user@telcore.id".into(),
+                nas_ip: "127.0.0.1".into(),
+                coa_port: Some(nas_port),
+                strategy: Some(NasStrategy::Coa),
+                acct_session_id: Some("sess-42".into()),
+                framed_ip: Some("103.10.20.42".into()),
+                filter_id: Some("prof-100m".into()),
+                mikrotik_rate_limit: Some("100M/100M".into()),
+                max_attempts: Some(3),
+            },
+        );
+        let coa_job = enqueue_service_event(&erp_pool, &coa_env)
+            .await
+            .expect("enqueue coa");
+
+        // Attempt 1 -> CoA-NAK -> retrying with NAS response logged
+        let claimed1 = claim_due_provisioning_jobs(&erp_pool, Utc::now(), 5)
+            .await
+            .expect("claim 1");
+        assert_eq!(claimed1.len(), 1);
+        let res1 = execute_provisioning_job(&erp_pool, &claimed1[0], &secret, 2000, 1, 30)
+            .await
+            .expect("exec 1");
+        assert_eq!(res1.status, "retrying");
+        assert_eq!(res1.nas_response_code.as_deref(), Some("CoA-NAK"));
+        assert_eq!(
+            res1.nas_response_message.as_deref(),
+            Some("Transient NAS busy")
+        );
+
+        // Attempt 2 (after backoff) -> CoA-ACK -> succeeded
+        let claimed2 = claim_due_provisioning_jobs(&erp_pool, Utc::now() + Duration::seconds(5), 5)
+            .await
+            .expect("claim 2");
+        assert_eq!(claimed2.len(), 1);
+        let res2 = execute_provisioning_job(&erp_pool, &claimed2[0], &secret, 2000, 1, 30)
+            .await
+            .expect("exec 2");
+        assert_eq!(res2.id, coa_job.id);
+        assert_eq!(res2.status, "succeeded");
+        assert_eq!(res2.nas_response_code.as_deref(), Some("CoA-ACK"));
+        assert_eq!(res2.nas_response_message.as_deref(), Some("CoA applied"));
+
+        // 2. Enqueue service.terminated -> Disconnect-Request -> Disconnect-ACK
+        let disc_env = EventEnvelope::new(
+            "service.terminated",
+            TraceId::parse("trace-disc-001").expect("trace"),
+            IdempotencyKey::parse("idem-disc-001").expect("idem"),
+            ServiceProvisioningEvent {
+                subscription_id: sub_id,
+                event_type: ProvisioningEventType::ServiceTerminated,
+                username: "coa.user@telcore.id".into(),
+                nas_ip: "127.0.0.1".into(),
+                coa_port: Some(nas_port),
+                strategy: Some(NasStrategy::Coa),
+                acct_session_id: Some("sess-42".into()),
+                framed_ip: Some("103.10.20.42".into()),
+                filter_id: None,
+                mikrotik_rate_limit: None,
+                max_attempts: Some(3),
+            },
+        );
+        let disc_job = enqueue_service_event(&erp_pool, &disc_env)
+            .await
+            .expect("enqueue disc");
+        assert_eq!(disc_job.packet_type, "disconnect_request");
+
+        let claimed3 = claim_due_provisioning_jobs(&erp_pool, Utc::now(), 5)
+            .await
+            .expect("claim 3");
+        let res3 = execute_provisioning_job(&erp_pool, &claimed3[0], &secret, 2000, 1, 30)
+            .await
+            .expect("exec 3");
+        assert_eq!(res3.status, "succeeded");
+        assert_eq!(res3.nas_response_code.as_deref(), Some("Disconnect-ACK"));
+        assert_eq!(
+            res3.nas_response_message.as_deref(),
+            Some("Session disconnected")
+        );
+
+        server_handle.await.expect("mock NAS task");
     }
 }

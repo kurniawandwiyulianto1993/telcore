@@ -1406,6 +1406,7 @@ name = "network-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "dotenvy",
  "metrics",
  "serde",
@@ -1414,6 +1415,7 @@ dependencies = [
  "telcore-core",
  "telcore-db",
  "telcore-events",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
