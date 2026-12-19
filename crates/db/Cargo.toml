@@ -1,0 +1,17 @@
+[package]
+name = "telcore-db"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rust_decimal.workspace = true
+sqlx.workspace = true
+telcore-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
