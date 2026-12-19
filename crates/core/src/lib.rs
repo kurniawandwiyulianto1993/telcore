@@ -1,3 +1,4 @@
+pub mod accounting;
 pub mod auth;
 pub mod billing;
 pub mod branch;
@@ -9,6 +10,15 @@ pub mod rbac;
 pub mod secret;
 pub mod trace;
 
+pub use accounting::{
+    build_credit_note_journal, build_debit_note_journal, build_deposit_applied_journal,
+    build_invoice_issued_journal, build_payment_received_journal, classify_aging_bucket,
+    export_accounting_xlsx, export_ar_aging_csv, export_journals_csv, validate_journal_draft,
+    AccountingError, AgingBucket, ArAgingRow, InvoiceExportRow, JournalEntryDraft,
+    JournalExportRow, JournalLineDraft, JournalReferenceType, COA_ACCOUNTS_RECEIVABLE,
+    COA_CASH_BANK, COA_CUSTOMER_DEPOSIT, COA_DEFERRED_REVENUE, COA_SALES_RETURNS,
+    COA_SERVICE_REVENUE, COA_VAT_OUTPUT,
+};
 pub use auth::{
     generate_refresh_token, hash_password, hash_refresh_token, verify_password, AccessTokenClaims,
     AuthError, JwtService, LoginRateLimiter, RateLimitDecision,

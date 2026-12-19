@@ -4688,4 +4688,216 @@ mod tests {
         )
         .expect("valid coretax xml");
     }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn accounting_journals_reconciliation_ar_aging_and_csv_xlsx_export_http(pool: PgPool) {
+        use telcore_core::{
+            build_invoice_issued_journal, calculate_invoice_draft, hash_password,
+            resolve_billing_period, BillingCycleType, BillingModel,
+        };
+        use telcore_db::accounting::AccountingRepo;
+        use telcore_db::billing::BillingRepo;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let pw_hash = hash_password(&SecretString::new("AccPass!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "acc_auditor".to_string(),
+                email: "acc_auditor@telcore.id".to_string(),
+                password_hash: pw_hash,
+                full_name: "Accounting Auditor".to_string(),
+                role_slugs: vec!["finance_billing".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("user");
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"acc_auditor","password":"AccPass!2026"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let tok: TokenResponse = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("tok");
+        let bearer = format!("Bearer {}", tok.access_token);
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('AHP1', 'Jakarta HTTP Acc') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let cust_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customers (customer_code, customer_type, full_name, npwp, email, phone, billing_address) VALUES ('C-AHP-1', 'corporate', 'PT HTTP Acc', '0123456789012345', 'ahp@ex.com', '081233330001', 'Jl. H') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let loc_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, 'HQ', 'Jl. H') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let pkg_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile) VALUES ('PKG-AHP-1', 'Dedicated 200M', 200, 200, 'IDR', 0.0000, 500000.0000, 'gold', 'p200') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let sub_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day) VALUES ('SUB-AHP-1', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1) RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        let run_date = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).expect("mar");
+        let chunk = BillingRepo::fetch_active_billable_chunk(&pool, None, 10)
+            .await
+            .expect("chunk");
+        let period = resolve_billing_period(
+            BillingModel::Prepaid,
+            BillingCycleType::CalendarFirst,
+            chunk[0].activation_date,
+            run_date,
+        )
+        .expect("r")
+        .expect("p");
+        let draft = calculate_invoice_draft(&chunk[0], period, run_date, 14).expect("d");
+        let run = BillingRepo::create_billing_run(&pool, run_date, "trace-ahp")
+            .await
+            .expect("run");
+        BillingRepo::insert_invoices_batch(&pool, run.id, &[draft], "trace-ahp", false)
+            .await
+            .expect("ins");
+        let inv = &BillingRepo::list_invoices_for_subscription(&pool, sub_id)
+            .await
+            .expect("list")[0];
+
+        let je = build_invoice_issued_journal(
+            inv.id,
+            &inv.invoice_number,
+            cust_id,
+            Some(branch_id),
+            inv.issue_date,
+            BillingModel::Prepaid,
+            inv.total_amount,
+            Decimal::ZERO,
+            &inv.currency,
+        )
+        .expect("je");
+        AccountingRepo::post_journal_entry(&pool, &je)
+            .await
+            .expect("post");
+
+        // 1. AR Reconciliation endpoint returns 0.0000 discrepancy
+        let rec_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/accounting/reconciliation")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rec_resp.status(), StatusCode::OK);
+        let rec_json: serde_json::Value =
+            serde_json::from_slice(&rec_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(rec_json["discrepancy"], "0.0000");
+
+        // 2. AR Aging endpoint with segment & branch filter
+        let aging_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/accounting/ar-aging?as_of=2026-04-20&segment=corporate&branch_id={branch_id}"
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aging_resp.status(), StatusCode::OK);
+        let aging_json: serde_json::Value = serde_json::from_slice(
+            &aging_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(aging_json["bucket_31_60_total"], "500000.0000");
+
+        // 3. CSV export
+        let csv_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/accounting/export?format=csv")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(csv_resp.status(), StatusCode::OK);
+        let csv_bytes = csv_resp.into_body().collect().await.expect("b").to_bytes();
+        let csv_str = String::from_utf8(csv_bytes.to_vec()).expect("utf8");
+        assert!(csv_str.contains("account_code,account_name"));
+        assert!(csv_str.contains("1120,Piutang Usaha (AR)"));
+
+        // 4. XLSX export
+        let xlsx_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/accounting/export?format=xlsx")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(xlsx_resp.status(), StatusCode::OK);
+        let xlsx_bytes = xlsx_resp.into_body().collect().await.expect("b").to_bytes();
+        assert!(xlsx_bytes.starts_with(b"PK"));
+    }
 }
