@@ -49,6 +49,7 @@ pub struct AppState {
     pub metrics: PrometheusHandle,
     pub jwt: Option<JwtService>,
     pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
+    pub payment_webhook_secret: Option<SecretString>,
 }
 
 impl AppState {
@@ -64,7 +65,13 @@ impl AppState {
             metrics,
             jwt,
             rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
+            payment_webhook_secret: None,
         }
+    }
+
+    pub fn with_payment_webhook_secret(mut self, secret: SecretString) -> Self {
+        self.payment_webhook_secret = Some(secret);
+        self
     }
 }
 
@@ -3403,5 +3410,369 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(ok_trans.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn payment_webhook_signature_idempotency_and_manual_verification_http(pool: PgPool) {
+        use chrono::NaiveDate;
+        use telcore_core::{
+            calculate_invoice_draft, compute_webhook_signature, resolve_billing_period,
+        };
+        use telcore_db::billing::BillingRepo;
+
+        let wh_secret = SecretString::new("whsec_live_test_secret_999").expect("wh secret");
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('JKT-P', 'Jakarta Payment') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let pw_hash =
+            hash_password(&SecretString::new("PaymentPass#2026").expect("pw")).expect("hash");
+
+        let _finance = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "pay.finance".to_string(),
+                email: "finance-pay@telcore.local".to_string(),
+                password_hash: pw_hash.clone(),
+                full_name: "Finance Billing".to_string(),
+                role_slugs: vec!["finance_billing".to_string()],
+                branch_ids: vec![branch_id],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("finance");
+
+        let _sales = AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "pay.sales".to_string(),
+                email: "sales-pay@telcore.local".to_string(),
+                password_hash: pw_hash,
+                full_name: "Sales CS".to_string(),
+                role_slugs: vec!["sales_cs".to_string()],
+                branch_ids: vec![branch_id],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("sales");
+
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(test_jwt_service()),
+        )
+        .with_payment_webhook_secret(wh_secret.clone());
+
+        let login = |id: &str| {
+            let st = state.clone();
+            let body =
+                serde_json::json!({"identifier": id, "password": "PaymentPass#2026"}).to_string();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(body))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                serde_json::from_slice::<TokenResponse>(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tokens")
+            }
+        };
+
+        let finance_bearer = format!("Bearer {}", login("pay.finance").await.access_token);
+        let sales_bearer = format!("Bearer {}", login("pay.sales").await.access_token);
+
+        let customer_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customers (customer_code, customer_type, full_name, nik, email, phone, billing_address)
+            VALUES ('CUST-WH-01', 'residential', 'Dewi Webhook', '3174011203900088', 'dewi@example.com', '081288889999', 'Jl. Webhook 1')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("customer");
+
+        let loc_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+            VALUES ($1, $2, 'Rumah Dewi', 'Jl. Webhook 1')
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+
+        let pkg_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PKG-WH-50', 'Home 50Mbps', 50, 25, 'IDR', 0.0000, 250000.0000, 'bronze', 'prof-50m')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        let sub1_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-WH-01', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1)
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub1");
+
+        let sub2_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO subscriptions (
+                subscription_code, customer_id, service_location_id, package_id,
+                status, discount_amount, effective_date, billing_model, billing_cycle_type, billing_day
+            )
+            VALUES ('SUB-WH-02', $1, $2, $3, 'active', 0.0000, '2026-03-01T00:00:00Z', 'prepaid', 'calendar_first', 1)
+            RETURNING id
+            "#,
+        )
+        .bind(customer_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub2");
+
+        // Issue 2 invoices via BillingRepo
+        let run_date = NaiveDate::from_ymd_opt(2026, 3, 1).expect("date");
+        let chunk = BillingRepo::fetch_active_billable_chunk(&pool, None, 10)
+            .await
+            .expect("chunk");
+        let drafts: Vec<_> = chunk
+            .iter()
+            .map(|item| {
+                let period = resolve_billing_period(
+                    item.billing_model,
+                    item.billing_cycle_type,
+                    item.activation_date,
+                    run_date,
+                )
+                .expect("resolve")
+                .expect("period");
+                calculate_invoice_draft(item, period, run_date, 14).expect("draft")
+            })
+            .collect();
+        let run = BillingRepo::create_billing_run(&pool, run_date, "trace-wh-seed")
+            .await
+            .expect("run");
+        BillingRepo::insert_invoices_batch(&pool, run.id, &drafts, "trace-wh-seed", false)
+            .await
+            .expect("insert");
+
+        let inv1_id = BillingRepo::list_invoices_for_subscription(&pool, sub1_id)
+            .await
+            .expect("inv1")[0]
+            .id;
+        let inv2_id = BillingRepo::list_invoices_for_subscription(&pool, sub2_id)
+            .await
+            .expect("inv2")[0]
+            .id;
+
+        // 1. Create Dynamic VA payment channel for inv1
+        let ch_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/invoices/{inv1_id}/payment-channels"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &finance_bearer)
+                    .body(Body::from(
+                        r#"{"channel":"va_dynamic","bank_code":"BCA","provider":"xendit"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ch_resp.status(), StatusCode::CREATED);
+
+        // 2. Webhook with INVALID signature must be rejected (HTTP 401)
+        let wh_body = serde_json::json!({
+            "invoice_id": inv1_id,
+            "channel": "va_dynamic",
+            "amount": "250000.0000",
+            "currency": "IDR",
+            "idempotency_key": "wh-http-evt-001",
+            "external_reference": "PG-TX-001"
+        })
+        .to_string();
+
+        let bad_sig_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", "0000badsignature")
+                    .body(Body::from(wh_body.clone()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bad_sig_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. Webhook with VALID HMAC-SHA256 signature settles invoice & emits invoice.paid
+        let valid_sig = compute_webhook_signature(&wh_secret, wh_body.as_bytes());
+        let ok_wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", &valid_sig)
+                    .body(Body::from(wh_body.clone()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ok_wh_resp.status(), StatusCode::OK);
+        let wh_json: serde_json::Value = serde_json::from_slice(
+            &ok_wh_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(wh_json["duplicate"], false);
+        assert_eq!(wh_json["invoice_status"], "paid");
+
+        // 4. Duplicate webhook replay returns 200 with duplicate=true and zero double mutation
+        let dup_wh_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/payments")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-payment-signature", &valid_sig)
+                    .body(Body::from(wh_body))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dup_wh_resp.status(), StatusCode::OK);
+        let dup_json: serde_json::Value = serde_json::from_slice(
+            &dup_wh_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(dup_json["duplicate"], true);
+
+        // 5. Manual bank transfer submission by sales_cs -> pending_verification
+        let manual_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/invoices/{inv2_id}/manual-payments"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "amount": "250000.0000",
+                            "currency": "IDR",
+                            "bank_name": "BCA",
+                            "external_reference": "TRF-MANUAL-001",
+                            "proof_storage_key": "proofs/2026/03/trf-001.jpg",
+                            "idempotency_key": "manual-pay-001"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(manual_resp.status(), StatusCode::CREATED);
+        let manual_json: serde_json::Value = serde_json::from_slice(
+            &manual_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let manual_pay_id = manual_json["id"].as_str().expect("id").to_string();
+        assert_eq!(manual_json["status"], "pending_verification");
+
+        // 6. sales_cs CANNOT verify manual payment -> 403 Forbidden
+        let sales_verify = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/payments/{manual_pay_id}/verify"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &sales_bearer)
+                    .body(Body::from(
+                        r#"{"approve":true,"notes":"trying to self-approve"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sales_verify.status(), StatusCode::FORBIDDEN);
+
+        // 7. finance_billing verifies manual payment -> 200 OK & invoice becomes paid
+        let fin_verify = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/payments/{manual_pay_id}/verify"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::AUTHORIZATION, &finance_bearer)
+                    .body(Body::from(
+                        r#"{"approve":true,"notes":"verified mutation"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(fin_verify.status(), StatusCode::OK);
+        let verify_json: serde_json::Value = serde_json::from_slice(
+            &fin_verify
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(verify_json["invoice_status"], "paid");
     }
 }

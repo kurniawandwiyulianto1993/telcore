@@ -5,6 +5,7 @@ pub mod branches;
 pub mod catalog;
 pub mod customers;
 pub mod outbox;
+pub mod payments;
 pub mod secrets;
 
 use rust_decimal::Decimal;
