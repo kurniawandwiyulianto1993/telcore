@@ -1,3 +1,4 @@
+mod crm_pipeline;
 mod dunning;
 mod network;
 pub mod outbox_dispatcher;
@@ -432,6 +433,35 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/dunning/executions",
             get(dunning::list_dunning_executions_handler),
         )
+        .route(
+            "/api/v1/crm/coverage/odp",
+            get(crm_pipeline::check_odp_coverage_handler),
+        )
+        .route(
+            "/api/v1/crm/leads",
+            get(crm_pipeline::list_leads_handler).post(crm_pipeline::create_lead_handler),
+        )
+        .route(
+            "/api/v1/crm/leads/{id}/transition",
+            post(crm_pipeline::transition_lead_handler),
+        )
+        .route(
+            "/api/v1/crm/leads/{id}/convert",
+            post(crm_pipeline::convert_lead_handler),
+        )
+        .route(
+            "/api/v1/crm/service-changes",
+            get(crm_pipeline::list_service_changes_handler)
+                .post(crm_pipeline::submit_service_change_handler),
+        )
+        .route(
+            "/api/v1/crm/subscriptions/{subscription_id}/early-termination-penalty",
+            get(crm_pipeline::early_termination_penalty_handler),
+        )
+        .route(
+            "/api/v1/crm/baa",
+            get(crm_pipeline::list_baa_handler).post(crm_pipeline::generate_baa_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -589,6 +619,16 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/dunning/promise-to-pay")
         | ("POST", "/api/v1/dunning/run")
         | ("POST", "/api/v1/dunning/auto-resume/{subscription_id}") => Some("dunning:write"),
+        ("GET", "/api/v1/crm/coverage/odp")
+        | ("GET", "/api/v1/crm/leads")
+        | ("GET", "/api/v1/crm/service-changes")
+        | ("GET", "/api/v1/crm/subscriptions/{subscription_id}/early-termination-penalty")
+        | ("GET", "/api/v1/crm/baa") => Some("crm_lead:read"),
+        ("POST", "/api/v1/crm/leads")
+        | ("POST", "/api/v1/crm/leads/{id}/transition")
+        | ("POST", "/api/v1/crm/leads/{id}/convert") => Some("crm_lead:write"),
+        ("POST", "/api/v1/crm/service-changes") => Some("crm_service_change:write"),
+        ("POST", "/api/v1/crm/baa") => Some("crm_baa:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -6596,5 +6636,205 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(exec_resp.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn crm_lead_pipeline_odp_coverage_baa_and_auditor_rbac(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let cs_hash = hash_password(&SecretString::new("CrmCs!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "crm_cs".to_string(),
+                email: "crm_cs@telcore.local".to_string(),
+                password_hash: cs_hash,
+                full_name: "CRM Sales".to_string(),
+                role_slugs: vec!["sales_cs".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("cs");
+
+        let aud_hash = hash_password(&SecretString::new("CrmAud!2026").expect("pw")).expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "crm_aud".to_string(),
+                email: "crm_aud@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "CRM Auditor".to_string(),
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let tok: TokenResponse = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("tok");
+                format!("Bearer {}", tok.access_token)
+            }
+        };
+
+        let cs_bearer = login("crm_cs", "CrmCs!2026").await;
+        let aud_bearer = login("crm_aud", "CrmAud!2026").await;
+
+        let bid: Uuid = sqlx::query_scalar!(
+            "INSERT INTO branches (code, name) VALUES ('CRM-HTTP', 'Medan HTTP') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let pkg_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('CRM-HTTP-50', 'Fiber 50', 50, 50, 'IDR', 0, 300000, 'silver', 'prof-50m') RETURNING id"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+
+        // Auditor can check ODP coverage (200) but CANNOT create leads (403)
+        let aud_cov = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/crm/coverage/odp?lat=3.5952&lon=98.6722&max_radius_meters=500")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_cov.status(), StatusCode::OK);
+
+        let aud_create = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/crm/leads")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"full_name":"Blocked","phone":"0812000","installation_address":"Medan","branch_id":"{bid}","channel":"web"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_create.status(), StatusCode::FORBIDDEN);
+
+        // Sales CS creates lead -> transitions to qualified -> converts to pending_install subscription
+        let create_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/crm/leads")
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"full_name":"Budi Prospek","phone":"0812345000","installation_address":"Jl. Merdeka 1, Medan","branch_id":"{bid}","desired_package_id":"{pkg_id}","channel":"whatsapp"}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+        let created: serde_json::Value = serde_json::from_slice(
+            &create_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let lead_id = created["id"].as_str().expect("lead id");
+
+        let qual_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/crm/leads/{lead_id}/transition"))
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"to_status":"qualified"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(qual_resp.status(), StatusCode::OK);
+
+        let conv_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/crm/leads/{lead_id}/convert"))
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"lock_in_months":12}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(conv_resp.status(), StatusCode::CREATED);
+        let conv_json: serde_json::Value =
+            serde_json::from_slice(&conv_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(conv_json["subscription_status"], "pending_install");
+        let sub_id = conv_json["subscription_id"].as_str().expect("sub id");
+
+        // Generate BAA PDF
+        let baa_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/crm/baa")
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT, "application/pdf")
+                    .body(Body::from(format!(
+                        r#"{{"subscription_id":"{sub_id}","activation_date":"2026-12-20","technician_name":"Teknisi 1","customer_signer_name":"Budi Prospek","lock_in_months":12}}"#
+                    )))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(baa_resp.status(), StatusCode::CREATED);
+        let pdf_bytes = baa_resp.into_body().collect().await.expect("b").to_bytes();
+        assert!(pdf_bytes.starts_with(
+            b"%PDF-1.4
+"
+        ));
     }
 }
