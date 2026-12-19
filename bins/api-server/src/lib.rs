@@ -17,14 +17,15 @@ use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use telcore_core::{
-    calculate_sla_restitution, generate_refresh_token, hash_refresh_token,
-    validate_customer_identity, validate_storage_key, verify_password, verify_webhook_signature,
-    AddonKind, AdjustmentType, AuthContext, AuthzError, BranchCode, CatalogCode, ContactPerson,
-    Currency, CustomerCode, CustomerType, DppMode, JwtService, LoginRateLimiter, PaymentChannel,
-    RateLimitDecision, SecretString, SlaRestitutionInput, SlaTier, SubscriptionStatus, TaxMode,
-    TraceId, TRACE_ID_HEADER,
+    calculate_sla_restitution, export_accounting_xlsx, export_ar_aging_csv, export_journals_csv,
+    generate_refresh_token, hash_refresh_token, validate_customer_identity, validate_storage_key,
+    verify_password, verify_webhook_signature, AddonKind, AdjustmentType, AuthContext, AuthzError,
+    BranchCode, CatalogCode, ContactPerson, Currency, CustomerCode, CustomerType, DppMode,
+    JwtService, LoginRateLimiter, PaymentChannel, RateLimitDecision, SecretString,
+    SlaRestitutionInput, SlaTier, SubscriptionStatus, TaxMode, TraceId, TRACE_ID_HEADER,
 };
 use telcore_db::{
+    accounting::{AccountingRepo, ArAgingFilter},
     adjustments_tax::{
         AdjustmentRepo, CreateAdjustmentInput, DecideAdjustmentInput, TaxConfigRepo,
         UpsertTaxConfigInput,
@@ -315,6 +316,13 @@ pub fn build_router(state: AppState) -> Router {
             post(decide_billing_adjustment_handler),
         )
         .route("/api/v1/tax/coretax-export", get(export_coretax_handler))
+        .route("/api/v1/accounting/coa", get(list_coa_handler))
+        .route(
+            "/api/v1/accounting/reconciliation",
+            get(ar_reconciliation_handler),
+        )
+        .route("/api/v1/accounting/ar-aging", get(ar_aging_handler))
+        .route("/api/v1/accounting/export", get(export_accounting_handler))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -431,6 +439,10 @@ fn required_permission_for_route(
         ("POST", "/api/v1/invoices/{id}/adjustments") => Some("adjustment:write"),
         ("GET", "/api/v1/invoices/{id}/receivable") => Some("adjustment:read"),
         ("POST", "/api/v1/adjustments/{id}/decision") => Some("adjustment:approve"),
+        ("GET", "/api/v1/accounting/coa")
+        | ("GET", "/api/v1/accounting/reconciliation")
+        | ("GET", "/api/v1/accounting/ar-aging") => Some("accounting:read"),
+        ("GET", "/api/v1/accounting/export") => Some("accounting:export"),
         _ => Some("admin:unknown"),
     }
 }
@@ -2739,6 +2751,201 @@ async fn export_coretax_handler(
     {
         Ok(export) => (StatusCode::OK, Json(export)).into_response(),
         Err(err) => map_db_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArAgingQuery {
+    pub as_of: Option<NaiveDate>,
+    pub segment: Option<String>,
+    pub branch_id: Option<Uuid>,
+    pub sales_user_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AccountingExportQuery {
+    pub format: Option<String>,
+    pub dataset: Option<String>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub as_of: Option<NaiveDate>,
+}
+
+async fn list_coa_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match AccountingRepo::list_coa(pool).await {
+        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match AccountingRepo::reconcile_ar_subledger(pool).await {
+        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn ar_aging_handler(
+    State(state): State<AppState>,
+    Query(query): Query<ArAgingQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    match AccountingRepo::ar_aging_report(
+        pool,
+        ArAgingFilter {
+            as_of_date: query.as_of,
+            customer_segment: query.segment,
+            branch_id: query.branch_id,
+            sales_user_id: query.sales_user_id,
+        },
+    )
+    .await
+    {
+        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn export_accounting_handler(
+    State(state): State<AppState>,
+    Query(query): Query<AccountingExportQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let format = query
+        .format
+        .as_deref()
+        .unwrap_or("csv")
+        .trim()
+        .to_ascii_lowercase();
+    let dataset = query
+        .dataset
+        .as_deref()
+        .unwrap_or("journals")
+        .trim()
+        .to_ascii_lowercase();
+
+    match format.as_str() {
+        "csv" => {
+            if dataset == "ar_aging" {
+                let aging = match AccountingRepo::ar_aging_report(
+                    pool,
+                    ArAgingFilter {
+                        as_of_date: query.as_of,
+                        ..Default::default()
+                    },
+                )
+                .await
+                {
+                    Ok(a) => a,
+                    Err(err) => return map_db_error(err),
+                };
+                let csv = export_ar_aging_csv(&aging.rows);
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+                        (
+                            header::CONTENT_DISPOSITION,
+                            "attachment; filename=\"ar_aging.csv\"",
+                        ),
+                    ],
+                    csv,
+                )
+                    .into_response()
+            } else {
+                let journals = match AccountingRepo::list_journal_export_rows(
+                    pool,
+                    query.from_date,
+                    query.to_date,
+                )
+                .await
+                {
+                    Ok(j) => j,
+                    Err(err) => return map_db_error(err),
+                };
+                let csv = export_journals_csv(&journals);
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+                        (
+                            header::CONTENT_DISPOSITION,
+                            "attachment; filename=\"journals.csv\"",
+                        ),
+                    ],
+                    csv,
+                )
+                    .into_response()
+            }
+        }
+        "xlsx" => {
+            let journals = match AccountingRepo::list_journal_export_rows(
+                pool,
+                query.from_date,
+                query.to_date,
+            )
+            .await
+            {
+                Ok(j) => j,
+                Err(err) => return map_db_error(err),
+            };
+            let invoices = match AccountingRepo::list_invoice_export_rows(
+                pool,
+                query.from_date,
+                query.to_date,
+            )
+            .await
+            {
+                Ok(i) => i,
+                Err(err) => return map_db_error(err),
+            };
+            let aging = match AccountingRepo::ar_aging_report(
+                pool,
+                ArAgingFilter {
+                    as_of_date: query.as_of,
+                    ..Default::default()
+                },
+            )
+            .await
+            {
+                Ok(a) => a,
+                Err(err) => return map_db_error(err),
+            };
+            let bytes = export_accounting_xlsx(&journals, &invoices, &aging.rows);
+            (
+                StatusCode::OK,
+                [
+                    (
+                        header::CONTENT_TYPE,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        "attachment; filename=\"telcore_accounting_report.xlsx\"",
+                    ),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        other => error_response(
+            StatusCode::BAD_REQUEST,
+            format!("unsupported export format: {other}; expected csv or xlsx"),
+        ),
     }
 }
 

@@ -175,5 +175,5 @@ ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r, permissions p
 WHERE r.slug = 'auditor'
-  AND p.code IN ('accounting:read', 'accounting:export')
+  AND p.code = 'accounting:read'
 ON CONFLICT DO NOTHING;
