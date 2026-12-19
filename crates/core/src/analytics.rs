@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -25,8 +25,15 @@ pub enum CustomerSegmentFilter {
 
 impl CustomerSegmentFilter {
     pub fn parse(raw: Option<&str>) -> Result<Self, AnalyticsError> {
-        let _ = raw;
-        todo!("parse customer segment filter")
+        let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(Self::All);
+        };
+        match val.to_ascii_lowercase().as_str() {
+            "all" => Ok(Self::All),
+            "residential" => Ok(Self::Residential),
+            "corporate" => Ok(Self::Corporate),
+            other => Err(AnalyticsError::InvalidCustomerSegment(other.to_string())),
+        }
     }
 
     pub fn as_db_filter(self) -> Option<&'static str> {
@@ -40,46 +47,99 @@ impl CustomerSegmentFilter {
 
 pub const MAX_ANALYTICS_RANGE_DAYS: i64 = 366;
 
+fn round2(val: Decimal) -> Decimal {
+    val.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+}
+
 pub fn validate_analytics_date_range(
     period_start: NaiveDate,
     period_end: NaiveDate,
 ) -> Result<i64, AnalyticsError> {
-    let _ = (period_start, period_end);
-    todo!("validate analytics date range")
+    if period_end < period_start {
+        return Err(AnalyticsError::InvalidDateRange {
+            start: period_start,
+            end: period_end,
+        });
+    }
+    let inclusive_days = (period_end - period_start).num_days() + 1;
+    if inclusive_days > MAX_ANALYTICS_RANGE_DAYS {
+        return Err(AnalyticsError::DateRangeTooWide {
+            max_days: MAX_ANALYTICS_RANGE_DAYS,
+        });
+    }
+    Ok(inclusive_days)
 }
 
 pub fn compute_arpu(mrr: Decimal, active_customers: i64) -> Result<Decimal, AnalyticsError> {
-    let _ = (mrr, active_customers);
-    todo!("compute ARPU using exact Decimal")
+    if mrr < Decimal::ZERO {
+        return Err(AnalyticsError::NegativeInput("mrr"));
+    }
+    if active_customers < 0 {
+        return Err(AnalyticsError::NegativeInput("active_customers"));
+    }
+    if active_customers == 0 {
+        return Ok(Decimal::new(0, 2));
+    }
+    Ok(round2(mrr / Decimal::from(active_customers)))
 }
 
 pub fn compute_churn_rate_percent(
     churned_count: i64,
     active_base_count: i64,
 ) -> Result<Decimal, AnalyticsError> {
-    let _ = (churned_count, active_base_count);
-    todo!("compute churn rate percentage")
+    if churned_count < 0 {
+        return Err(AnalyticsError::NegativeInput("churned_count"));
+    }
+    if active_base_count < 0 {
+        return Err(AnalyticsError::NegativeInput("active_base_count"));
+    }
+    if active_base_count == 0 {
+        return Ok(Decimal::new(0, 2));
+    }
+    let pct =
+        (Decimal::from(churned_count) * Decimal::from(100)) / Decimal::from(active_base_count);
+    Ok(round2(pct))
 }
 
 pub fn compute_collection_ratio_percent(
     total_collected: Decimal,
     total_invoiced: Decimal,
 ) -> Result<Decimal, AnalyticsError> {
-    let _ = (total_collected, total_invoiced);
-    todo!("compute payment collection ratio percentage")
+    if total_collected < Decimal::ZERO {
+        return Err(AnalyticsError::NegativeInput("total_collected"));
+    }
+    if total_invoiced < Decimal::ZERO {
+        return Err(AnalyticsError::NegativeInput("total_invoiced"));
+    }
+    if total_invoiced == Decimal::ZERO {
+        return Ok(Decimal::new(0, 2));
+    }
+    let pct = (total_collected * Decimal::from(100)) / total_invoiced;
+    Ok(round2(pct))
 }
 
 pub fn compute_sla_compliance_percent(
     compliant_tickets: i64,
     total_tickets: i64,
 ) -> Result<Decimal, AnalyticsError> {
-    let _ = (compliant_tickets, total_tickets);
-    todo!("compute ticket SLA compliance percentage")
+    if compliant_tickets < 0 {
+        return Err(AnalyticsError::NegativeInput("compliant_tickets"));
+    }
+    if total_tickets < 0 {
+        return Err(AnalyticsError::NegativeInput("total_tickets"));
+    }
+    if total_tickets == 0 {
+        return Ok(Decimal::new(10000, 2));
+    }
+    let bounded = compliant_tickets.min(total_tickets);
+    let pct = (Decimal::from(bounded) * Decimal::from(100)) / Decimal::from(total_tickets);
+    Ok(round2(pct))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn d(s: &str) -> Decimal {
         Decimal::from_str_exact(s).unwrap()
     }

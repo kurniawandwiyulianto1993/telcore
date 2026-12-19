@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 
 const NAV_ITEMS = [
+  { to: '/analytics', label: 'Dasbor Eksekutif & KPI', perm: 'analytics:read' },
   { to: '/branches', label: 'Cabang & RBAC', perm: 'branch:read' },
   { to: '/customers', label: 'Pelanggan & Langganan', perm: 'customer:read' },
   { to: '/catalog', label: 'Katalog Paket', perm: 'package:read' },
