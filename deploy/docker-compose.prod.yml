@@ -1,0 +1,112 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-telcore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-telcore}
+    volumes:
+      - telcore_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-telcore} -d ${POSTGRES_DB:-telcore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  radius-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${RADIUS_POSTGRES_USER:-telcore_radius}
+      POSTGRES_PASSWORD: ${RADIUS_POSTGRES_PASSWORD:?RADIUS_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${RADIUS_POSTGRES_DB:-telcore_radius}
+    volumes:
+      - telcore_radius_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${RADIUS_POSTGRES_USER:-telcore_radius} -d ${RADIUS_POSTGRES_DB:-telcore_radius}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nats:
+    image: nats:2.10-alpine
+    restart: unless-stopped
+    command: ["-js", "-m", "8222", "-sd", "/data"]
+    volumes:
+      - telcore_natsdata:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: api-server
+    restart: unless-stopped
+    env_file:
+      - ../.env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      radius-postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  billing-worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: billing-worker
+    restart: unless-stopped
+    env_file:
+      - ../.env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  network-worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: network-worker
+    restart: unless-stopped
+    env_file:
+      - ../.env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      radius-postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api-server:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-80}:80"
+
+volumes:
+  telcore_pgdata:
+  telcore_radius_pgdata:
+  telcore_natsdata:
