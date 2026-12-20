@@ -13,6 +13,7 @@ dist-ssr/
 # Environment & Secrets
 .env
 .env.*
+!.env.production.example
 !.env.example
 
 # Logs
