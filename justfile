@@ -45,9 +45,14 @@ test-unit:
 test:
     cargo test --workspace
 
-# Jalankan frontend quality gates (Biome lint/format, TypeScript, Vitest, Vite build)
+# Ekspor spesifikasi OpenAPI 3.1 dari Rust (utoipa) & regenerate tipe TypeScript web/
+openapi-sync:
+    SQLX_OFFLINE=true cargo run --quiet -p api-server --bin export_openapi > web/openapi.json
+    cd web && npm run generate:api
+
+# Jalankan frontend quality gates (OpenAPI sync, Biome lint/format, TypeScript, Vitest, Vite build)
 test-web:
-    if [ -f web/package.json ]; then (cd web && npm run lint && npm run format:check && npm run typecheck && npm test -- --run && npm run build); else echo "web/ belum diinisialisasi, dilewati."; fi
+    if [ -f web/package.json ]; then (cd web && npm run check:api && npm run lint && npm run format:check && npm run typecheck && npm test -- --run && npm run build); else echo "web/ belum diinisialisasi, dilewati."; fi
 
 # Guardrail: tolak #[ignore] baru pada test Rust
 check-no-ignored-tests:

@@ -20,6 +20,7 @@ use telcore_db::{
     audit::{AuditRepo, NewAuditLog},
     billing::BillingRepo,
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
@@ -376,13 +377,13 @@ pub struct ListInvoicesQuery {
     pub limit: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct RunBillingRequest {
     pub run_date: NaiveDate,
     pub due_days: Option<u32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct RunBillingResponse {
     pub billing_run_id: Uuid,
     pub run_date: NaiveDate,
@@ -405,7 +406,18 @@ async fn list_invoices_handler(
     }
 }
 
-async fn run_billing_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/billing/run",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    request_body = RunBillingRequest,
+    responses(
+        (status = 200, description = "Recurring billing run completed", body = RunBillingResponse),
+        (status = 401, description = "Unauthorized", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn run_billing_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
     Json(req): Json<RunBillingRequest>,

@@ -11,7 +11,9 @@
     "format": "biome format --write src",
     "format:check": "biome format src",
     "preview": "vite preview",
-    "test": "vitest"
+    "test": "vitest",
+    "generate:api": "openapi-typescript openapi.json -o src/api/schema.d.ts",
+    "check:api": "node scripts/check-api-types.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -27,6 +29,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "jsdom": "^25.0.1",
+    "openapi-typescript": "7.13.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.8"

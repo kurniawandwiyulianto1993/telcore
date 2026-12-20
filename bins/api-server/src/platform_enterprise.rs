@@ -6,8 +6,9 @@ use axum::{
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::json;
-use telcore_core::{build_public_openapi_spec, ApprovalRuleStep, AuthContext, TraceId};
+use telcore_core::{ApprovalRuleStep, AuthContext, TraceId};
 use telcore_db::{
     audit::{AuditRepo, NewAuditLog},
     platform_enterprise::{
@@ -21,11 +22,12 @@ use telcore_db::{
         DecideApprovalInput, SubmitApprovalRequestInput,
     },
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{error_response, map_db_error, require_db, AppState};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct CreateLegalEntityRequest {
     pub code: String,
     pub name: String,
@@ -69,7 +71,7 @@ pub(crate) struct DecideApprovalPayload {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct CreatePublicApiKeyPayload {
     pub legal_entity_id: Uuid,
     pub name: String,
@@ -77,7 +79,7 @@ pub(crate) struct CreatePublicApiKeyPayload {
     pub scopes: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct CreateWebhookSubscriptionPayload {
     pub legal_entity_id: Uuid,
     pub name: String,
@@ -87,14 +89,14 @@ pub(crate) struct CreateWebhookSubscriptionPayload {
     pub max_attempts: Option<i32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct DispatchWebhookEventPayload {
     pub legal_entity_id: Uuid,
     pub event_type: String,
     pub payload: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct RecordWebhookAttemptPayload {
     pub http_status: Option<i32>,
     pub error_message: Option<String>,
@@ -489,10 +491,38 @@ pub(crate) async fn record_webhook_delivery_attempt_handler(
     }
 }
 
-pub(crate) async fn public_openapi_handler() -> Response {
-    (StatusCode::OK, Json(build_public_openapi_spec())).into_response()
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct PublicApiStatusResponse {
+    pub status: String,
+    pub api_key_id: Uuid,
+    pub legal_entity_id: Uuid,
+    pub entity_code: String,
+    pub name: String,
+    pub scopes: Vec<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/public/v1/openapi.json",
+    tag = "Public API",
+    responses(
+        (status = 200, description = "OpenAPI 3.1 JSON specification")
+    )
+)]
+pub(crate) async fn public_openapi_handler() -> Response {
+    (StatusCode::OK, Json(crate::openapi::openapi_spec())).into_response()
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/public/v1/status",
+    tag = "Public API",
+    security(("ApiKeyAuth" = [])),
+    responses(
+        (status = 200, description = "Validated API key and legal entity context", body = PublicApiStatusResponse),
+        (status = 401, description = "Missing, invalid, or revoked X-API-Key", body = crate::ErrorBody)
+    )
+)]
 pub(crate) async fn public_api_status_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -513,14 +543,14 @@ pub(crate) async fn public_api_status_handler(
     match verify_public_api_key(pool, raw_key).await {
         Ok(Some(verified)) => (
             StatusCode::OK,
-            Json(json!({
-                "status": "ok",
-                "api_key_id": verified.id,
-                "legal_entity_id": verified.legal_entity_id,
-                "entity_code": verified.entity_code,
-                "name": verified.name,
-                "scopes": verified.scopes,
-            })),
+            Json(PublicApiStatusResponse {
+                status: "ok".to_string(),
+                api_key_id: verified.id,
+                legal_entity_id: verified.legal_entity_id,
+                entity_code: verified.entity_code,
+                name: verified.name,
+                scopes: verified.scopes,
+            }),
         )
             .into_response(),
         Ok(None) => error_response(StatusCode::UNAUTHORIZED, "invalid or revoked X-API-Key"),

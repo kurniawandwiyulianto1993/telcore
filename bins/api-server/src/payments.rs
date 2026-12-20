@@ -17,6 +17,7 @@ use telcore_db::{
         GatewayWebhookSettlementInput, PaymentRepo, VerifyManualPaymentInput,
     },
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
@@ -45,7 +46,7 @@ pub(crate) fn protected_router(state: &AppState) -> Router<AppState> {
         )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreatePaymentChannelRequest {
     pub channel: String,
     pub bank_code: Option<String>,
@@ -53,7 +54,7 @@ pub struct CreatePaymentChannelRequest {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct PaymentWebhookPayload {
     pub invoice_id: Uuid,
     pub channel: String,
@@ -63,7 +64,7 @@ pub struct PaymentWebhookPayload {
     pub external_reference: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateManualPaymentRequest {
     pub amount: Decimal,
     pub currency: String,
@@ -73,7 +74,7 @@ pub struct CreateManualPaymentRequest {
     pub idempotency_key: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct VerifyManualPaymentRequest {
     pub approve: bool,
     pub notes: Option<String>,
@@ -86,7 +87,19 @@ pub struct CustomerDepositResponse {
     pub ledger: Vec<CustomerDepositLedgerRecord>,
 }
 
-async fn create_payment_channel_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/invoices/{id}/payment-channels",
+    tag = "Payments",
+    security(("BearerAuth" = [])),
+    params(("id" = Uuid, Path, description = "Invoice UUID")),
+    request_body = CreatePaymentChannelRequest,
+    responses(
+        (status = 201, description = "Payment channel created"),
+        (status = 400, description = "Invalid payment channel request", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn create_payment_channel_handler(
     State(state): State<AppState>,
     Path(invoice_id): Path<Uuid>,
     Json(payload): Json<CreatePaymentChannelRequest>,
@@ -189,7 +202,19 @@ async fn payment_webhook_handler(
     }
 }
 
-async fn create_manual_payment_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/invoices/{id}/manual-payments",
+    tag = "Payments",
+    security(("BearerAuth" = [])),
+    params(("id" = Uuid, Path, description = "Invoice UUID")),
+    request_body = CreateManualPaymentRequest,
+    responses(
+        (status = 201, description = "Manual payment recorded"),
+        (status = 400, description = "Invalid manual payment request", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn create_manual_payment_handler(
     State(state): State<AppState>,
     Path(invoice_id): Path<Uuid>,
     Json(payload): Json<CreateManualPaymentRequest>,

@@ -16,6 +16,7 @@ use telcore_db::{
     auth::{AuthRepo, RefreshRotationOutcome},
     outbox::OutboxRepo,
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
@@ -51,13 +52,13 @@ pub(crate) fn protected_router(state: &AppState) -> Router<AppState> {
         )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct LoginRequest {
     pub identifier: String,
     pub password: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct TokenResponse {
     pub token_type: String,
     pub access_token: String,
@@ -67,17 +68,28 @@ pub struct TokenResponse {
     pub mfa_enrollment_required: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
-#[derive(Debug, Serialize)]
-struct ForceLogoutResponse {
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct ForceLogoutResponse {
     revoked_sessions: u64,
 }
 
-async fn login_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/login",
+    tag = "Auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Authenticated token pair", body = TokenResponse),
+        (status = 401, description = "Invalid credentials", body = crate::ErrorBody),
+        (status = 429, description = "Rate limit exceeded", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn login_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<LoginRequest>,
@@ -227,7 +239,17 @@ async fn login_handler(
         .into_response()
 }
 
-async fn refresh_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/refresh",
+    tag = "Auth",
+    request_body = RefreshRequest,
+    responses(
+        (status = 200, description = "Rotated token pair", body = TokenResponse),
+        (status = 401, description = "Invalid or reused refresh token", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn refresh_handler(
     State(state): State<AppState>,
     Json(payload): Json<RefreshRequest>,
 ) -> Response {
@@ -301,7 +323,7 @@ async fn refresh_handler(
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AuthProfileResponse {
     pub user_id: Uuid,
     pub username: String,
@@ -311,7 +333,17 @@ pub struct AuthProfileResponse {
     pub all_branches: bool,
 }
 
-async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl IntoResponse {
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/me",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Authenticated user profile with RBAC permissions and branch scope", body = AuthProfileResponse),
+        (status = 401, description = "Unauthorized", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl IntoResponse {
     let profile = AuthProfileResponse {
         user_id: auth.user_id,
         username: auth.username,
@@ -323,7 +355,17 @@ async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl IntoRespons
     (StatusCode::OK, Json(profile))
 }
 
-async fn logout_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 204, description = "Session revoked"),
+        (status = 401, description = "Unauthorized", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn logout_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
 ) -> Response {
