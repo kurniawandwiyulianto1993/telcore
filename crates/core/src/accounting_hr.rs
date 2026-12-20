@@ -65,38 +65,164 @@ pub struct PayrollRecapSummary {
 }
 
 pub fn validate_manual_journal_lines(
-    _lines: &[ManualJournalLineInput],
+    lines: &[ManualJournalLineInput],
 ) -> Result<Decimal, AccountingHrError> {
-    Err(AccountingHrError::Validation("not implemented".into()))
+    if lines.len() < 2 {
+        return Err(AccountingHrError::Validation(
+            "jurnal umum wajib memiliki minimal 2 baris".into(),
+        ));
+    }
+
+    let mut sum_debit = Decimal::ZERO;
+    let mut sum_credit = Decimal::ZERO;
+
+    for line in lines {
+        if line.account_code.trim().is_empty() {
+            return Err(AccountingHrError::Validation(
+                "account_code wajib diisi".into(),
+            ));
+        }
+        let valid_debit = line.debit > Decimal::ZERO && line.credit == Decimal::ZERO;
+        let valid_credit = line.credit > Decimal::ZERO && line.debit == Decimal::ZERO;
+        if !(valid_debit || valid_credit) {
+            return Err(AccountingHrError::Validation(
+                "setiap baris jurnal harus tepat satu sisi debit > 0 atau credit > 0".into(),
+            ));
+        }
+        sum_debit += line.debit;
+        sum_credit += line.credit;
+    }
+
+    if sum_debit <= Decimal::ZERO || sum_debit != sum_credit {
+        return Err(AccountingHrError::Validation(format!(
+            "jurnal tidak seimbang: debit={sum_debit}, credit={sum_credit}"
+        )));
+    }
+    Ok(sum_debit)
 }
 
-pub fn build_financial_statements(_rows: &[AccountBalanceRow]) -> FinancialStatements {
+pub fn build_financial_statements(rows: &[AccountBalanceRow]) -> FinancialStatements {
+    let mut total_assets = Decimal::ZERO;
+    let mut total_liabilities = Decimal::ZERO;
+    let mut total_equity_before_income = Decimal::ZERO;
+    let mut total_revenue = Decimal::ZERO;
+    let mut total_expenses = Decimal::ZERO;
+    let mut net_cash_flow = Decimal::ZERO;
+
+    for row in rows {
+        let debit_net = row.total_debit - row.total_credit;
+        let credit_net = row.total_credit - row.total_debit;
+
+        match row.category.as_str() {
+            "asset" => {
+                // Both normal debit assets (1110, 1210) and contra-assets (1290) contribute via (debit - credit)
+                total_assets += debit_net;
+                if row.account_code.starts_with("111") {
+                    net_cash_flow += debit_net;
+                }
+            }
+            "liability" => {
+                total_liabilities += credit_net;
+            }
+            "equity" => {
+                total_equity_before_income += credit_net;
+            }
+            "revenue" => {
+                total_revenue += credit_net;
+            }
+            "contra_revenue" => {
+                total_revenue -= debit_net;
+            }
+            "expense" => {
+                total_expenses += debit_net;
+            }
+            _ => {}
+        }
+    }
+
+    let net_income = total_revenue - total_expenses;
+    let total_equity = total_equity_before_income + net_income;
+    let balance_sheet_balanced = total_assets == (total_liabilities + total_equity);
+
     FinancialStatements {
-        total_assets: Decimal::ZERO,
-        total_liabilities: Decimal::ZERO,
-        total_equity_before_income: Decimal::ZERO,
-        net_income: Decimal::ZERO,
-        total_equity: Decimal::ZERO,
-        balance_sheet_balanced: false,
-        total_revenue: Decimal::ZERO,
-        total_expenses: Decimal::ZERO,
-        net_cash_flow: Decimal::ZERO,
+        total_assets: total_assets.round_dp(2),
+        total_liabilities: total_liabilities.round_dp(2),
+        total_equity_before_income: total_equity_before_income.round_dp(2),
+        net_income: net_income.round_dp(2),
+        total_equity: total_equity.round_dp(2),
+        balance_sheet_balanced,
+        total_revenue: total_revenue.round_dp(2),
+        total_expenses: total_expenses.round_dp(2),
+        net_cash_flow: net_cash_flow.round_dp(2),
     }
 }
 
 pub fn calculate_monthly_straight_line_depreciation(
-    _acquisition_cost: Decimal,
-    _salvage_value: Decimal,
-    _useful_life_months: i32,
-    _current_accumulated: Decimal,
+    acquisition_cost: Decimal,
+    salvage_value: Decimal,
+    useful_life_months: i32,
+    current_accumulated: Decimal,
 ) -> Result<MonthlyDepreciationResult, AccountingHrError> {
-    Err(AccountingHrError::Validation("not implemented".into()))
+    if acquisition_cost <= Decimal::ZERO
+        || salvage_value < Decimal::ZERO
+        || salvage_value > acquisition_cost
+        || useful_life_months <= 0
+        || current_accumulated < Decimal::ZERO
+    {
+        return Err(AccountingHrError::Validation(
+            "parameter penyusutan aset tetap tidak valid".into(),
+        ));
+    }
+
+    let depreciable_base = acquisition_cost - salvage_value;
+    let remaining = (depreciable_base - current_accumulated).max(Decimal::ZERO);
+    if remaining == Decimal::ZERO {
+        return Ok(MonthlyDepreciationResult {
+            monthly_amount: Decimal::ZERO,
+            new_accumulated_depreciation: current_accumulated.round_dp(2),
+            new_net_book_value: (acquisition_cost - current_accumulated).round_dp(2),
+            fully_depreciated: true,
+        });
+    }
+
+    let raw_monthly = (depreciable_base / Decimal::from(useful_life_months)).round_dp(2);
+    let monthly_amount = raw_monthly.min(remaining).round_dp(2);
+    let new_accumulated = (current_accumulated + monthly_amount).round_dp(2);
+    let new_nbv = (acquisition_cost - new_accumulated).round_dp(2);
+
+    Ok(MonthlyDepreciationResult {
+        monthly_amount,
+        new_accumulated_depreciation: new_accumulated,
+        new_net_book_value: new_nbv,
+        fully_depreciated: new_accumulated >= depreciable_base,
+    })
 }
 
 pub fn calculate_employee_payroll_input(
-    _input: &PayrollRecapInput,
+    input: &PayrollRecapInput,
 ) -> Result<PayrollRecapSummary, AccountingHrError> {
-    Err(AccountingHrError::Validation("not implemented".into()))
+    if input.base_salary < Decimal::ZERO
+        || input.overtime_hours < Decimal::ZERO
+        || input.hourly_overtime_rate < Decimal::ZERO
+        || input.psb_installations_count < 0
+        || input.psb_incentive_rate < Decimal::ZERO
+    {
+        return Err(AccountingHrError::Validation(
+            "komponen gaji/lembur/insentif tidak boleh negatif".into(),
+        ));
+    }
+
+    let overtime_pay = (input.overtime_hours * input.hourly_overtime_rate).round_dp(2);
+    let installation_incentive =
+        (Decimal::from(input.psb_installations_count) * input.psb_incentive_rate).round_dp(2);
+    let gross_pay = (input.base_salary + overtime_pay + installation_incentive).round_dp(2);
+
+    Ok(PayrollRecapSummary {
+        base_salary: input.base_salary.round_dp(2),
+        overtime_pay,
+        installation_incentive,
+        gross_pay,
+    })
 }
 
 #[cfg(test)]
@@ -211,10 +337,6 @@ mod tests {
         ];
 
         let st = build_financial_statements(&rows);
-        // Assets = 55M (cash) + 12M (FA) - 1M (accum dep) = 66M
-        // Liabilities = 12M
-        // Net Income = 10M - 6M = 4M
-        // Equity = 50M + 4M = 54M -> Liabilities + Equity = 66M == Assets
         assert_eq!(st.total_assets, Decimal::from(66_000_000));
         assert_eq!(st.total_liabilities, Decimal::from(12_000_000));
         assert_eq!(st.net_income, Decimal::from(4_000_000));

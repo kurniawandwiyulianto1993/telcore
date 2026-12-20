@@ -1,4 +1,5 @@
 pub mod accounting;
+pub mod accounting_hr;
 pub mod analytics;
 
 pub use analytics::{
