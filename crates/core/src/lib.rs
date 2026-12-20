@@ -137,6 +137,6 @@ pub use inventory_advanced::{
     build_stock_opname_adjustment_journal, compute_stock_opname_variance,
     compute_vendor_lead_time_days, evaluate_reorder_point, evaluate_three_way_match,
     evaluate_warranty_status, validate_rma_transition, InventoryAdvancedError,
-    ReorderAlertProposal, RmaStatus, StockOpnameVariance, ThreeWayMatchResult,
-    ThreeWayMatchStatus, WarrantyStatus, COA_INVENTORY_OPNAME_VARIANCE,
+    ReorderAlertProposal, RmaStatus, StockOpnameVariance, ThreeWayMatchResult, ThreeWayMatchStatus,
+    WarrantyStatus, COA_INVENTORY_OPNAME_VARIANCE,
 };
