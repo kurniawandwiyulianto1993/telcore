@@ -17,6 +17,7 @@ pub mod monitoring_outage;
 pub mod network;
 pub mod olt;
 pub mod outbox;
+pub mod platform_enterprise;
 pub mod procurement;
 pub mod radius;
 pub mod rbac;
@@ -148,4 +149,11 @@ pub use inventory_advanced::{
     evaluate_warranty_status, validate_rma_transition, InventoryAdvancedError,
     ReorderAlertProposal, RmaStatus, StockOpnameVariance, ThreeWayMatchResult, ThreeWayMatchStatus,
     WarrantyStatus, COA_INVENTORY_OPNAME_VARIANCE,
+};
+pub use platform_enterprise::{
+    advance_approval_step, build_public_openapi_spec, compute_webhook_retry_backoff,
+    evaluate_approval_workflow, format_entity_invoice_number, generate_public_api_key,
+    hash_public_api_key, normalize_entity_code, normalize_entity_npwp, sign_outbound_webhook,
+    verify_outbound_webhook_signature, ApprovalEvaluation, ApprovalRequestStatus,
+    ApprovalResourceType, ApprovalRuleStep, EntityKind, GeneratedApiKey, PlatformEnterpriseError,
 };
