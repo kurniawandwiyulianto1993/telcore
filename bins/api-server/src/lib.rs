@@ -1,3 +1,4 @@
+mod analytics;
 mod crm_pipeline;
 mod dunning;
 mod field_service;
@@ -588,6 +589,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/field-service/work-orders/{id}/complete-replacement",
             post(field_service::complete_replacement_work_order_handler),
         )
+        .route(
+            "/api/v1/analytics/executive-kpis",
+            get(analytics::get_executive_kpis_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -792,6 +797,7 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/ticketing/tickets/{id}/comments")
         | ("POST", "/api/v1/ticketing/tickets/{id}/attachments") => Some("ticketing:write"),
         ("GET", "/api/v1/field-service/work-orders") => Some("field_service:read"),
+        ("GET", "/api/v1/analytics/executive-kpis") => Some("analytics:read"),
         ("POST", "/api/v1/field-service/work-orders")
         | ("POST", "/api/v1/field-service/work-orders/{id}/accept")
         | ("POST", "/api/v1/field-service/work-orders/{id}/checkin")
@@ -8019,5 +8025,158 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(ci.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn executive_analytics_kpis_http_filters_branch_scope_and_rbac(pool: PgPool) {
+        let jwt = JwtService::new(
+            SecretString::new("analytics-test-secret-0123456789".to_string()).expect("secret"),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let bid_a = Uuid::new_v4();
+        let bid_b = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO branches (id, code, name, is_active) VALUES ($1, 'ANHA', 'Branch A', true), ($2, 'ANHB', 'Branch B', true)",
+        )
+        .bind(bid_a)
+        .bind(bid_b)
+        .execute(&pool)
+        .await
+        .expect("branches");
+
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("Pass12345!".to_string()).expect("pw"))
+                .expect("hash");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "an_auditor".into(),
+                email: "an_auditor@telcore.local".into(),
+                password_hash: pw_hash.clone(),
+                full_name: "Auditor Analytics".into(),
+                role_slugs: vec!["auditor".into()],
+                branch_ids: vec![bid_a],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("auditor");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "an_tech".into(),
+                email: "an_tech@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Field Tech".into(),
+                role_slugs: vec!["field_technician".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("tech");
+
+        let login = |u: &str| {
+            let st = state.clone();
+            let u = u.to_string();
+            async move {
+                let r = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{u}","password":"Pass12345!"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(r.status(), StatusCode::OK);
+                let body: serde_json::Value =
+                    serde_json::from_slice(&r.into_body().collect().await.expect("b").to_bytes())
+                        .expect("json");
+                format!("Bearer {}", body["access_token"].as_str().expect("tok"))
+            }
+        };
+
+        let aud_bearer = login("an_auditor").await;
+        let tech_bearer = login("an_tech").await;
+
+        // Field technician without analytics:read gets 403
+        let tech_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/analytics/executive-kpis")
+                    .header(header::AUTHORIZATION, &tech_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(tech_resp.status(), StatusCode::FORBIDDEN);
+
+        // Auditor scoped to bid_a cannot query bid_b (403)
+        let forbidden_branch = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/analytics/executive-kpis?branch_id={bid_b}"
+                    ))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(forbidden_branch.status(), StatusCode::FORBIDDEN);
+
+        // Invalid customer_segment gets 400
+        let bad_seg = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/analytics/executive-kpis?customer_segment=unknown")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bad_seg.status(), StatusCode::BAD_REQUEST);
+
+        // Auditor scoped to bid_a gets 200 with valid KPI payload and only bid_a in branch_breakdown
+        let ok_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/analytics/executive-kpis?branch_id={bid_a}&customer_segment=residential"
+                    ))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+        let kpi: serde_json::Value =
+            serde_json::from_slice(&ok_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(kpi["customer_segment"], "residential");
+        assert_eq!(kpi["currency"], "IDR");
+        assert_eq!(kpi["branch_breakdown"].as_array().expect("arr").len(), 1);
+        assert!(kpi["query_duration_ms"].as_i64().unwrap_or(999) < 200);
     }
 }

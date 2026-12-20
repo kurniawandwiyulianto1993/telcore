@@ -8,6 +8,7 @@ import { BillingPage } from './pages/BillingPage';
 import { BranchesPage } from './pages/BranchesPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CustomersPage } from './pages/CustomersPage';
+import { ExecutiveDashboardPage } from './pages/ExecutiveDashboardPage';
 import { ExportsPage } from './pages/ExportsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NetworkIpamPage } from './pages/NetworkIpamPage';
@@ -35,6 +36,7 @@ export function App({ fetchImpl }: AppProps): React.ReactElement {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<ProtectedShell />}>
+          <Route path="/analytics" element={<ExecutiveDashboardPage />} />
           <Route path="/branches" element={<BranchesPage />} />
           <Route path="/customers" element={<CustomersPage />} />
           <Route path="/catalog" element={<CatalogPage />} />

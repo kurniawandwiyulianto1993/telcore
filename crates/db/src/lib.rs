@@ -1,4 +1,10 @@
 pub mod accounting;
+pub mod analytics;
+
+pub use analytics::{
+    get_executive_kpis, BranchKpiBreakdown, ExecutiveKpiQuery, ExecutiveKpiReport,
+    SegmentKpiBreakdown,
+};
 pub mod adjustments_tax;
 pub mod audit;
 pub mod auth;
