@@ -139,6 +139,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check OpenAPI TypeScript sync
+        run: npm run check:api
+
       - name: Lint (Biome)
         run: npm run lint
 

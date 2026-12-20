@@ -13,6 +13,7 @@ use telcore_db::{
     outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
@@ -49,7 +50,7 @@ pub(crate) fn router(state: &AppState) -> Router<AppState> {
         )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateBranchRequest {
     pub code: String,
     pub name: String,
@@ -57,7 +58,7 @@ pub struct CreateBranchRequest {
     pub address: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateBranchRequest {
     pub code: Option<String>,
     pub name: Option<String>,
@@ -71,7 +72,19 @@ pub struct ListBranchesQuery {
     pub active: Option<bool>,
 }
 
-async fn create_branch_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/branches",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    request_body = CreateBranchRequest,
+    responses(
+        (status = 201, description = "Branch created"),
+        (status = 400, description = "Invalid branch payload", body = crate::ErrorBody),
+        (status = 401, description = "Unauthorized", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn create_branch_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -154,7 +167,17 @@ async fn create_branch_handler(
     (StatusCode::CREATED, Json(branch)).into_response()
 }
 
-async fn list_branches_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/branches",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List of branches visible to caller"),
+        (status = 401, description = "Unauthorized", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn list_branches_handler(
     State(state): State<AppState>,
     auth_ctx: Option<Extension<AuthContext>>,
     Query(query): Query<ListBranchesQuery>,

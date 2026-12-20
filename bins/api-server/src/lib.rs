@@ -17,6 +17,7 @@ mod mfa_sso;
 mod monitoring_outage;
 mod network;
 mod olt;
+pub mod openapi;
 mod ops_advanced;
 pub mod outbox_dispatcher;
 mod payments;
@@ -49,6 +50,7 @@ use telcore_core::{
 use telcore_db::{radius::RadiusPools, DbError};
 use telcore_events::JetStreamBus;
 use tracing::Instrument;
+use utoipa::ToSchema;
 
 pub(crate) const REFRESH_TOKEN_TTL_DAYS: i64 = 7;
 
@@ -159,21 +161,21 @@ impl ApiConfig {
     }
 }
 
-#[derive(Debug, Serialize)]
-struct HealthResponse {
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct HealthResponse {
     status: &'static str,
     service: &'static str,
     checks: HealthChecks,
 }
 
-#[derive(Debug, Serialize)]
-struct HealthChecks {
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct HealthChecks {
     postgres: &'static str,
     nats: &'static str,
 }
 
-#[derive(Debug, Serialize)]
-struct ErrorBody {
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct ErrorBody {
     error: String,
 }
 
@@ -275,7 +277,16 @@ async fn trace_and_metrics_middleware(mut req: Request, next: Next) -> Response 
     response
 }
 
-async fn healthz_handler(State(state): State<AppState>) -> impl IntoResponse {
+#[utoipa::path(
+    get,
+    path = "/healthz",
+    tag = "System",
+    responses(
+        (status = 200, description = "Service healthy", body = HealthResponse),
+        (status = 503, description = "Service degraded", body = HealthResponse)
+    )
+)]
+pub(crate) async fn healthz_handler(State(state): State<AppState>) -> impl IntoResponse {
     let pg_ok = match &state.db {
         Some(pool) => telcore_db::health_check(pool).await.is_ok(),
         None => true,

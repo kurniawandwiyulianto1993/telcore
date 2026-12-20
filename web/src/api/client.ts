@@ -1,18 +1,10 @@
-export interface TokenPairResponse {
-  token_type: string;
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-}
+import type { components } from './schema';
 
-export interface UserProfile {
-  user_id: string;
-  username: string;
-  roles: string[];
-  permissions: string[];
-  branch_ids: string[];
-  all_branches: boolean;
-}
+export type TokenPairResponse = components['schemas']['TokenResponse'];
+export type UserProfile = components['schemas']['AuthProfileResponse'];
+export type ErrorBody = components['schemas']['ErrorBody'];
+export type HealthResponse = components['schemas']['HealthResponse'];
+export type PublicApiStatusResponse = components['schemas']['PublicApiStatusResponse'];
 
 export interface TelcoreApiClientOptions {
   baseUrl?: string;

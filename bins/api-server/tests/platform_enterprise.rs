@@ -812,6 +812,10 @@ async fn platform_multi_entity_approval_api_keys_and_webhooks_http_e2e(pool: PgP
     )
     .expect("spec");
     assert_eq!(spec["openapi"], "3.1.0");
+    assert!(spec["components"]["schemas"]["PublicApiStatusResponse"].is_object());
+    assert!(spec["components"]["schemas"]["TokenResponse"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/login"].is_object());
+    assert!(spec["webhooks"]["customer.activated"].is_object());
 
     let key_resp = build_router(state.clone())
         .oneshot(
