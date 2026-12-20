@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO sla_holidays (holiday_date, description)\n        VALUES ($1, $2)\n        ON CONFLICT (holiday_date) DO UPDATE SET description = EXCLUDED.description\n        RETURNING holiday_date, description, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holiday_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 1,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c3939e63b472a45df7211bc18a147497ee1204dc63fc9be39cceecda6b2e778a"
+}

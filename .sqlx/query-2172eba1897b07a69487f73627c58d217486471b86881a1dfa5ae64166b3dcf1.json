@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                entry_number,\n                entry_date,\n                reference_type,\n                reference_id,\n                customer_id,\n                branch_id,\n                currency,\n                description,\n                total_debit,\n                total_credit,\n                idempotency_key,\n                created_at\n            FROM journal_entries\n            WHERE idempotency_key = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "entry_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "reference_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "reference_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "total_debit",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "total_credit",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 11,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2172eba1897b07a69487f73627c58d217486471b86881a1dfa5ae64166b3dcf1"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)\n               VALUES ($1, 'residential', 'Budi AAA', '08123456789', 'Jakarta') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0c1c57509db186a318222434ac1872f552b053fe0225f740aa3212aa82226f06"
+}

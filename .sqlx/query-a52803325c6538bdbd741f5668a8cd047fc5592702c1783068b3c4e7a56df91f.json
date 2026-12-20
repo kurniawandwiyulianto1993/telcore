@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO odp_boxes (\n            odc_id, code, name, splitter_ratio, port_capacity, latitude, longitude, address\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING\n            id, odc_id, code, name, splitter_ratio, port_capacity,\n            latitude, longitude, address, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "odc_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "splitter_ratio",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "port_capacity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "latitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "longitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Numeric",
+        "Numeric",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "a52803325c6538bdbd741f5668a8cd047fc5592702c1783068b3c4e7a56df91f"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO invoice_sequences (branch_id, period_ym, last_seq)\n            VALUES ($1, $2, $3)\n            ON CONFLICT (branch_id, period_ym)\n            DO UPDATE SET\n                last_seq = invoice_sequences.last_seq + EXCLUDED.last_seq,\n                updated_at = NOW()\n            RETURNING last_seq\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_seq",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bpchar",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "61b08eeba8674500f87081f3e73743a8a372761eba1807ce840463035e9b5e08"
+}

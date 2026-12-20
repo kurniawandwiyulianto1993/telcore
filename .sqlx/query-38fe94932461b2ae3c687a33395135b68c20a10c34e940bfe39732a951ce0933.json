@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)\n                   VALUES ($1, $2, $3, $4, 'active') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "38fe94932461b2ae3c687a33395135b68c20a10c34e940bfe39732a951ce0933"
+}

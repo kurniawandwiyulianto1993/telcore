@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO billing_runs (run_date, trace_id, status)\n            VALUES ($1, $2, 'running')\n            RETURNING\n                id,\n                run_date,\n                trace_id,\n                status,\n                eligible_count,\n                created_count,\n                skipped_duplicate_count,\n                started_at,\n                completed_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "run_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 2,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "eligible_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "skipped_duplicate_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ec7ab29b0ce014a22a110ae21943d7f8e128ef8d6701e1d5c142ced4b91d3b94"
+}

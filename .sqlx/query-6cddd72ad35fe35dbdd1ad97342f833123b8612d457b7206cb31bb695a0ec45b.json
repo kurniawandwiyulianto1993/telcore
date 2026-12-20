@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, device_id, from_status, to_status, from_warehouse_id, to_warehouse_id,\n            from_subscription_id, to_subscription_id, technician_id, notes, actor_id,\n            trace_id, created_at\n        FROM serialized_device_history\n        WHERE device_id = $1\n        ORDER BY created_at ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "from_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "to_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "from_warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "to_warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "from_subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "to_subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "technician_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "actor_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6cddd72ad35fe35dbdd1ad97342f833123b8612d457b7206cb31bb695a0ec45b"
+}

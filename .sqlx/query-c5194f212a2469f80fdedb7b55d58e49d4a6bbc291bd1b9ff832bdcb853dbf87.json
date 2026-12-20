@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO inventory_stock_ledger (\n            item_id, movement_kind, to_warehouse_id, quantity, unit_cost,\n            total_value, journal_entry_id, notes, actor_id, trace_id\n        )\n        VALUES ($1, 'inbound', $2, $3, $4, $5, $6, $7, $8, $9)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5194f212a2469f80fdedb7b55d58e49d4a6bbc291bd1b9ff832bdcb853dbf87"
+}

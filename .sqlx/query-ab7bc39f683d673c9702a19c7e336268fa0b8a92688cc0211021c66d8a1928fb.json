@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)\n             VALUES ('CUST-DSM-1', 'residential', 'Pelanggan Terminasi', '081299990000', 'Jl. Merdeka 10') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ab7bc39f683d673c9702a19c7e336268fa0b8a92688cc0211021c66d8a1928fb"
+}

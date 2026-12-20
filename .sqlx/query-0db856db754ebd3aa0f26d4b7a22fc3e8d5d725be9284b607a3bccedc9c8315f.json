@@ -1,0 +1,138 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO service_change_requests (\n            subscription_id, change_type, effective_mode, from_package_id, to_package_id,\n            prorata_delta_amount, new_address, new_latitude, new_longitude,\n            suspend_start_date, suspend_end_date, status, reason, requested_by, request_id\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)\n        RETURNING\n            id, subscription_id, change_type, effective_mode, from_package_id, to_package_id,\n            prorata_delta_amount, new_address, new_latitude, new_longitude,\n            suspend_start_date, suspend_end_date, status, reason, requested_by, request_id,\n            created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "change_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "effective_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "from_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "to_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "prorata_delta_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "new_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "new_latitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "new_longitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "suspend_start_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 11,
+        "name": "suspend_end_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 12,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "requested_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 15,
+        "name": "request_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 17,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Text",
+        "Numeric",
+        "Numeric",
+        "Date",
+        "Date",
+        "Varchar",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0db856db754ebd3aa0f26d4b7a22fc3e8d5d725be9284b607a3bccedc9c8315f"
+}

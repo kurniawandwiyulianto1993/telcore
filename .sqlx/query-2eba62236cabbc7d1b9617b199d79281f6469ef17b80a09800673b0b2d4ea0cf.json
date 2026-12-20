@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE promise_to_pay\n        SET status = 'expired', updated_at = NOW()\n        WHERE status = 'active'\n          AND promised_until < $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2eba62236cabbc7d1b9617b199d79281f6469ef17b80a09800673b0b2d4ea0cf"
+}

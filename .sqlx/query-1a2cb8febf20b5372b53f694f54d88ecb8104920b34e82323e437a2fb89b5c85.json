@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE subscriptions\n                SET otc_billed = TRUE,\n                    updated_at = NOW()\n                WHERE id = ANY($1::uuid[])\n                  AND otc_billed = FALSE\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a2cb8febf20b5372b53f694f54d88ecb8104920b34e82323e437a2fb89b5c85"
+}

@@ -1,0 +1,178 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                invoice_number,\n                billing_run_id,\n                branch_id,\n                subscription_id,\n                customer_id,\n                idempotency_key,\n                billing_model,\n                billing_cycle_type,\n                period_start,\n                period_end,\n                issue_date,\n                due_date,\n                currency,\n                subtotal_amount,\n                discount_amount,\n                total_amount,\n                paid_amount,\n                deposit_applied_amount,\n                status,\n                is_prorated,\n                billable_days,\n                cycle_days,\n                pdf_storage_key,\n                pdf_generated_at,\n                created_at,\n                updated_at\n            FROM invoices\n            ORDER BY issue_date DESC, created_at DESC\n            LIMIT $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "billing_run_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "billing_model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "billing_cycle_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "period_start",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 10,
+        "name": "period_end",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 11,
+        "name": "issue_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 12,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 13,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 14,
+        "name": "subtotal_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 15,
+        "name": "discount_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 16,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 17,
+        "name": "paid_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 18,
+        "name": "deposit_applied_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 19,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 20,
+        "name": "is_prorated",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 21,
+        "name": "billable_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 22,
+        "name": "cycle_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 23,
+        "name": "pdf_storage_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 24,
+        "name": "pdf_generated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 25,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 26,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ecb081aab34550185d7d65a43459982d1b519573855396f25185be2a1b48059e"
+}

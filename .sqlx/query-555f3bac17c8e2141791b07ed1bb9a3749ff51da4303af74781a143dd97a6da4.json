@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                s.id AS subscription_id,\n                s.customer_id,\n                s.billing_model,\n                s.billing_cycle_type,\n                s.effective_date,\n                s.discount_amount,\n                s.otc_billed,\n                p.name AS package_name,\n                p.currency,\n                p.mrc_amount AS package_mrc,\n                p.otc_amount AS package_otc\n            FROM subscriptions s\n            INNER JOIN service_packages p ON p.id = s.package_id\n            WHERE s.status = 'active'\n              AND ($1::uuid IS NULL OR s.id > $1)\n            ORDER BY s.id ASC\n            LIMIT $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "billing_model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "billing_cycle_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "effective_date",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "discount_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "otc_billed",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "package_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "package_mrc",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "package_otc",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "555f3bac17c8e2141791b07ed1bb9a3749ff51da4303af74781a143dd97a6da4"
+}

@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            a.username,\n            a.access_method,\n            a.isolation_group,\n            s.status AS subscription_status,\n            p.download_mbps,\n            p.upload_mbps,\n            p.radius_profile\n        FROM subscription_radius_accounts a\n        JOIN subscriptions s ON s.id = a.subscription_id\n        JOIN service_packages p ON p.id = s.package_id\n        WHERE a.subscription_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "access_method",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "isolation_group",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "subscription_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "download_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "upload_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "radius_profile",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a68114179a051164d83cb7c7b73aa49f7f7f139ef399ad34d116f415478bf695"
+}

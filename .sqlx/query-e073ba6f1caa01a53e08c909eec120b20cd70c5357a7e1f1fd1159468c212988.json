@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO inventory_stock_ledger (\n            item_id, movement_kind, from_warehouse_id, to_warehouse_id,\n            quantity, unit_cost, total_value, subscription_id, journal_entry_id,\n            notes, actor_id, trace_id\n        )\n        VALUES ($1, 'consume', $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10)\n        RETURNING\n            id, item_id, movement_kind, from_warehouse_id, to_warehouse_id,\n            quantity, unit_cost, total_value, serialized_device_id, subscription_id,\n            journal_entry_id, notes, actor_id, trace_id, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "movement_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "from_warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "to_warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "quantity",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "unit_cost",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_value",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "serialized_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "journal_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "actor_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 13,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e073ba6f1caa01a53e08c909eec120b20cd70c5357a7e1f1fd1159468c212988"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE auth_sessions\n                SET revoked_at = COALESCE(revoked_at, NOW()),\n                    revoke_reason = COALESCE(revoke_reason, 'refresh_token_reuse_detected')\n                WHERE family_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ea4886610017d2f72392d1e5b43bb66cadf01b12fe16312723d9436a7e5de0f"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)\n               VALUES ($1, $2, 'Home', 'Jakarta') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "264007e7718c4612a98f652c71713042838b038c54ded11e6ac6a99cf47c7b55"
+}

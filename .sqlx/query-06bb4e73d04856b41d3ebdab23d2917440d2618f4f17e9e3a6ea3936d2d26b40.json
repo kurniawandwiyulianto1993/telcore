@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE subscription_odp_assignments\n        SET onu_serial = $2\n        WHERE subscription_id = $1 AND status = 'active'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06bb4e73d04856b41d3ebdab23d2917440d2618f4f17e9e3a6ea3936d2d26b40"
+}

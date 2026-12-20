@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            pop_id,\n            code,\n            name,\n            role,\n            vendor,\n            model,\n            host(management_ip) AS \"management_ip!\",\n            credential_secret_id,\n            is_active,\n            created_at,\n            updated_at\n        FROM network_devices\n        ORDER BY code ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "pop_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "role",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "vendor",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "management_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "credential_secret_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "09317c4077e8b4e2d11f3d5a3a879011c207a2c25a84bf32cac0d6b3b0ea103d"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO invoices (\n                invoice_number, subscription_id, customer_id, idempotency_key,\n                billing_model, billing_cycle_type, period_start, period_end,\n                issue_date, due_date, subtotal_amount, discount_amount, total_amount,\n                status, billable_days, cycle_days\n            )\n            VALUES (\n                $1, $2, $3, $4,\n                'prepaid', 'calendar_first', $5, $6,\n                $5, $7, $8, 0, $8,\n                'issued', 30, 30\n            )\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Date",
+        "Date",
+        "Date",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12a5865e0c5adc109c7d10e8e0f434e14b446b305bb259446c1436f1ba446989"
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO invoices (\n                invoice_number,\n                billing_run_id,\n                branch_id,\n                subscription_id,\n                customer_id,\n                idempotency_key,\n                billing_model,\n                billing_cycle_type,\n                period_start,\n                period_end,\n                issue_date,\n                due_date,\n                currency,\n                subtotal_amount,\n                discount_amount,\n                total_amount,\n                is_prorated,\n                billable_days,\n                cycle_days\n            )\n            SELECT * FROM UNNEST(\n                $1::varchar[],\n                $2::uuid[],\n                $3::uuid[],\n                $4::uuid[],\n                $5::uuid[],\n                $6::varchar[],\n                $7::varchar[],\n                $8::varchar[],\n                $9::date[],\n                $10::date[],\n                $11::date[],\n                $12::date[],\n                $13::varchar[],\n                $14::numeric(18,4)[],\n                $15::numeric(18,4)[],\n                $16::numeric(18,4)[],\n                $17::bool[],\n                $18::int4[],\n                $19::int4[]\n            )\n            ON CONFLICT (idempotency_key) DO NOTHING\n            RETURNING id, invoice_number, idempotency_key\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "VarcharArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "VarcharArray",
+        "VarcharArray",
+        "VarcharArray",
+        "DateArray",
+        "DateArray",
+        "DateArray",
+        "DateArray",
+        "VarcharArray",
+        "NumericArray",
+        "NumericArray",
+        "NumericArray",
+        "BoolArray",
+        "Int4Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "00cadcec2bfb3fc3cd2ae68f7281669df56f789b2fd5e0ec67050d0383bd5859"
+}

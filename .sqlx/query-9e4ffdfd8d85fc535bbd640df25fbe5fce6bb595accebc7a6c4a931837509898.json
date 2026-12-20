@@ -1,0 +1,116 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO service_packages (\n                code,\n                name,\n                download_mbps,\n                upload_mbps,\n                burst_ratio,\n                fup_gb,\n                currency,\n                otc_amount,\n                mrc_amount,\n                sla_tier,\n                radius_profile\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n            RETURNING\n                id,\n                code,\n                name,\n                download_mbps,\n                upload_mbps,\n                burst_ratio,\n                fup_gb,\n                currency,\n                otc_amount,\n                mrc_amount,\n                sla_tier,\n                radius_profile,\n                is_active,\n                created_at,\n                updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "download_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "upload_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "burst_ratio",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "fup_gb",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "otc_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "mrc_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "sla_tier",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "radius_profile",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Int4",
+        "Varchar",
+        "Numeric",
+        "Numeric",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9e4ffdfd8d85fc535bbd640df25fbe5fce6bb595accebc7a6c4a931837509898"
+}

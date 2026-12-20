@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO invoice_items (invoice_id, item_kind, description, quantity, unit_amount, line_amount, is_prorated)\n            VALUES ($1, 'package_otc', $2, 1, $3, $3, FALSE)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "848735a4b6d2766ed41ad6a4884a32e528a86aab811f5450c7b28112fd7c88f7"
+}

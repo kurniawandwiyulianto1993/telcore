@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, gr_number, purchase_order_id, warehouse_id, item_id,\n            received_qty, unit_cost, total_value, stock_ledger_id,\n            journal_entry_id, received_by, notes, trace_id, created_at\n        FROM goods_receipts\n        WHERE ($1::uuid IS NULL OR purchase_order_id = $1)\n        ORDER BY created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "gr_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "purchase_order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "received_qty",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "unit_cost",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_value",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "stock_ledger_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "journal_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "received_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "375f5fae790a9d98a2f3d172870798b331b34f035ef6ccc472c92e72ea507688"
+}

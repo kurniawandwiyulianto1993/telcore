@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    INSERT INTO dunning_executions (\n                        run_date, trace_id, policy_code, subscription_id, invoice_id,\n                        action, stage, channel, late_fee_amount, details\n                    )\n                    VALUES ($1, $2, $3, $4, $5, 'skipped_ptp', 'ptp_active', 'system', 0, $6)\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a30efa1caba4a3e8819264f8d3852ad3323e4fad7308397301be532fd20b013"
+}

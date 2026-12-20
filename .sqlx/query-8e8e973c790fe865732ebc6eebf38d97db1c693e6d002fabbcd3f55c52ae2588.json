@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH due AS (\n                SELECT id\n                FROM invoice_notifications\n                WHERE status IN ('pending', 'retrying')\n                  AND next_attempt_at <= $1\n                ORDER BY next_attempt_at ASC, created_at ASC\n                LIMIT $2\n                FOR UPDATE SKIP LOCKED\n            )\n            UPDATE invoice_notifications n\n            SET next_attempt_at = $3,\n                updated_at = NOW()\n            FROM due\n            WHERE n.id = due.id\n            RETURNING\n                n.id,\n                n.invoice_id,\n                n.channel,\n                n.recipient,\n                n.idempotency_key,\n                n.status,\n                n.attempt_count,\n                n.max_attempts,\n                n.next_attempt_at,\n                n.provider_message_id,\n                n.last_error,\n                n.sent_at,\n                n.trace_id,\n                n.created_at,\n                n.updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "recipient",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "attempt_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "max_attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "next_attempt_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "provider_message_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "last_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "sent_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8e8e973c790fe865732ebc6eebf38d97db1c693e6d002fabbcd3f55c52ae2588"
+}

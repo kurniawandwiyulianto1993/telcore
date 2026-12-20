@@ -1,0 +1,104 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO activation_certificates (\n            baa_number, subscription_id, activation_date, technician_name,\n            customer_signer_name, odp_code, odp_port, lock_in_months,\n            pdf_size_bytes, pdf_sha256, created_by\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n        RETURNING\n            id, baa_number, subscription_id, activation_date, technician_name,\n            customer_signer_name, odp_code, odp_port, lock_in_months,\n            pdf_size_bytes, pdf_sha256, created_by, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "baa_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "activation_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "technician_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_signer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "odp_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "odp_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "lock_in_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "pdf_size_bytes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "pdf_sha256",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Date",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "7c3da455a47eef53d2871e5155192ae23a44c480a259b4c3eb7263b2a42a9bec"
+}

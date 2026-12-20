@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                COALESCE(SUM(debit), 0) AS \"dr!\",\n                COALESCE(SUM(credit), 0) AS \"cr!\"\n            FROM journal_entry_lines\n            WHERE account_code = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "dr!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 1,
+        "name": "cr!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "86deb0697ec8763cae9dff86ec2747afe8ceb05174af15503931a951a499787f"
+}

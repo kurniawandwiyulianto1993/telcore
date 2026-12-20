@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE inventory_balances\n            SET quantity_on_hand = GREATEST(quantity_on_hand - 1, 0),\n                updated_at = NOW()\n            WHERE warehouse_id = $1 AND item_id = $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2eb7cc9c9dc7eaaf61a4357328b093b28d11375e2370df879f0b4b1d05f314b3"
+}

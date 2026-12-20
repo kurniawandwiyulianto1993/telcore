@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                actor_id,\n                actor_username,\n                branch_id,\n                action,\n                resource_type,\n                resource_id,\n                ip_address,\n                request_id,\n                before_payload,\n                after_payload,\n                created_at\n            FROM audit_logs\n            WHERE ($1::text IS NULL OR request_id = $1)\n              AND ($2::text IS NULL OR resource_type = $2)\n              AND ($3::uuid IS NULL OR branch_id = $3)\n            ORDER BY created_at DESC\n            LIMIT $4\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "actor_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "action",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "resource_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "resource_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "ip_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "request_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "before_payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
+        "name": "after_payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "36eb95d740a6bdca31554779ceef7db4d4d4e4df2b374b4e6625ded703e45f6b"
+}

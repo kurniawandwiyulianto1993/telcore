@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odc_cabinets (pop_id, olt_pon_port_id, code, name, splitter_ratio)\n             VALUES ($1, $2, 'ODC-MDN-1', 'ODC 1', '1:4') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "884efcf79f65d63d1b86e7e41d9206d3d2888363c3e8ddd481e0063988313631"
+}

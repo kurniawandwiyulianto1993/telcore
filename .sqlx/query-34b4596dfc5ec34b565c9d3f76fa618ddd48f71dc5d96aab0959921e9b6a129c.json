@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE ipam_allocations\n        SET status = 'released', released_at = NOW()\n        WHERE id = $1 AND status = 'active'\n        RETURNING\n            id,\n            prefix_id,\n            subscription_id,\n            allocated_cidr::text AS \"allocated_cidr!\",\n            allocation_kind,\n            status,\n            allocated_at,\n            released_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "prefix_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "allocated_cidr!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "allocation_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "allocated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "released_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "34b4596dfc5ec34b565c9d3f76fa618ddd48f71dc5d96aab0959921e9b6a129c"
+}

@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                subscription_id,\n                from_status,\n                to_status,\n                effective_date,\n                reason,\n                changed_by,\n                request_id,\n                created_at\n            FROM subscription_status_history\n            WHERE subscription_id = $1\n            ORDER BY created_at ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "from_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "to_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "effective_date",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "changed_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "request_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "dd257d253e9107d0af37b4a3a328fa87fb4f26eaf80cc1214d3c5bbe1c0b7747"
+}

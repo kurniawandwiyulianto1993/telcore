@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH due AS (\n            SELECT id\n            FROM network_provisioning_jobs\n            WHERE status IN ('queued', 'retrying') AND next_attempt_at <= $1\n            ORDER BY next_attempt_at ASC, created_at ASC\n            FOR UPDATE SKIP LOCKED\n            LIMIT $2\n        )\n        UPDATE network_provisioning_jobs j\n        SET status = 'running', attempts = j.attempts + 1, updated_at = NOW()\n        FROM due\n        WHERE j.id = due.id\n        RETURNING\n            j.id, j.idempotency_key, j.trace_id, j.subscription_id, j.event_type, j.username,\n            host(j.nas_ip) AS \"nas_ip!\", j.coa_port, j.strategy, j.packet_type, j.payload,\n            j.status, j.attempts, j.max_attempts, j.next_attempt_at,\n            j.nas_response_code, j.nas_response_message, j.last_error, j.completed_at,\n            j.created_at, j.updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "event_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "nas_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "coa_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "strategy",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "packet_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "max_attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 14,
+        "name": "next_attempt_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "nas_response_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "nas_response_message",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "last_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "fb6fa2eb21ef49bc29410494e7dcea0c95f7e9d93b5e097649cb88456e5ce2b1"
+}

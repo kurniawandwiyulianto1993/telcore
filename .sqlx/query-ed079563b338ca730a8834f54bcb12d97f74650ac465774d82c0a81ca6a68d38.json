@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            i.id AS invoice_id,\n            i.invoice_number,\n            i.subscription_id,\n            i.customer_id,\n            i.due_date,\n            (i.total_amount - i.paid_amount) AS \"unpaid_amount!\",\n            p.promised_until AS \"active_ptp_until?\"\n        FROM invoices i\n        JOIN subscriptions s ON s.id = i.subscription_id\n        LEFT JOIN promise_to_pay p\n            ON p.subscription_id = i.subscription_id\n           AND p.status = 'active'\n        WHERE s.status = 'active'\n          AND i.status IN ('issued', 'partially_paid', 'overdue')\n          AND i.total_amount > i.paid_amount\n        ORDER BY i.due_date ASC, i.created_at ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "unpaid_amount!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "active_ptp_until?",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "ed079563b338ca730a8834f54bcb12d97f74650ac465774d82c0a81ca6a68d38"
+}

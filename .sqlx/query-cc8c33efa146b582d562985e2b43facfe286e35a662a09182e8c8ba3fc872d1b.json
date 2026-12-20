@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                code,\n                name,\n                tax_mode,\n                dpp_mode,\n                vat_rate,\n                dpp_numerator,\n                dpp_denominator,\n                credit_note_approval_threshold,\n                seller_npwp,\n                seller_name,\n                effective_from,\n                effective_to,\n                is_active,\n                created_at,\n                updated_at\n            FROM tax_configurations\n            WHERE is_active = TRUE\n            ORDER BY effective_from DESC, created_at DESC\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "dpp_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "vat_rate",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "dpp_numerator",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "dpp_denominator",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "credit_note_approval_threshold",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "seller_npwp",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "seller_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "effective_from",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 12,
+        "name": "effective_to",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 13,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cc8c33efa146b582d562985e2b43facfe286e35a662a09182e8c8ba3fc872d1b"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            s.lock_in_months,\n            s.contract_start_date,\n            s.early_termination_penalty_percent,\n            sp.mrc_amount\n        FROM subscriptions s\n        JOIN service_packages sp ON sp.id = s.package_id\n        WHERE s.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lock_in_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "contract_start_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 2,
+        "name": "early_termination_penalty_percent",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 3,
+        "name": "mrc_amount",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5575e092e8be761e164d0174bfc217c1848689fd913f160998dca9f6e47c6788"
+}

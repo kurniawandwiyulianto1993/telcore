@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO outbox_events (\n                    aggregate_type,\n                    aggregate_id,\n                    event_type,\n                    subject,\n                    trace_id,\n                    payload,\n                    max_attempts\n                )\n                SELECT * FROM UNNEST(\n                    $1::varchar[],\n                    $2::varchar[],\n                    $3::varchar[],\n                    $4::varchar[],\n                    $5::varchar[],\n                    $6::jsonb[],\n                    $7::int4[]\n                )\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "VarcharArray",
+        "VarcharArray",
+        "VarcharArray",
+        "VarcharArray",
+        "VarcharArray",
+        "JsonbArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed67ba2c9d309ed54f9cc3d73f1481eac9b95fb712fa66f09622bc46dd894cd8"
+}

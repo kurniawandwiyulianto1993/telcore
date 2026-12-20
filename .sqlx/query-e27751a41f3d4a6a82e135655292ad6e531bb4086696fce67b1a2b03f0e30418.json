@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                c.id,\n                c.customer_code,\n                c.customer_type,\n                c.full_name,\n                c.company_name,\n                c.nik,\n                c.npwp,\n                c.phone,\n                c.email,\n                c.billing_address,\n                c.technical_contact,\n                c.finance_contact,\n                c.is_active,\n                c.created_at,\n                c.updated_at\n            FROM customers c\n            WHERE ($1::text IS NULL OR (\n                LOWER(c.customer_code) LIKE $1\n                OR LOWER(c.full_name) LIKE $1\n                OR LOWER(COALESCE(c.company_name, '')) LIKE $1\n                OR LOWER(COALESCE(c.nik, '')) LIKE $1\n                OR LOWER(COALESCE(c.npwp, '')) LIKE $1\n                OR LOWER(c.phone) LIKE $1\n            ))\n              AND ($2::text IS NULL OR c.customer_type = $2)\n              AND ($3::uuid IS NULL OR EXISTS (\n                SELECT 1\n                FROM customer_service_locations l\n                WHERE l.customer_id = c.id\n                  AND l.branch_id = $3\n              ))\n            ORDER BY c.created_at DESC\n            LIMIT $4\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "full_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "company_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "nik",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "npwp",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "phone",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "billing_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "technical_contact",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "finance_contact",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e27751a41f3d4a6a82e135655292ad6e531bb4086696fce67b1a2b03f0e30418"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT p.code\n            FROM permissions p\n            INNER JOIN role_permissions rp ON rp.permission_id = p.id\n            INNER JOIN user_roles ur ON ur.role_id = rp.role_id\n            WHERE ur.user_id = $1\n            ORDER BY p.code ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92ffeb4a9d8eea6f8263b68010b0c92131d520a16a3bcc3b86fc243aee7acfa9"
+}

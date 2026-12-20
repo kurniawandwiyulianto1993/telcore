@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                i.id AS invoice_id,\n                i.invoice_number,\n                i.customer_id,\n                c.customer_code,\n                c.full_name AS customer_name,\n                c.customer_type AS customer_segment,\n                i.branch_id,\n                b.code AS \"branch_code?\",\n                c.sales_user_id,\n                i.due_date,\n                i.currency,\n                i.total_amount,\n                i.paid_amount,\n                COALESCE(SUM(CASE WHEN a.status = 'approved' AND a.adjustment_type = 'debit_note' THEN a.amount ELSE 0 END), 0) AS \"approved_debit!\",\n                COALESCE(SUM(CASE WHEN a.status = 'approved' AND a.adjustment_type IN ('credit_note', 'sla_restitution') THEN a.amount ELSE 0 END), 0) AS \"approved_credit!\"\n            FROM invoices i\n            INNER JOIN customers c ON c.id = i.customer_id\n            LEFT JOIN branches b ON b.id = i.branch_id\n            LEFT JOIN billing_adjustments a ON a.invoice_id = i.id\n            WHERE ($1::varchar IS NULL OR c.customer_type = $1)\n              AND ($2::uuid IS NULL OR i.branch_id = $2)\n              AND ($3::uuid IS NULL OR c.sales_user_id = $3)\n            GROUP BY\n                i.id, i.invoice_number, i.customer_id, c.customer_code, c.full_name,\n                c.customer_type, i.branch_id, b.code, c.sales_user_id, i.due_date,\n                i.currency, i.total_amount, i.paid_amount\n            ORDER BY i.due_date ASC, i.invoice_number ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_segment",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "branch_code?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "sales_user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 10,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 12,
+        "name": "paid_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 13,
+        "name": "approved_debit!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 14,
+        "name": "approved_credit!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "95bcae852571919b9fd65260956110ac740fe09b17e6651c7890a7b209247716"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO branches (code, name) VALUES ('DUN-HTTP', 'HTTP Branch') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "76c0c89106f77ab9ab6af24bcd97dc781185a35d8f3da826089b9cf2b16b135b"
+}

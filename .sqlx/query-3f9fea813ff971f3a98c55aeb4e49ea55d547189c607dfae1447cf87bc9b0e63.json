@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, baa_number, subscription_id, activation_date, technician_name,\n            customer_signer_name, odp_code, odp_port, lock_in_months,\n            pdf_size_bytes, pdf_sha256, created_by, created_at\n        FROM activation_certificates\n        WHERE ($1::uuid IS NULL OR subscription_id = $1)\n        ORDER BY created_at DESC\n        LIMIT 200\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "baa_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "activation_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "technician_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_signer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "odp_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "odp_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "lock_in_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "pdf_size_bytes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "pdf_sha256",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "3f9fea813ff971f3a98c55aeb4e49ea55d547189c607dfae1447cf87bc9b0e63"
+}

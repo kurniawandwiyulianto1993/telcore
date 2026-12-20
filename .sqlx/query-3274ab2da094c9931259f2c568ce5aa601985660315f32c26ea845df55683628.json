@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE refresh_tokens rt\n            SET revoked_at = COALESCE(rt.revoked_at, NOW())\n            FROM auth_sessions s\n            WHERE rt.session_id = s.id AND s.user_id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3274ab2da094c9931259f2c568ce5aa601985660315f32c26ea845df55683628"
+}

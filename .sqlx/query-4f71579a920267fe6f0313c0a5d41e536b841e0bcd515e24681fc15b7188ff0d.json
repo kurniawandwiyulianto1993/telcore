@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO network_devices (pop_id, code, name, role, vendor, management_ip)\n             VALUES ($1, 'OLT-MDN-1', 'OLT 1', 'olt', 'Huawei', '10.10.0.1'::inet) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4f71579a920267fe6f0313c0a5d41e536b841e0bcd515e24681fc15b7188ff0d"
+}

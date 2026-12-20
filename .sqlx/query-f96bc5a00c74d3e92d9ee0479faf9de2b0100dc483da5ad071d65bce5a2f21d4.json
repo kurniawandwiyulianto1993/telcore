@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE subscriptions\n        SET status = 'active', updated_at = NOW()\n        WHERE id = $1 AND status = 'suspended'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f96bc5a00c74d3e92d9ee0479faf9de2b0100dc483da5ad071d65bce5a2f21d4"
+}

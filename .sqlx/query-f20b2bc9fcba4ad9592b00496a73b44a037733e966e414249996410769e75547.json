@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT r.slug\n            FROM roles r\n            INNER JOIN user_roles ur ON ur.role_id = r.id\n            WHERE ur.user_id = $1\n            ORDER BY r.slug ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slug",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f20b2bc9fcba4ad9592b00496a73b44a037733e966e414249996410769e75547"
+}

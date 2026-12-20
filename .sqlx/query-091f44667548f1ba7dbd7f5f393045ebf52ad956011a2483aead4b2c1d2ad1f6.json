@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                i.id AS invoice_id,\n                i.invoice_number,\n                i.issue_date,\n                i.total_amount,\n                i.currency,\n                c.full_name AS customer_name,\n                c.npwp AS customer_npwp,\n                COALESCE(SUM(CASE WHEN a.status = 'approved' AND a.adjustment_type = 'debit_note' THEN a.amount ELSE 0 END), 0) AS \"approved_debit!\",\n                COALESCE(SUM(CASE WHEN a.status = 'approved' AND a.adjustment_type IN ('credit_note', 'sla_restitution') THEN a.amount ELSE 0 END), 0) AS \"approved_credit!\"\n            FROM invoices i\n            INNER JOIN customers c ON c.id = i.customer_id\n            LEFT JOIN billing_adjustments a ON a.invoice_id = i.id\n            WHERE TO_CHAR(i.issue_date, 'YYYY-MM') = $1\n            GROUP BY i.id, i.invoice_number, i.issue_date, i.total_amount, i.currency, c.full_name, c.npwp\n            ORDER BY i.issue_date ASC, i.invoice_number ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "issue_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "customer_npwp",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "approved_debit!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "approved_credit!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "091f44667548f1ba7dbd7f5f393045ebf52ad956011a2483aead4b2c1d2ad1f6"
+}

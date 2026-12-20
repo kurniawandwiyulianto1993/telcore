@@ -960,7 +960,7 @@ mod tests {
             samples.push(report.query_duration_ms);
         }
         samples.sort_unstable();
-        let p95_idx = ((samples.len() as f64) * 0.95).ceil() as usize - 1;
+        let p95_idx = (samples.len() * 95).div_ceil(100) - 1;
         let p95_ms = samples[p95_idx.min(samples.len() - 1)];
         assert!(
             p95_ms < 200,

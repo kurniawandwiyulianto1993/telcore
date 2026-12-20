@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, odc_id, code, name, splitter_ratio, port_capacity,\n            latitude, longitude, address, created_at, updated_at\n        FROM odp_boxes\n        ORDER BY code ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "odc_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "splitter_ratio",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "port_capacity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "latitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "longitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b0d90b09cb7bb23f47e80fce677e0bb9c8bce0ea5813818eac8d088572f9a85a"
+}

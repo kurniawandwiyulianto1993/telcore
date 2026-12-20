@@ -25,6 +25,18 @@ fmt:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Audit kerentanan dependensi Rust (RustSec)
+audit:
+    cargo audit
+
+# Verifikasi kompilasi SQLx offline tanpa koneksi PostgreSQL
+check-sqlx-offline:
+    SQLX_OFFLINE=true cargo check --workspace --all-targets
+
+# Generate ulang metadata offline SQLx (.sqlx/) menggunakan PostgreSQL aktif
+sqlx-prepare:
+    cargo sqlx prepare --workspace -- --all-targets
+
 # Jalankan pure unit tests (cepat, tanpa DB/NATS)
 test-unit:
     cargo test --workspace --lib
@@ -39,12 +51,23 @@ test-web:
 
 # Guardrail: tolak #[ignore] baru pada test Rust
 check-no-ignored-tests:
-    @if grep -rn --include="*.rs" -E '#\[ignore(\(|\])' crates bins 2>/dev/null; then         echo "ERROR: Ditemukan #[ignore] pada test. Jangan melewati test yang gagal.";         exit 1;     fi
+    @if grep -rn --include="*.rs" -E '#\[ignore(\(|\])' crates bins 2>/dev/null; then \
+        echo "ERROR: Ditemukan #[ignore] pada test. Jangan melewati test yang gagal."; \
+        exit 1; \
+    fi
 
-# Guardrail: tolak f32/f64 pada modul billing & accounting
+# Guardrail: tolak f32/f64 pada seluruh modul uang/stok di crates/core & crates/db
+# Pengecualian eksplisit hanya untuk file koordinat GPS/Haversine non-moneter.
 check-no-float-money:
-    @if grep -rn --include="*.rs" -E '\b(f32|f64)\b' crates/core/src/billing crates/core/src/accounting 2>/dev/null; then         echo "ERROR: Ditemukan f32/f64 di modul billing/accounting. Gunakan rust_decimal::Decimal.";         exit 1;     fi
+    @if grep -rn --include="*.rs" \
+        --exclude="crm_pipeline.rs" \
+        --exclude="field_service.rs" \
+        --exclude="ops_advanced.rs" \
+        -E '\b(f32|f64)\b' crates/core/src crates/db/src 2>/dev/null; then \
+        echo "ERROR: Ditemukan f32/f64 di crates/core/src atau crates/db/src. Gunakan rust_decimal::Decimal untuk nilai moneter/stok."; \
+        exit 1; \
+    fi
 
 # Gerbang verifikasi penuh (wajib hijau sebelum PR / selesai issue)
-verify: fmt-check lint check-no-ignored-tests check-no-float-money test test-web
+verify: fmt-check lint audit check-no-ignored-tests check-no-float-money check-sqlx-offline test test-web
     @echo "ALL CHECKS PASSED"
