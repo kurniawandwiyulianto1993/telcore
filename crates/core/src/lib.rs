@@ -179,7 +179,7 @@ pub use ops_advanced::{
 
 pub use accounting_hr::{
     build_financial_statements, calculate_employee_payroll_input,
-    calculate_monthly_straight_line_depreciation, validate_manual_journal_lines,
-    AccountBalanceRow, AccountingHrError, FinancialStatements, ManualJournalLineInput,
-    MonthlyDepreciationResult, PayrollRecapInput, PayrollRecapSummary,
+    calculate_monthly_straight_line_depreciation, validate_manual_journal_lines, AccountBalanceRow,
+    AccountingHrError, FinancialStatements, ManualJournalLineInput, MonthlyDepreciationResult,
+    PayrollRecapInput, PayrollRecapSummary,
 };
