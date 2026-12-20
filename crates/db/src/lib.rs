@@ -65,6 +65,7 @@ pub use mfa_sso::{
 };
 pub mod network;
 pub mod olt;
+pub mod ops_advanced;
 pub mod outbox;
 pub mod payments;
 pub mod platform_enterprise;
