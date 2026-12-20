@@ -111,6 +111,44 @@ impl OutboxDispatcher {
         Ok(stats)
     }
 
+    /// Runs the polling loop until `shutdown_rx` receives `true` (or its sender drops).
+    /// Any in-flight `dispatch_once` batch finishes cleanly before returning.
+    pub async fn run_until_shutdown<P: OutboxPublisher>(
+        &self,
+        publisher: &P,
+        poll_interval: std::time::Duration,
+        batch_size: i64,
+        mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    ) {
+        if *shutdown_rx.borrow() {
+            tracing::info!("outbox dispatcher shutting down before first tick");
+            return;
+        }
+
+        let mut interval = tokio::time::interval(poll_interval);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                changed = shutdown_rx.changed() => {
+                    if changed.is_err() || *shutdown_rx.borrow() {
+                        tracing::info!("outbox dispatcher shutting down gracefully");
+                        break;
+                    }
+                }
+                _ = interval.tick() => {
+                    if *shutdown_rx.borrow() {
+                        tracing::info!("outbox dispatcher shutting down gracefully");
+                        break;
+                    }
+                    if let Err(err) = self.dispatch_once(publisher, Utc::now(), batch_size).await {
+                        tracing::error!(error = %err, "outbox dispatcher polling error");
+                    }
+                }
+            }
+        }
+    }
+
     pub fn build_envelope(event: &OutboxEventRecord) -> EventEnvelope<Value> {
         let trace_id = TraceId::parse(&event.trace_id).unwrap_or_default();
         let idempotency_key =
@@ -231,5 +269,92 @@ mod tests {
         assert_eq!(consumed.event_id, ev.id);
         assert_eq!(consumed.trace_id.as_str(), "trace-outbox-dlq-001");
         assert_eq!(consumed.payload["code"], "MDN-DLQ");
+    }
+    struct SlowPublisher {
+        started: std::sync::Arc<tokio::sync::Notify>,
+        release: std::sync::Arc<tokio::sync::Notify>,
+        published: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl OutboxPublisher for SlowPublisher {
+        async fn publish_event(
+            &self,
+            _subject: &str,
+            _envelope: &EventEnvelope<Value>,
+        ) -> Result<(), String> {
+            self.started.notify_one();
+            self.release.notified().await;
+            self.published
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn dispatcher_drains_inflight_batch_on_graceful_shutdown(pool: PgPool) {
+        let event = OutboxRepo::enqueue(
+            &pool,
+            NewOutboxEvent {
+                aggregate_type: "platform".to_string(),
+                aggregate_id: Uuid::new_v4().to_string(),
+                event_type: "platform.shutdown.test".to_string(),
+                subject: "telcore.platform.shutdown.test".to_string(),
+                payload: json!({ "ok": true }),
+                trace_id: "trace-shutdown-test".to_string(),
+                max_attempts: 3,
+            },
+        )
+        .await
+        .expect("enqueue outbox event");
+
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let published = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let publisher = SlowPublisher {
+            started: started.clone(),
+            release: release.clone(),
+            published: published.clone(),
+        };
+
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let dispatcher = OutboxDispatcher::new(pool.clone(), OutboxRetryPolicy::default());
+        let task = tokio::spawn(async move {
+            dispatcher
+                .run_until_shutdown(
+                    &publisher,
+                    std::time::Duration::from_millis(20),
+                    10,
+                    shutdown_rx,
+                )
+                .await;
+        });
+
+        // Wait until the in-flight publish has started
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("publish should start");
+
+        // Trigger graceful shutdown while publish is still in-flight
+        shutdown_tx.send(true).expect("send shutdown signal");
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(
+            !task.is_finished(),
+            "dispatcher must wait for in-flight publish to finish"
+        );
+
+        // Allow the in-flight publish to finish; dispatcher must exit cleanly
+        release.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .expect("dispatcher should exit promptly")
+            .expect("dispatcher task should not panic");
+
+        assert_eq!(published.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let row: (String,) = sqlx::query_as("SELECT status FROM outbox_events WHERE id = $1")
+            .bind(event.id)
+            .fetch_one(&pool)
+            .await
+            .expect("fetch outbox row");
+        assert_eq!(row.0, "published");
     }
 }
