@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)\n             VALUES ('SUB-FS-HTTP', $1, $2, $3, 'pending_install') RETURNING id",
+  "query": "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)\n         VALUES ('DUN-HTTP-S1', $1, $2, $3, 'active') RETURNING id",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       false
     ]
   },
-  "hash": "9b1238e5fa1a0ace27552b815d1d1453a4d9e71b7b4d144412b96d5c239ea494"
+  "hash": "29f85eb42759eb32e608b04b189e827d23409b5f80f47e0ff832169a041c349c"
 }
