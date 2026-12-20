@@ -11,6 +11,7 @@ pub mod customer_portal;
 pub mod field_service;
 pub mod inventory;
 pub mod inventory_advanced;
+pub mod mfa_sso;
 pub mod money;
 pub mod monitoring_outage;
 pub mod network;
@@ -84,6 +85,14 @@ pub use inventory::{
     calculate_stock_value, normalize_mac_address, normalize_serial_number, validate_cpe_transition,
     CpeOwnership, CpeStatus, InventoryError, InventoryItemKind, WarehouseKind,
     COA_INSTALLATION_COGS, COA_INVENTORY, COA_INVENTORY_GRNI, COA_INVENTORY_SCRAP_EXPENSE,
+};
+pub use mfa_sso::{
+    build_otpauth_uri, decode_base32, decrypt_mfa_material, encode_base32, encode_oidc_hs256_token,
+    encrypt_mfa_material, generate_recovery_codes, generate_totp_code, generate_totp_secret,
+    hash_recovery_code, requires_mandatory_2fa, resolve_oidc_rbac_mapping, totp_time_step,
+    verify_oidc_id_token, verify_totp_code, MfaSsoError, OidcIdTokenClaims, OidcMatchType,
+    OidcProviderVerificationConfig, OidcRoleMappingRule, OidcSigningAlg, ResolvedOidcAccess,
+    DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_PERIOD_SECS, DEFAULT_TOTP_SKEW_STEPS,
 };
 pub use money::{Currency, Money, MoneyError, TaxBreakdown, TaxRate};
 pub use network::{
