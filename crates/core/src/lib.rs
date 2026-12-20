@@ -1,4 +1,5 @@
 pub mod accounting;
+pub mod accounting_hr;
 pub mod analytics;
 pub mod auth;
 pub mod b2b_billing;
@@ -174,4 +175,11 @@ pub use ops_advanced::{
     aggregate_csat_nps, rank_technicians_for_dispatch, suggest_kb_articles, validate_asn,
     validate_vlan_id, CsatNpsAnalytics, CsatNpsSample, DispatchRecommendation, KbArticleCandidate,
     OpsAdvancedError, TechnicianCandidate,
+};
+
+pub use accounting_hr::{
+    build_financial_statements, calculate_employee_payroll_input,
+    calculate_monthly_straight_line_depreciation, validate_manual_journal_lines, AccountBalanceRow,
+    AccountingHrError, FinancialStatements, ManualJournalLineInput, MonthlyDepreciationResult,
+    PayrollRecapInput, PayrollRecapSummary,
 };

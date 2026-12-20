@@ -1,3 +1,4 @@
+mod accounting_hr;
 mod analytics;
 mod b2b_billing;
 mod crm_pipeline;
@@ -764,6 +765,50 @@ pub fn build_router(state: AppState) -> Router {
             get(ops_advanced::csat_nps_analytics_handler),
         )
         .route(
+            "/api/v1/accounting/manual-journals",
+            post(accounting_hr::post_manual_journal_handler),
+        )
+        .route(
+            "/api/v1/accounting/periods/close",
+            post(accounting_hr::close_accounting_period_handler),
+        )
+        .route(
+            "/api/v1/accounting/financial-statements",
+            get(accounting_hr::get_financial_statements_handler),
+        )
+        .route(
+            "/api/v1/accounting/ap-bills",
+            post(accounting_hr::create_ap_bill_handler),
+        )
+        .route(
+            "/api/v1/accounting/ap-bills/{id}/pay",
+            post(accounting_hr::pay_ap_bill_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets",
+            post(accounting_hr::register_fixed_asset_handler),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/depreciate",
+            post(accounting_hr::run_monthly_depreciation_handler),
+        )
+        .route(
+            "/api/v1/hr/employees",
+            post(accounting_hr::create_employee_handler),
+        )
+        .route(
+            "/api/v1/hr/shifts",
+            post(accounting_hr::schedule_employee_shift_handler),
+        )
+        .route(
+            "/api/v1/hr/attendances",
+            post(accounting_hr::record_employee_attendance_handler),
+        )
+        .route(
+            "/api/v1/hr/payroll-recap",
+            get(accounting_hr::get_payroll_recap_handler),
+        )
+        .route(
             "/api/v1/ticketing/sla-policies",
             get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
         )
@@ -1213,6 +1258,17 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/ops/kb/articles")
         | ("POST", "/api/v1/ops/offline-sync")
         | ("POST", "/api/v1/ops/csat-nps") => Some("ops:write"),
+        ("GET", "/api/v1/accounting/financial-statements") => Some("accounting:read"),
+        ("POST", "/api/v1/accounting/manual-journals")
+        | ("POST", "/api/v1/accounting/periods/close")
+        | ("POST", "/api/v1/accounting/ap-bills")
+        | ("POST", "/api/v1/accounting/ap-bills/{id}/pay")
+        | ("POST", "/api/v1/accounting/fixed-assets")
+        | ("POST", "/api/v1/accounting/fixed-assets/depreciate") => Some("accounting:write"),
+        ("GET", "/api/v1/hr/payroll-recap") => Some("hr:read"),
+        ("POST", "/api/v1/hr/employees")
+        | ("POST", "/api/v1/hr/shifts")
+        | ("POST", "/api/v1/hr/attendances") => Some("hr:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -11761,5 +11817,309 @@ mod tests {
                 .expect("ana");
         assert_eq!(ana["total_responses"], 1);
         assert_eq!(ana["nps_score"], "100");
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn accounting_full_gl_closed_period_depreciation_and_hr_shift_http_e2e(pool: PgPool) {
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("SuperPass123!".to_string()).unwrap())
+                .expect("hash");
+        let _admin = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "acc_hr_admin_31".into(),
+                email: "acc_hr_admin_31@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Accounting HR Admin".into(),
+                role_slugs: vec!["super_admin".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-31-accounting-hr".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"acc_hr_admin_31","password":"SuperPass123!"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let login_json: serde_json::Value = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("login");
+        let bearer = format!("Bearer {}", login_json["access_token"].as_str().unwrap());
+
+        // 1. Post initial capital manual journal
+        let cap_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/accounting/manual-journals")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "entry_number": "JRN-HTTP-CAP-31",
+                            "entry_date": "2026-12-01",
+                            "description": "Modal awal ISP",
+                            "idempotency_key": "http-cap-31",
+                            "lines": [
+                                {"account_code": "1110", "debit": "100000000", "credit": "0", "memo": "Kas"},
+                                {"account_code": "3110", "debit": "0", "credit": "100000000", "memo": "Modal"}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cap_resp.status(), StatusCode::CREATED);
+
+        // 2. Register Fixed Asset & run monthly depreciation
+        let fa_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/accounting/fixed-assets")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "asset_code": "RTR-CORE-HTTP-01",
+                            "name": "Core Router Juniper MX",
+                            "asset_category": "core_router",
+                            "acquisition_date": "2026-12-02",
+                            "acquisition_cost": "24000000",
+                            "salvage_value": "0",
+                            "useful_life_months": 24
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(fa_resp.status(), StatusCode::CREATED);
+
+        let dep_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/accounting/fixed-assets/depreciate")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"period_ym":"2026-12","depreciation_date":"2026-12-31"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(dep_resp.status(), StatusCode::OK);
+        let dep_json: serde_json::Value =
+            serde_json::from_slice(&dep_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("dep");
+        assert_eq!(dep_json["assets_depreciated"], 1);
+
+        // 3. Financial statements: balance_sheet_balanced == true
+        let fs_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/accounting/financial-statements")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(fs_resp.status(), StatusCode::OK);
+        let fs_json: serde_json::Value =
+            serde_json::from_slice(&fs_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("fs");
+        assert_eq!(fs_json["balance_sheet_balanced"], true);
+
+        // 4. Close period 2026-12 -> subsequent posting in Dec 2026 returns 409 Conflict
+        let close_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/accounting/periods/close")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"period_ym":"2026-12","start_date":"2026-12-01","end_date":"2026-12-31"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(close_resp.status(), StatusCode::OK);
+
+        let rejected_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/accounting/manual-journals")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "entry_number": "JRN-HTTP-CLOSED-31",
+                            "entry_date": "2026-12-20",
+                            "description": "Harus ditolak",
+                            "idempotency_key": "http-closed-31",
+                            "lines": [
+                                {"account_code": "5220", "debit": "100000", "credit": "0", "memo": "x"},
+                                {"account_code": "1110", "debit": "0", "credit": "100000", "memo": "y"}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rejected_resp.status(), StatusCode::CONFLICT);
+
+        // 5. HR employee + 24/7 NOC shift + attendance + payroll recap
+        let emp_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/hr/employees")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-HTTP-31",
+                            "full_name": "Budi Shift NOC",
+                            "department": "noc",
+                            "role_title": "NOC 24/7",
+                            "base_salary": "6000000",
+                            "hourly_overtime_rate": "50000",
+                            "psb_incentive_rate": "100000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(emp_resp.status(), StatusCode::CREATED);
+        let emp_json: serde_json::Value =
+            serde_json::from_slice(&emp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("emp");
+        let emp_id = emp_json["id"].as_str().unwrap();
+
+        let shift_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/hr/shifts")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_id": emp_id,
+                            "shift_date": "2026-12-20",
+                            "shift_code": "malam",
+                            "start_time": "22:00",
+                            "end_time": "06:00"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(shift_resp.status(), StatusCode::CREATED);
+        let shift_json: serde_json::Value = serde_json::from_slice(
+            &shift_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("shift");
+        let shift_id = shift_json["shift_id"].as_str().unwrap();
+
+        let att_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/hr/attendances")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_id": emp_id,
+                            "shift_schedule_id": shift_id,
+                            "attendance_date": "2026-12-20",
+                            "status": "present",
+                            "overtime_hours": "2",
+                            "psb_installations_count": 2,
+                            "notes": "Shift malam lancar"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(att_resp.status(), StatusCode::CREATED);
+
+        let recap_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/hr/payroll-recap?start_date=2026-12-01&end_date=2026-12-31")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(recap_resp.status(), StatusCode::OK);
+        let recap: serde_json::Value = serde_json::from_slice(
+            &recap_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("recap");
+        assert_eq!(recap[0]["payroll"]["gross_pay"], "6300000.00");
     }
 }
