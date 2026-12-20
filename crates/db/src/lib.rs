@@ -40,6 +40,7 @@ pub use field_service::{
     IncidentReplacementOutcome, MaterialUsageInput, PsbCompletionOutcome, WorkOrderRecord,
 };
 pub mod inventory;
+pub mod inventory_advanced;
 
 pub use inventory::{
     consume_consumable_stock, create_inventory_item, create_warehouse, list_inventory_items,
