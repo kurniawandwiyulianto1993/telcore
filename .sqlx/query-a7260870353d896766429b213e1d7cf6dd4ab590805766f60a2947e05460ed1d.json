@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)\n             VALUES ('DUN-HTTP-S1', $1, $2, $3, 'active') RETURNING id",
+  "query": "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)\n         VALUES ($1, $2, 'Home', 'Medan') RETURNING id",
   "describe": {
     "columns": [
       {
@@ -12,7 +12,6 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
         "Uuid"
       ]
     },
@@ -20,5 +19,5 @@
       false
     ]
   },
-  "hash": "d1369de50d6914f081c2d82fc497b179fa2afe5690661708abbfaffdf2a6c51d"
+  "hash": "a7260870353d896766429b213e1d7cf6dd4ab590805766f60a2947e05460ed1d"
 }
