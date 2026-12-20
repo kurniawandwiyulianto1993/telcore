@@ -1,5 +1,6 @@
 mod analytics;
 mod crm_pipeline;
+mod customer_portal;
 mod dunning;
 mod field_service;
 mod inventory;
@@ -639,6 +640,43 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/ticketing/tickets/{id}/close-parent",
             post(monitoring_outage::close_parent_incident_handler),
         )
+        .route(
+            "/api/v1/portal/overview",
+            get(customer_portal::portal_overview_handler),
+        )
+        .route(
+            "/api/v1/portal/invoices",
+            get(customer_portal::portal_list_invoices_handler),
+        )
+        .route(
+            "/api/v1/portal/invoices/{id}/pdf",
+            get(customer_portal::portal_invoice_pdf_handler),
+        )
+        .route(
+            "/api/v1/portal/invoices/{id}/pay",
+            post(customer_portal::portal_initiate_payment_handler),
+        )
+        .route(
+            "/api/v1/portal/tickets",
+            get(customer_portal::portal_list_tickets_handler)
+                .post(customer_portal::portal_create_ticket_handler),
+        )
+        .route(
+            "/api/v1/portal/tickets/{id}",
+            get(customer_portal::portal_ticket_detail_handler),
+        )
+        .route(
+            "/api/v1/portal/tickets/{id}/comments",
+            post(customer_portal::portal_add_ticket_comment_handler),
+        )
+        .route(
+            "/api/v1/portal/subscriptions/{id}/upgrade-options",
+            get(customer_portal::portal_list_upgrade_options_handler),
+        )
+        .route(
+            "/api/v1/portal/subscriptions/{id}/upgrade",
+            post(customer_portal::portal_submit_upgrade_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -860,6 +898,16 @@ fn required_permission_for_route(
         }
         ("POST", "/api/v1/ticketing/tickets/{id}/children")
         | ("POST", "/api/v1/ticketing/tickets/{id}/close-parent") => Some("ticketing:write"),
+        ("GET", "/api/v1/portal/overview")
+        | ("GET", "/api/v1/portal/invoices")
+        | ("GET", "/api/v1/portal/invoices/{id}/pdf")
+        | ("POST", "/api/v1/portal/invoices/{id}/pay")
+        | ("GET", "/api/v1/portal/tickets")
+        | ("POST", "/api/v1/portal/tickets")
+        | ("GET", "/api/v1/portal/tickets/{id}")
+        | ("POST", "/api/v1/portal/tickets/{id}/comments")
+        | ("GET", "/api/v1/portal/subscriptions/{id}/upgrade-options")
+        | ("POST", "/api/v1/portal/subscriptions/{id}/upgrade") => Some("portal:self_service"),
         ("POST", "/api/v1/olt/unconfigured-onts/discover")
         | ("POST", "/api/v1/olt/auto-provision")
         | ("POST", "/api/v1/subscriptions/{id}/diagnostics/optical")
@@ -8932,5 +8980,388 @@ mod tests {
             .await
             .expect("dispatch");
         assert!(report.published >= 1);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn customer_portal_self_service_and_anti_idor_security_http(pool: PgPool) {
+        let jwt = JwtService::new(
+            SecretString::new("portal-test-secret-0123456789abcdef-long-key".to_string()).unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+        let app = build_router(state);
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name) VALUES ('MDN', 'Medan') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+
+        let pkg_50: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PORTAL-50', 'Home 50 Mbps', 50, 25, 100000, 280000, 'silver', 'home-50')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg50");
+
+        let pkg_100: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO service_packages (code, name, download_mbps, upload_mbps, otc_amount, mrc_amount, sla_tier, radius_profile)
+            VALUES ('PORTAL-100', 'Home 100 Mbps', 100, 50, 100000, 450000, 'gold', 'home-100')
+            RETURNING id
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg100");
+
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("PortalPass!123".to_string()).unwrap())
+                .expect("hash");
+
+        // Seed Customer Alice (portal user) and Customer Bob (victim of IDOR attempts)
+        async fn seed_portal_customer(
+            pool: &PgPool,
+            tag: &str,
+            pw_hash: &str,
+            branch_id: Uuid,
+            pkg_id: Uuid,
+        ) -> (String, Uuid, Uuid, Uuid, Uuid) {
+            let username = format!("cust_{tag}");
+            let user_id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO users (username, email, password_hash, full_name, is_active, all_branches)
+                VALUES ($1, $2, $3, $4, TRUE, FALSE)
+                RETURNING id
+                "#,
+            )
+            .bind(&username)
+            .bind(format!("{username}@example.com"))
+            .bind(pw_hash)
+            .bind(format!("Pelanggan {tag}"))
+            .fetch_one(pool)
+            .await
+            .expect("user");
+
+            let customer_id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO customers (customer_code, customer_type, full_name, phone, email, billing_address)
+                VALUES ($1, 'residential', $2, $3, $4, 'Jl. Gatot Subroto No. 10')
+                RETURNING id
+                "#,
+            )
+            .bind(format!("CUST-P-{tag}"))
+            .bind(format!("Pelanggan {tag}"))
+            .bind(format!("0813000{tag}"))
+            .bind(format!("{username}@example.com"))
+            .fetch_one(pool)
+            .await
+            .expect("customer");
+
+            telcore_db::customer_portal::bind_user_to_customer_portal(pool, user_id, customer_id)
+                .await
+                .expect("bind");
+
+            let loc_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, 'Rumah', 'Jl. Gatot Subroto No. 10') RETURNING id",
+            )
+            .bind(customer_id)
+            .bind(branch_id)
+            .fetch_one(pool)
+            .await
+            .expect("loc");
+
+            let sub_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status) VALUES ($1, $2, $3, $4, 'active') RETURNING id",
+            )
+            .bind(format!("SUB-P-{tag}"))
+            .bind(customer_id)
+            .bind(loc_id)
+            .bind(pkg_id)
+            .fetch_one(pool)
+            .await
+            .expect("sub");
+
+            let inv_id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO invoices (
+                    invoice_number, subscription_id, customer_id, idempotency_key,
+                    billing_model, billing_cycle_type, period_start, period_end,
+                    issue_date, due_date, subtotal_amount, discount_amount, total_amount,
+                    status, is_prorated, billable_days, cycle_days
+                )
+                VALUES (
+                    $1, $2, $3, $4,
+                    'prepaid', 'calendar_first', '2026-12-01', '2026-12-31',
+                    '2026-12-01', '2026-12-10', 280000.0000, 0.0000, 310800.0000,
+                    'issued', FALSE, 31, 31
+                )
+                RETURNING id
+                "#,
+            )
+            .bind(format!("INV-P-202612-{tag}"))
+            .bind(sub_id)
+            .bind(customer_id)
+            .bind(format!("idem-p-{tag}"))
+            .fetch_one(pool)
+            .await
+            .expect("inv");
+
+            sqlx::query(
+                "INSERT INTO invoice_items (invoice_id, item_kind, description, quantity, unit_amount, line_amount) VALUES ($1, 'package_mrc', 'Home 50 Mbps', 1, 280000.0000, 280000.0000)",
+            )
+            .bind(inv_id)
+            .execute(pool)
+            .await
+            .expect("item");
+
+            let tkt_id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO tickets (
+                    ticket_number, ticket_type, category, subject, description,
+                    status, impact, urgency, priority, branch_id, customer_id,
+                    subscription_id, calendar_mode, response_target_minutes, resolution_target_minutes
+                )
+                VALUES ($1, 'incident', 'connectivity_down', $2, 'Modem LOS', 'new', 'medium', 'high', 'p2', $3, $4, $5, '24x7', 30, 240)
+                RETURNING id
+                "#,
+            )
+            .bind(format!("TKT-P-{tag}"))
+            .bind(format!("Gangguan {tag}"))
+            .bind(branch_id)
+            .bind(customer_id)
+            .bind(sub_id)
+            .fetch_one(pool)
+            .await
+            .expect("tkt");
+
+            sqlx::query("INSERT INTO ticket_comments (ticket_id, visibility, body) VALUES ($1, 'internal', 'RAHASIA NOC')")
+                .bind(tkt_id)
+                .execute(pool)
+                .await
+                .expect("internal note");
+
+            (username, customer_id, sub_id, inv_id, tkt_id)
+        }
+
+        let (alice_user, _alice_cust, alice_sub, alice_inv, alice_tkt) =
+            seed_portal_customer(&pool, "alice", &pw_hash, branch_id, pkg_50).await;
+        let (_bob_user, _bob_cust, bob_sub, bob_inv, bob_tkt) =
+            seed_portal_customer(&pool, "bob", &pw_hash, branch_id, pkg_50).await;
+
+        // Login as Alice
+        let login_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "identifier": alice_user, "password": "PortalPass!123" }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let login_json: serde_json::Value = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let alice_token = login_json["access_token"].as_str().expect("token");
+
+        // 1. Alice accesses her own overview, PDF, VA/QRIS payment, ticket (internal note hidden), and upgrade
+        let ov_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/portal/overview")
+                    .header("authorization", format!("Bearer {alice_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ov_resp.status(), StatusCode::OK);
+        let ov_json: serde_json::Value =
+            serde_json::from_slice(&ov_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(ov_json["subscriptions"].as_array().unwrap().len(), 1);
+        assert_eq!(ov_json["subscriptions"][0]["connection_state"], "online");
+
+        let pdf_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/portal/invoices/{alice_inv}/pdf"))
+                    .header("authorization", format!("Bearer {alice_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pdf_resp.status(), StatusCode::OK);
+        assert_eq!(
+            pdf_resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/pdf")
+        );
+        let pdf_bytes = pdf_resp.into_body().collect().await.expect("b").to_bytes();
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+        let pay_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/portal/invoices/{alice_inv}/pay"))
+                    .header("authorization", format!("Bearer {alice_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "channel": "qris" }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pay_resp.status(), StatusCode::CREATED);
+
+        let tkt_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/portal/tickets/{alice_tkt}"))
+                    .header("authorization", format!("Bearer {alice_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(tkt_resp.status(), StatusCode::OK);
+        let tkt_json: serde_json::Value =
+            serde_json::from_slice(&tkt_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(tkt_json["comments"].as_array().unwrap().len(), 0);
+
+        let upg_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/portal/subscriptions/{alice_sub}/upgrade"))
+                    .header("authorization", format!("Bearer {alice_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "target_package_id": pkg_100, "effective_mode": "next_cycle" })
+                            .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(upg_resp.status(), StatusCode::CREATED);
+
+        // 2. ANTI-IDOR SECURITY: Alice MUST receive 403 Forbidden on ALL of Bob's resources
+        for (method, uri, body_opt) in [
+            (
+                "GET",
+                format!("/api/v1/portal/invoices/{bob_inv}/pdf"),
+                None,
+            ),
+            (
+                "POST",
+                format!("/api/v1/portal/invoices/{bob_inv}/pay"),
+                Some(serde_json::json!({ "channel": "va_bca" }).to_string()),
+            ),
+            ("GET", format!("/api/v1/portal/tickets/{bob_tkt}"), None),
+            (
+                "POST",
+                format!("/api/v1/portal/tickets/{bob_tkt}/comments"),
+                Some(serde_json::json!({ "body": "IDOR attempt" }).to_string()),
+            ),
+            (
+                "POST",
+                "/api/v1/portal/tickets".to_string(),
+                Some(
+                    serde_json::json!({
+                        "category": "slow_speed",
+                        "subject": "IDOR",
+                        "description": "Cross account",
+                        "subscription_id": bob_sub
+                    })
+                    .to_string(),
+                ),
+            ),
+            (
+                "GET",
+                format!("/api/v1/portal/subscriptions/{bob_sub}/upgrade-options"),
+                None,
+            ),
+            (
+                "POST",
+                format!("/api/v1/portal/subscriptions/{bob_sub}/upgrade"),
+                Some(serde_json::json!({ "target_package_id": pkg_100 }).to_string()),
+            ),
+        ] {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("authorization", format!("Bearer {alice_token}"));
+            let req = if let Some(b) = body_opt {
+                builder = builder.header("content-type", "application/json");
+                builder.body(Body::from(b)).expect("req")
+            } else {
+                builder.body(Body::empty()).expect("req")
+            };
+            let resp = app.clone().oneshot(req).await.expect("resp");
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "anti-IDOR failed for {method} {uri}"
+            );
+        }
+
+        // 3. RBAC ISOLATION: Customer portal token MUST receive 403 on internal staff endpoints
+        for staff_uri in [
+            "/api/v1/customers",
+            "/api/v1/invoices",
+            "/api/v1/ticketing/tickets",
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(staff_uri)
+                        .header("authorization", format!("Bearer {alice_token}"))
+                        .body(Body::empty())
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "customer_portal token leaked into staff route {staff_uri}"
+            );
+        }
     }
 }

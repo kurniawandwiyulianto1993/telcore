@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod coa;
 pub mod crm_pipeline;
 pub mod customer;
+pub mod customer_portal;
 pub mod field_service;
 pub mod inventory;
 pub mod money;
@@ -123,4 +124,10 @@ pub use monitoring_outage::{
     build_mass_outage_resolution_message, map_alert_severity_to_impact_urgency,
     parse_prometheus_alertmanager_webhook, parse_zabbix_webhook, AlertStatus, AlertTargetKind,
     MonitoringError, MonitoringSource, NormalizedMonitoringAlert,
+};
+
+pub use customer_portal::{
+    build_portal_payment_instruction, ensure_same_customer, filter_customer_visible_comments,
+    validate_portal_ticket_input, validate_self_service_upgrade, PortalCommentRecord, PortalError,
+    PortalPaymentChannel, PortalPaymentInstruction, ValidatedPortalTicketInput,
 };

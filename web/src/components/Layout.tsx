@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { to: '/diagnostics', label: 'Diagnostik OLT & PPPoE', perm: 'diagnostics:read' },
   { to: '/field-service', label: 'Teknisi Lapangan (PWA)', perm: 'field_service:read' },
   { to: '/audit', label: 'Audit Log & DLQ', perm: 'audit:read' },
+  { to: '/portal', label: 'Portal Pelanggan (PWA)', perm: 'portal:self_service' },
 ];
 
 export function Layout(): React.ReactElement {
