@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO invoice_payment_channels (\n                invoice_id,\n                customer_id,\n                channel,\n                provider,\n                bank_code,\n                account_or_payload,\n                expected_amount,\n                expires_at\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n            ON CONFLICT (invoice_id, channel)\n            DO UPDATE SET\n                provider = EXCLUDED.provider,\n                bank_code = EXCLUDED.bank_code,\n                account_or_payload = EXCLUDED.account_or_payload,\n                expected_amount = EXCLUDED.expected_amount,\n                expires_at = EXCLUDED.expires_at\n            RETURNING\n                id,\n                invoice_id,\n                customer_id,\n                channel,\n                provider,\n                bank_code,\n                account_or_payload,\n                expected_amount,\n                expires_at,\n                created_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "channel",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "provider",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "bank_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "account_or_payload",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "expected_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Numeric",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "ba0c0c818ff3ff9d7cd806bae434b599e2e40a1c7b494c0c589a0145a6f2635c"
+}

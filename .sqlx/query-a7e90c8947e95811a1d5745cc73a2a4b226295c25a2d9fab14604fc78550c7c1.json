@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            o.id,\n            o.code,\n            o.name,\n            o.splitter_ratio,\n            o.address,\n            o.latitude AS \"latitude!\",\n            o.longitude AS \"longitude!\",\n            o.port_capacity,\n            COUNT(a.id) FILTER (WHERE a.status = 'active')::bigint AS \"used_ports!\"\n        FROM odp_boxes o\n        LEFT JOIN subscription_odp_assignments a ON a.odp_id = o.id\n        WHERE o.latitude IS NOT NULL AND o.longitude IS NOT NULL\n        GROUP BY o.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "splitter_ratio",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "latitude!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "longitude!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "port_capacity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "used_ports!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "a7e90c8947e95811a1d5745cc73a2a4b226295c25a2d9fab14604fc78550c7c1"
+}

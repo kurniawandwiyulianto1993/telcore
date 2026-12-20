@@ -1,0 +1,117 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE customers\n            SET customer_type = $2,\n                full_name = $3,\n                company_name = $4,\n                nik = $5,\n                npwp = $6,\n                phone = $7,\n                email = $8,\n                billing_address = $9,\n                technical_contact = $10,\n                finance_contact = $11,\n                is_active = $12,\n                updated_at = NOW()\n            WHERE id = $1\n            RETURNING\n                id,\n                customer_code,\n                customer_type,\n                full_name,\n                company_name,\n                nik,\n                npwp,\n                phone,\n                email,\n                billing_address,\n                technical_contact,\n                finance_contact,\n                is_active,\n                created_at,\n                updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "full_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "company_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "nik",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "npwp",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "phone",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "billing_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "technical_contact",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "finance_contact",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Jsonb",
+        "Jsonb",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9e77a799b183208891dad94db3e7ec9c62fcb6c2b27bd552b51bddc93db2609d"
+}

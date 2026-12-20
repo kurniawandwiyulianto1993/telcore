@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT DISTINCT ON (customer_id)\n                        customer_id,\n                        balance_after,\n                        currency\n                    FROM customer_deposit_ledger\n                    WHERE customer_id = ANY($1::uuid[])\n                    ORDER BY customer_id, created_at DESC, id DESC\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "balance_after",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 2,
+        "name": "currency",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "07f8725ab2f9d91c366da630a97f4dfd310962b67d6d57eef0c3d77d28b01a56"
+}

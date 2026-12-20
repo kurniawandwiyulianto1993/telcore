@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO subscription_odp_assignments (subscription_id, odp_id, port_number, onu_serial, status)\n        VALUES ($1, $2, $3, $4, 'active')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e450cb67567f372324adfaa20401db755bb7a09c3e4f8bf7ba2b089bc6db2323"
+}

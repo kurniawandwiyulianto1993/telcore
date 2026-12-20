@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO branches (code, name) VALUES ('CRM-HTTP', 'Medan HTTP') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b74e9d5109589fcf9a3c47a05797bf63ebf4b453f5aa7f8af722bf8b2a474330"
+}

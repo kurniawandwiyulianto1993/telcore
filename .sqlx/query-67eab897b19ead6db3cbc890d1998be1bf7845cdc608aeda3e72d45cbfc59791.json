@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO network_devices (\n            pop_id, code, name, role, vendor, model, management_ip, credential_secret_id\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7::text::inet, $8)\n        RETURNING\n            id,\n            pop_id,\n            code,\n            name,\n            role,\n            vendor,\n            model,\n            host(management_ip) AS \"management_ip!\",\n            credential_secret_id,\n            is_active,\n            created_at,\n            updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "pop_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "role",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "vendor",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "management_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "credential_secret_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "67eab897b19ead6db3cbc890d1998be1bf7845cdc608aeda3e72d45cbfc59791"
+}

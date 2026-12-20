@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                        UPDATE invoices\n                        SET paid_amount = paid_amount + $2,\n                            deposit_applied_amount = deposit_applied_amount + $2,\n                            status = $3,\n                            updated_at = NOW()\n                        WHERE id = $1\n                        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Numeric",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5c333273405153029b676cc63c44336791cef9366b97f34f530b770b72f1945"
+}

@@ -1,0 +1,200 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE field_work_orders\n        SET status = 'completed',\n            optical_rx_dbm = $2,\n            optical_signal_quality = $3,\n            installed_device_id = $4,\n            odp_id = $5,\n            odp_port_number = $6,\n            first_invoice_id = $7,\n            baa_signer_name = $8,\n            baa_signature_data = $9,\n            installation_photo_keys = $10,\n            notes = COALESCE($11, notes),\n            completed_at = NOW(),\n            updated_at = NOW()\n        WHERE id = $1\n        RETURNING\n            id, wo_number, wo_kind, status, branch_id, ticket_id, subscription_id,\n            assigned_technician_id, team_id, scheduled_at, accepted_at, checked_in_at,\n            checkin_latitude, checkin_longitude, optical_rx_dbm, optical_signal_quality,\n            installed_device_id, replaced_device_id, odp_id, odp_port_number,\n            first_invoice_id, baa_signer_name, baa_signature_data,\n            installation_photo_keys, notes, completed_at, created_by, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "wo_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "wo_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "ticket_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "assigned_technician_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "team_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "scheduled_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "accepted_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "checked_in_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "checkin_latitude",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 13,
+        "name": "checkin_longitude",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 14,
+        "name": "optical_rx_dbm",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 15,
+        "name": "optical_signal_quality",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "installed_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 17,
+        "name": "replaced_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 18,
+        "name": "odp_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 19,
+        "name": "odp_port_number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 20,
+        "name": "first_invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 21,
+        "name": "baa_signer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 22,
+        "name": "baa_signature_data",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 23,
+        "name": "installation_photo_keys",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 24,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 25,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 26,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 27,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 28,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Numeric",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "96106c26f1650d82e96fab711b8dc6e552b17f649d8c1ab77ffd1775c55b76a9"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE payments\n            SET verified_by = $2,\n                verified_at = NOW(),\n                verification_notes = $3,\n                updated_at = NOW()\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c8c22964e35ea7fdc1d0ae60f9ce510c92fe0fdc8a06211ff9ec4cfd9e302a2"
+}

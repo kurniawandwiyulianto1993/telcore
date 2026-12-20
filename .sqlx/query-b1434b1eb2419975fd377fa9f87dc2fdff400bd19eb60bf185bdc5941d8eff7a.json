@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO subscription_status_history (\n                    subscription_id, from_status, to_status, effective_date, reason, changed_by, request_id\n                )\n                VALUES ($1, 'active', 'suspended', NOW(), $2, $3, $4)\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1434b1eb2419975fd377fa9f87dc2fdff400bd19eb60bf185bdc5941d8eff7a"
+}

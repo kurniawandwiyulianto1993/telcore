@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                COALESCE(SUM(CASE WHEN status = 'approved' AND adjustment_type = 'debit_note' THEN amount ELSE 0 END), 0) AS \"debits!\",\n                COALESCE(SUM(CASE WHEN status = 'approved' AND adjustment_type IN ('credit_note', 'sla_restitution') THEN amount ELSE 0 END), 0) AS \"credits!\"\n            FROM billing_adjustments\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "debits!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 1,
+        "name": "credits!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "33dccec60cde7bf1c448c3c455ee1545997b9621b9f57dd152df49da8ecd0502"
+}

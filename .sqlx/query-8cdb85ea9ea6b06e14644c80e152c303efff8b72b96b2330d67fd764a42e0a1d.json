@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO invoice_items (\n                    invoice_id,\n                    item_kind,\n                    description,\n                    quantity,\n                    unit_amount,\n                    line_amount,\n                    is_prorated\n                )\n                SELECT * FROM UNNEST(\n                    $1::uuid[],\n                    $2::varchar[],\n                    $3::varchar[],\n                    $4::int4[],\n                    $5::numeric(18,4)[],\n                    $6::numeric(18,4)[],\n                    $7::bool[]\n                )\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "VarcharArray",
+        "VarcharArray",
+        "Int4Array",
+        "NumericArray",
+        "NumericArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8cdb85ea9ea6b06e14644c80e152c303efff8b72b96b2330d67fd764a42e0a1d"
+}

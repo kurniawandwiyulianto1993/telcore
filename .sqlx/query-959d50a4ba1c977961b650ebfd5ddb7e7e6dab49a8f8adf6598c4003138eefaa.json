@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM serialized_devices WHERE serial_number = 'ZTE-HTTP-001'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "959d50a4ba1c977961b650ebfd5ddb7e7e6dab49a8f8adf6598c4003138eefaa"
+}

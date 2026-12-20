@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                i.invoice_number,\n                c.customer_code,\n                c.full_name AS customer_name,\n                c.customer_type AS customer_segment,\n                COALESCE(b.code, '') AS \"branch_code!\",\n                i.issue_date,\n                i.due_date,\n                i.total_amount,\n                i.paid_amount,\n                i.status,\n                i.currency\n            FROM invoices i\n            INNER JOIN customers c ON c.id = i.customer_id\n            LEFT JOIN branches b ON b.id = i.branch_id\n            WHERE ($1::date IS NULL OR i.issue_date >= $1)\n              AND ($2::date IS NULL OR i.issue_date <= $2)\n            ORDER BY i.issue_date ASC, i.invoice_number ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_segment",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "branch_code!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "issue_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "paid_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "currency",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "28b1cf0932f1fdfa3ad0a5a87b1ce96cb76f97f7f5822016bd6aabec9287a128"
+}

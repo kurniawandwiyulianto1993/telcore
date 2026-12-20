@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO subscription_odp_assignments (subscription_id, odp_id, port_number, status)\n             VALUES ($1, $2, 1, 'active')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68309f5f1da62a1e92795e0d5d13de8f52189f84a152048cd551c980a7242942"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE inventory_balances\n            SET quantity_on_hand = quantity_on_hand - $3,\n                updated_at = NOW()\n            WHERE warehouse_id = $1 AND item_id = $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b8b5224579199c165da521449250d90f9c470c6c2164875cb35814edf048451"
+}

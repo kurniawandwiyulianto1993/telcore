@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, subscription_id, username, access_method, password_secret_id,\n            isolation_group, sync_status, last_synced_at, created_at, updated_at\n        FROM subscription_radius_accounts\n        ORDER BY username ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "access_method",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "password_secret_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "isolation_group",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "sync_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_synced_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "a4a387e24f36b40098ca7d312bcff87e031dfde66061029d3712ee020456610a"
+}

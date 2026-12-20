@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)\n             VALUES ('CRM-S1', $1, $2, $3, 'active') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2065604670cae0a2cdb6f1e82e951b8281138ea8a9455c2bc727e23dd8487daf"
+}

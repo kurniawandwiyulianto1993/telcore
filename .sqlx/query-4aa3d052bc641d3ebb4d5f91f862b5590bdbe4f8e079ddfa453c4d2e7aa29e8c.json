@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            host(nas_ip) AS \"nas_ip!\",\n            coa_port,\n            strategy\n        FROM nas_coa_configs\n        WHERE is_active = TRUE\n        ORDER BY created_at ASC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nas_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "coa_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "strategy",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "4aa3d052bc641d3ebb4d5f91f862b5590bdbe4f8e079ddfa453c4d2e7aa29e8c"
+}

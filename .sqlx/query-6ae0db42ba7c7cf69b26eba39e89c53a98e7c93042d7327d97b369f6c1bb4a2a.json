@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(*)::bigint AS \"cnt!\"\n            FROM outbox_events\n            WHERE aggregate_id = $1 AND subject = 'telcore.ticketing.customer_notification'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cnt!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6ae0db42ba7c7cf69b26eba39e89c53a98e7c93042d7327d97b369f6c1bb4a2a"
+}

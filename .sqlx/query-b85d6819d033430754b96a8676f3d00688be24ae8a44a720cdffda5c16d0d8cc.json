@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE refresh_tokens\n                SET revoked_at = COALESCE(revoked_at, NOW())\n                WHERE family_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b85d6819d033430754b96a8676f3d00688be24ae8a44a720cdffda5c16d0d8cc"
+}

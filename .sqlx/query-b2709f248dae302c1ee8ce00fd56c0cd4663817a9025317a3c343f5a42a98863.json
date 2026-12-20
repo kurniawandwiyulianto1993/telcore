@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT holiday_date FROM sla_holidays",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holiday_date",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b2709f248dae302c1ee8ce00fd56c0cd4663817a9025317a3c343f5a42a98863"
+}

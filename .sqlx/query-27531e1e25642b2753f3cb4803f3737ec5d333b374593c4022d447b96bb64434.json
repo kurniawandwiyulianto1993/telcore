@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odp_boxes (odc_id, code, name, splitter_ratio, port_capacity, latitude, longitude, address)\n             VALUES ($1, 'ODP-FAR', 'ODP Jauh', '1:8', 8, 3.599200, 98.672200, 'Jl. Jauh') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "27531e1e25642b2753f3cb4803f3737ec5d333b374593c4022d447b96bb64434"
+}

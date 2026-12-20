@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT branch_id\n            FROM user_branches\n            WHERE user_id = $1\n            ORDER BY branch_id ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7122dd6811ed5300781cfd27ad7c64e86f492b177a47e0b6e6b8921fd408851d"
+}

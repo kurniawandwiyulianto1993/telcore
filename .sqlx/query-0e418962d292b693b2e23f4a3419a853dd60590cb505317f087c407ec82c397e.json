@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE promise_to_pay\n        SET status = 'fulfilled', updated_at = NOW()\n        WHERE subscription_id = $1 AND status = 'active'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e418962d292b693b2e23f4a3419a853dd60590cb505317f087c407ec82c397e"
+}

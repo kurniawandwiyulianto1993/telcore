@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE serialized_devices\n                SET status = 'pulled_returned',\n                    subscription_id = NULL,\n                    assigned_technician_id = $2,\n                    updated_at = NOW()\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea9acd578aab2b4e2797f5b22c2bb11d2c6468138139d5e1ffb8ad218a76487c"
+}

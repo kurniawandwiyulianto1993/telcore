@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE tax_configurations\n                SET is_active = FALSE, updated_at = NOW()\n                WHERE is_active = TRUE AND code <> $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b72abed9fe690402ab55c9f9179904155a986bc5f596314348af20dbc76b164f"
+}

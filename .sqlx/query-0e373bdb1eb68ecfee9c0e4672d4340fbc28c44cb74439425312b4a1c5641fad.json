@@ -1,0 +1,220 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                i.id,\n                i.invoice_number,\n                i.billing_run_id,\n                i.branch_id,\n                i.subscription_id,\n                i.customer_id,\n                i.idempotency_key,\n                i.billing_model,\n                i.billing_cycle_type,\n                i.period_start,\n                i.period_end,\n                i.issue_date,\n                i.due_date,\n                i.currency,\n                i.subtotal_amount,\n                i.discount_amount,\n                i.total_amount,\n                i.paid_amount,\n                i.deposit_applied_amount,\n                i.status,\n                i.is_prorated,\n                i.billable_days,\n                i.cycle_days,\n                i.pdf_storage_key,\n                i.pdf_generated_at,\n                i.created_at,\n                i.updated_at,\n                b.code AS branch_code,\n                b.name AS branch_name,\n                c.customer_code,\n                c.full_name AS customer_name,\n                c.email AS customer_email,\n                c.phone AS customer_phone,\n                c.billing_address\n            FROM invoices i\n            INNER JOIN customers c ON c.id = i.customer_id\n            INNER JOIN subscriptions s ON s.id = i.subscription_id\n            INNER JOIN customer_service_locations l ON l.id = s.service_location_id\n            INNER JOIN branches b ON b.id = COALESCE(i.branch_id, l.branch_id)\n            WHERE i.id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "billing_run_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "billing_model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "billing_cycle_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "period_start",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 10,
+        "name": "period_end",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 11,
+        "name": "issue_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 12,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 13,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 14,
+        "name": "subtotal_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 15,
+        "name": "discount_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 16,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 17,
+        "name": "paid_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 18,
+        "name": "deposit_applied_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 19,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 20,
+        "name": "is_prorated",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 21,
+        "name": "billable_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 22,
+        "name": "cycle_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 23,
+        "name": "pdf_storage_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 24,
+        "name": "pdf_generated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 25,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 26,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 27,
+        "name": "branch_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 28,
+        "name": "branch_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 29,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 30,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 31,
+        "name": "customer_email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 32,
+        "name": "customer_phone",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 33,
+        "name": "billing_address",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "0e373bdb1eb68ecfee9c0e4672d4340fbc28c44cb74439425312b4a1c5641fad"
+}

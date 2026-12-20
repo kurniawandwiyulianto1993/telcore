@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    UPDATE invoices\n                    SET status = 'overdue', updated_at = NOW()\n                    WHERE id = $1 AND status = 'issued'\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00304147625f40d09dd6b3a343a45fa3fe928f9e8aa3c3f98b9196a523c4aa00"
+}

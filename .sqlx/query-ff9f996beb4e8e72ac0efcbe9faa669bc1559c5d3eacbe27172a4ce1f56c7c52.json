@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, ticket_number, ticket_type, category, subject, description, status,\n            impact, urgency, priority, branch_id, customer_id, subscription_id,\n            serialized_device_id, sla_policy_id, calendar_mode,\n            response_target_minutes, resolution_target_minutes,\n            tz_offset_minutes, work_start_hour, work_end_hour,\n            first_response_at, resolved_at, closed_at,\n            escalation_75_notified_at, escalation_90_notified_at,\n            assigned_to, created_by, created_at, updated_at\n        FROM tickets\n        WHERE id = $1\n        FOR UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "ticket_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "ticket_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "category",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "subject",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "impact",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "urgency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "priority",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 13,
+        "name": "serialized_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "sla_policy_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 15,
+        "name": "calendar_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "response_target_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 17,
+        "name": "resolution_target_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 18,
+        "name": "tz_offset_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 19,
+        "name": "work_start_hour",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 20,
+        "name": "work_end_hour",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 21,
+        "name": "first_response_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 22,
+        "name": "resolved_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 23,
+        "name": "closed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 24,
+        "name": "escalation_75_notified_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 25,
+        "name": "escalation_90_notified_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 26,
+        "name": "assigned_to",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 27,
+        "name": "created_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 28,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 29,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ff9f996beb4e8e72ac0efcbe9faa669bc1559c5d3eacbe27172a4ce1f56c7c52"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, subject, trace_id, payload)\n            VALUES ('ticket', $1, 'ticket.sla_escalation_90', 'telcore.ticketing.sla_escalation', $2, $3)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f18d361e455faf82eb6b2c8d8546050beb291fca8ab476d76fc00848b38ef2e"
+}

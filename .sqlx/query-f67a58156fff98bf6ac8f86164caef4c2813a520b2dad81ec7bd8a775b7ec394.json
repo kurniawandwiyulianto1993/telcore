@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE outbox_events\n            SET status = 'published',\n                published_at = NOW(),\n                last_error = NULL,\n                updated_at = NOW()\n            WHERE id = $1 AND status = 'pending'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f67a58156fff98bf6ac8f86164caef4c2813a520b2dad81ec7bd8a775b7ec394"
+}

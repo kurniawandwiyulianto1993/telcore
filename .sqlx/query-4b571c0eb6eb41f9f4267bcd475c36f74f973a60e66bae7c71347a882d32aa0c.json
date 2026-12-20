@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO journal_entry_lines (journal_entry_id, account_code, debit, credit, memo)\n        VALUES ($1, $2, $3, 0, $4)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Numeric",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b571c0eb6eb41f9f4267bcd475c36f74f973a60e66bae7c71347a882d32aa0c"
+}

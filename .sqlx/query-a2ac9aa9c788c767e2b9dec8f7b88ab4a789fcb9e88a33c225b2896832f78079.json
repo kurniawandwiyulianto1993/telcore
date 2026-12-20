@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                s.id AS subscription_id,\n                b.id AS branch_id,\n                b.code AS branch_code\n            FROM subscriptions s\n            INNER JOIN customer_service_locations l ON l.id = s.service_location_id\n            INNER JOIN branches b ON b.id = l.branch_id\n            WHERE s.id = ANY($1::uuid[])\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "branch_code",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a2ac9aa9c788c767e2b9dec8f7b88ab4a789fcb9e88a33c225b2896832f78079"
+}

@@ -23,7 +23,7 @@ all = { level = "warn", priority = -1 }
 aes-gcm = "0.10"
 anyhow = "1"
 argon2 = "0.5"
-async-nats = "0.38"
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "ring", "server_2_10", "nuid"] }
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }

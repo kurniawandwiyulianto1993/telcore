@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ipam_allocations (prefix_id, subscription_id, allocated_cidr, allocation_kind, status)\n        VALUES ($1, $2, $3::text::cidr, $4, 'active')\n        RETURNING\n            id,\n            prefix_id,\n            subscription_id,\n            allocated_cidr::text AS \"allocated_cidr!\",\n            allocation_kind,\n            status,\n            allocated_at,\n            released_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "prefix_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "allocated_cidr!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "allocation_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "allocated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "released_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "dc9eb4eab60726874ee54ce433acb61c5aed6ad18070d8db120de4824687a3b4"
+}

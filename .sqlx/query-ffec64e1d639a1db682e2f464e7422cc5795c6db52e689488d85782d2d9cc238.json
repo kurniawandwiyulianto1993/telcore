@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO goods_receipt_serials (\n                goods_receipt_id, serialized_device_id, serial_number, mac_address\n            )\n            VALUES ($1, $2, $3, $4)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ffec64e1d639a1db682e2f464e7422cc5795c6db52e689488d85782d2d9cc238"
+}

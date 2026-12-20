@@ -1,0 +1,142 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id, idempotency_key, trace_id, subscription_id, event_type, username,\n                host(nas_ip) AS \"nas_ip!\", coa_port, strategy, packet_type, payload,\n                status, attempts, max_attempts, next_attempt_at,\n                nas_response_code, nas_response_message, last_error, completed_at,\n                created_at, updated_at\n            FROM network_provisioning_jobs\n            WHERE status = $1\n            ORDER BY created_at DESC\n            LIMIT 200\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "trace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "event_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "nas_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "coa_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "strategy",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "packet_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "max_attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 14,
+        "name": "next_attempt_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "nas_response_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "nas_response_message",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "last_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6ce2797387a992c1a03239af2d9a8c67b9e99f7359ffe93f042af182e8ff2226"
+}

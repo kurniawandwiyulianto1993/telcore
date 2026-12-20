@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)\n               VALUES ('NET-PKG', 'Fiber 50', 50, 50, 'IDR', 100000, 250000, 'gold', '50m') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0e6a420d831a6d0d88f3a54c62de38d1b2921269cdbd2ec6d25daadc72b6ab0"
+}

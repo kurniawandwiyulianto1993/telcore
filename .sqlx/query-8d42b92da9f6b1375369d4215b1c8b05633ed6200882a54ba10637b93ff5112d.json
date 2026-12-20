@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO journal_entries (\n                    entry_number, entry_date, reference_type, reference_id,\n                    currency, description, total_debit, total_credit, idempotency_key\n                )\n                VALUES ($1, CURRENT_DATE, 'inventory_consumed', $2, 'IDR', $3, $4, $4, $5)\n                RETURNING id\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Text",
+        "Numeric",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8d42b92da9f6b1375369d4215b1c8b05633ed6200882a54ba10637b93ff5112d"
+}

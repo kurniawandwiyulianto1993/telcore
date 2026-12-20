@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, subject, trace_id, payload)\n        VALUES ('subscription', $1, 'subscription.cpe_replaced', 'telcore.provisioning.cpe_replaced', $2, $3)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1933afbe07f3f651316b3989781bd9dbe6f5149164d46c0687447d32eb66eef6"
+}

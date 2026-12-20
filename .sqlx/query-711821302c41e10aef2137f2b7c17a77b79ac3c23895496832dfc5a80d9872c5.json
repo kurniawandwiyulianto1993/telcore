@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE subscription_radius_accounts\n        SET sync_status = 'synced', last_synced_at = NOW(), updated_at = NOW()\n        WHERE subscription_id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "711821302c41e10aef2137f2b7c17a77b79ac3c23895496832dfc5a80d9872c5"
+}

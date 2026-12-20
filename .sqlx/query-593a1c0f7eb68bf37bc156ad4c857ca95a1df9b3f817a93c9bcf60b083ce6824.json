@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            device_id,\n            host(nas_ip) AS \"nas_ip!\",\n            coa_port,\n            vendor_profile,\n            strategy,\n            secret_id,\n            timeout_ms,\n            is_active,\n            created_at,\n            updated_at\n        FROM nas_coa_configs\n        WHERE nas_ip = $1::text::inet\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "nas_ip!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "coa_port",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "vendor_profile",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "strategy",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "secret_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "timeout_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "593a1c0f7eb68bf37bc156ad4c857ca95a1df9b3f817a93c9bcf60b083ce6824"
+}

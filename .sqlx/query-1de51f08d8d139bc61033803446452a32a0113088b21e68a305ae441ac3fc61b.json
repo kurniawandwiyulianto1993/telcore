@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO tax_configurations (\n                code,\n                name,\n                tax_mode,\n                dpp_mode,\n                vat_rate,\n                dpp_numerator,\n                dpp_denominator,\n                credit_note_approval_threshold,\n                seller_npwp,\n                seller_name,\n                effective_from,\n                effective_to,\n                is_active\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n            ON CONFLICT (code) DO UPDATE SET\n                name = EXCLUDED.name,\n                tax_mode = EXCLUDED.tax_mode,\n                dpp_mode = EXCLUDED.dpp_mode,\n                vat_rate = EXCLUDED.vat_rate,\n                dpp_numerator = EXCLUDED.dpp_numerator,\n                dpp_denominator = EXCLUDED.dpp_denominator,\n                credit_note_approval_threshold = EXCLUDED.credit_note_approval_threshold,\n                seller_npwp = EXCLUDED.seller_npwp,\n                seller_name = EXCLUDED.seller_name,\n                effective_from = EXCLUDED.effective_from,\n                effective_to = EXCLUDED.effective_to,\n                is_active = EXCLUDED.is_active,\n                updated_at = NOW()\n            RETURNING\n                id,\n                code,\n                name,\n                tax_mode,\n                dpp_mode,\n                vat_rate,\n                dpp_numerator,\n                dpp_denominator,\n                credit_note_approval_threshold,\n                seller_npwp,\n                seller_name,\n                effective_from,\n                effective_to,\n                is_active,\n                created_at,\n                updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "dpp_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "vat_rate",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "dpp_numerator",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "dpp_denominator",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "credit_note_approval_threshold",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "seller_npwp",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "seller_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "effective_from",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 12,
+        "name": "effective_to",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 13,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Numeric",
+        "Int4",
+        "Int4",
+        "Numeric",
+        "Varchar",
+        "Varchar",
+        "Date",
+        "Date",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1de51f08d8d139bc61033803446452a32a0113088b21e68a305ae441ac3fc61b"
+}

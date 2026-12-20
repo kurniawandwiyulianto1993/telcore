@@ -1,0 +1,169 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO crm_leads (\n            lead_code, full_name, company_name, customer_type, phone, email,\n            installation_address, latitude, longitude, branch_id, desired_package_id,\n            channel, assigned_sales_id, nearest_odp_id, estimated_cable_meters, notes\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)\n        RETURNING\n            id, lead_code, full_name, company_name, customer_type, phone, email,\n            installation_address, latitude, longitude, branch_id, desired_package_id,\n            channel, assigned_sales_id, status, lost_reason, nearest_odp_id,\n            estimated_cable_meters, converted_customer_id, converted_subscription_id,\n            notes, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "lead_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "full_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "company_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "phone",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "installation_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "latitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "longitude",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "desired_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "channel",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "assigned_sales_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 15,
+        "name": "lost_reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "nearest_odp_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 17,
+        "name": "estimated_cable_meters",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 18,
+        "name": "converted_customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 19,
+        "name": "converted_subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 20,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 21,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 22,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Numeric",
+        "Numeric",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "16afbada35a2089fdd12a66789f4ccb66cb488f86fe5a6fbdf949bce0a995a58"
+}

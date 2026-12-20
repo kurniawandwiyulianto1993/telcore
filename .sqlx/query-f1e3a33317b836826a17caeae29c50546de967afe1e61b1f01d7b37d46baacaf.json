@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            b.warehouse_id,\n            w.code AS warehouse_code,\n            w.warehouse_kind,\n            b.item_id,\n            i.sku,\n            i.name AS item_name,\n            i.uom,\n            b.quantity_on_hand,\n            b.updated_at\n        FROM inventory_balances b\n        JOIN inventory_warehouses w ON w.id = b.warehouse_id\n        JOIN inventory_items i ON i.id = b.item_id\n        WHERE ($1::uuid IS NULL OR b.warehouse_id = $1)\n        ORDER BY w.code ASC, i.sku ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "warehouse_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "sku",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "item_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "uom",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "quantity_on_hand",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f1e3a33317b836826a17caeae29c50546de967afe1e61b1f01d7b37d46baacaf"
+}

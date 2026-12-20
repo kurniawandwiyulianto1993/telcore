@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE subscription_odp_assignments\n        SET status = 'released', released_at = NOW()\n        WHERE id = $1 AND status = 'active'\n        RETURNING id, subscription_id, odp_id, port_number, onu_serial, status, assigned_at, released_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "odp_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "port_number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "assigned_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "released_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d253da1987e985bb17b72c74798ea2897604af8332641d37be24703c25b96ff2"
+}

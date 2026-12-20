@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO ipam_prefixes (\n            branch_id, pop_id, parent_prefix_id, name, prefix, ip_version, purpose, pool_name, gateway, vlan_id\n        )\n        VALUES ($1, $2, $3, $4, $5::text::cidr, $6, $7, $8, $9::text::inet, $10)\n        RETURNING\n            id,\n            branch_id,\n            pop_id,\n            parent_prefix_id,\n            name,\n            prefix::text AS \"prefix!\",\n            ip_version,\n            purpose,\n            pool_name,\n            host(gateway) AS gateway,\n            vlan_id,\n            is_active,\n            created_at,\n            updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "pop_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "parent_prefix_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "prefix!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "ip_version",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "purpose",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "pool_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "gateway",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "vlan_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Int2",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      null,
+      false,
+      false,
+      true,
+      null,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "39b27bcff3206be01b5e0a1eb823e16b301b1ded74e48ccfe07b9f5347cdb50c"
+}

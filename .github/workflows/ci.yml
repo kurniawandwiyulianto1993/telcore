@@ -12,6 +12,22 @@ env:
   NATS_URL: nats://127.0.0.1:4222
 
 jobs:
+  security-audit:
+    name: Rust Security Audit (cargo audit)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Run cargo audit
+        run: cargo audit
+
   rust-ci:
     name: Rust fmt, clippy, unit & integration tests
     runs-on: ubuntu-latest
@@ -43,6 +59,33 @@ jobs:
       - name: Cache Cargo registry & target
         uses: Swatinem/rust-cache@v2
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Guardrail — no #[ignore] tests
+        run: |
+          if grep -rn --include="*.rs" -E '#\[ignore(\(|\])' crates bins 2>/dev/null; then
+            echo "ERROR: Found #[ignore] on test."
+            exit 1
+          fi
+
+      - name: Guardrail — no f32/f64 in financial/inventory modules
+        run: |
+          if grep -rn --include="*.rs" \
+            --exclude="crm_pipeline.rs" \
+            --exclude="field_service.rs" \
+            --exclude="ops_advanced.rs" \
+            -E '\b(f32|f64)\b' crates/core/src crates/db/src 2>/dev/null; then
+            echo "ERROR: Found f32/f64 in crates/core/src or crates/db/src. Use rust_decimal::Decimal."
+            exit 1
+          fi
+
+      - name: Check workspace with SQLx offline metadata (no PostgreSQL)
+        env:
+          SQLX_OFFLINE: "true"
+          DATABASE_URL: ""
+        run: cargo check --workspace --all-targets
+
       - name: Apply PostgreSQL migrations for SQLx compile-time checks
         run: |
           if ! command -v psql >/dev/null 2>&1; then
@@ -62,23 +105,6 @@ jobs:
             fi
             sleep 1
           done
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Guardrail — no #[ignore] tests
-        run: |
-          if grep -rn --include="*.rs" -E '#\[ignore(\(|\])' crates bins 2>/dev/null; then
-            echo "ERROR: Found #[ignore] on test."
-            exit 1
-          fi
-
-      - name: Guardrail — no f32/f64 in billing/accounting
-        run: |
-          if grep -rn --include="*.rs" -E '\b(f32|f64)\b' crates/core/src/billing crates/core/src/accounting 2>/dev/null; then
-            echo "ERROR: Found f32/f64 in billing/accounting."
-            exit 1
-          fi
 
       - name: Check workspace
         run: cargo check --workspace --all-targets

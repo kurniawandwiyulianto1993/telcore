@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO purchase_orders (\n            po_number, purchase_request_id, vendor_name, target_warehouse_id,\n            item_id, ordered_qty, received_qty, unit_cost, status, issued_by, notes\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 'issued', $8, $9)\n        RETURNING\n            id, po_number, purchase_request_id, vendor_name, target_warehouse_id,\n            item_id, ordered_qty, received_qty, unit_cost, status, issued_by,\n            notes, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "po_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "purchase_request_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "vendor_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "target_warehouse_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "ordered_qty",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "received_qty",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "unit_cost",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "issued_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Numeric",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "75e39769b28368bea6991ba819929e8f7473861c011639f3de947e119f8edde0"
+}

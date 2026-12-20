@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                sa.subscription_id,\n                sa.addon_id,\n                sa.quantity,\n                a.name AS addon_name,\n                a.currency,\n                a.mrc_amount,\n                a.otc_amount\n            FROM subscription_addons sa\n            INNER JOIN service_addons a ON a.id = sa.addon_id\n            WHERE sa.subscription_id = ANY($1::uuid[])\n            ORDER BY sa.subscription_id ASC, sa.created_at ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "quantity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "addon_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "mrc_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "otc_amount",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c99821fc2cd507ac658bf7744a47659768567c1e969901de3d8ec6ff7923e95a"
+}

@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            s.id AS subscription_id,\n            s.subscription_code,\n            s.lock_in_months,\n            c.customer_code,\n            c.full_name AS customer_name,\n            l.installation_address,\n            sp.name AS package_name,\n            sp.download_mbps,\n            sp.upload_mbps,\n            o.code AS \"odp_code?\",\n            a.port_number AS \"odp_port?\"\n        FROM subscriptions s\n        JOIN customers c ON c.id = s.customer_id\n        JOIN customer_service_locations l ON l.id = s.service_location_id\n        JOIN service_packages sp ON sp.id = s.package_id\n        LEFT JOIN subscription_odp_assignments a\n            ON a.subscription_id = s.id AND a.status = 'active'\n        LEFT JOIN odp_boxes o ON o.id = a.odp_id\n        WHERE s.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "lock_in_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "installation_address",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "package_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "download_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "upload_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "odp_code?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "odp_port?",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7152dd6231061e4c0ba2474d17b8b7db78a68cf080e1b6d5d54d642a4649e22d"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT p.sla_tier\n                FROM subscriptions s\n                JOIN service_packages p ON p.id = s.package_id\n                WHERE s.id = $1\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sla_tier",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "041a545f48ce6dce7121d0d925b0a45a81564a1442de16a0ab0d6f02e49746fa"
+}

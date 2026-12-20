@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COUNT(*)::bigint AS \"count!\"\n        FROM invoices\n        WHERE subscription_id = $1\n          AND status IN ('issued', 'partially_paid', 'overdue')\n          AND total_amount > paid_amount\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8544df35a671e91b9fd8cbb1568830b968eaddca0cf1b1845a0d1fc11f80426e"
+}

@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO subscription_radius_accounts (\n            subscription_id, username, access_method, password_secret_id, isolation_group, sync_status\n        )\n        VALUES ($1, $2, $3, $4, $5, 'pending')\n        ON CONFLICT (subscription_id) DO UPDATE SET\n            username = EXCLUDED.username,\n            access_method = EXCLUDED.access_method,\n            password_secret_id = EXCLUDED.password_secret_id,\n            isolation_group = EXCLUDED.isolation_group,\n            sync_status = 'pending',\n            updated_at = NOW()\n        RETURNING\n            id, subscription_id, username, access_method, password_secret_id,\n            isolation_group, sync_status, last_synced_at, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "access_method",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "password_secret_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "isolation_group",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "sync_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_synced_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e5f07aadd90a86234b19b57350149789352eb9ab52e746fdd4359ff61f4b6fb2"
+}

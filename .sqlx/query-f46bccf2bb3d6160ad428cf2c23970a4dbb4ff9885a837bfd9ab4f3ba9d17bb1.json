@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                je.entry_number,\n                je.entry_date,\n                je.reference_type,\n                jel.account_code,\n                coa.name AS account_name,\n                jel.debit,\n                jel.credit,\n                je.currency,\n                jel.memo\n            FROM journal_entries je\n            INNER JOIN journal_entry_lines jel ON jel.journal_entry_id = je.id\n            INNER JOIN chart_of_accounts coa ON coa.code = jel.account_code\n            WHERE ($1::date IS NULL OR je.entry_date >= $1)\n              AND ($2::date IS NULL OR je.entry_date <= $2)\n            ORDER BY je.entry_date ASC, je.entry_number ASC, jel.id ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entry_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "entry_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 2,
+        "name": "reference_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "account_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "account_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "debit",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "credit",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "memo",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f46bccf2bb3d6160ad428cf2c23970a4dbb4ff9885a837bfd9ab4f3ba9d17bb1"
+}

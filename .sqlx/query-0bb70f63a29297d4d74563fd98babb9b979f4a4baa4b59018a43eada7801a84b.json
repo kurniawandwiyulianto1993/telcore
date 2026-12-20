@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO payments (\n                invoice_id,\n                customer_id,\n                channel,\n                amount,\n                currency,\n                status,\n                idempotency_key,\n                external_reference\n            )\n            VALUES ($1, $2, $3, $4, $5, 'settled', $6, $7)\n            ON CONFLICT (idempotency_key) DO NOTHING\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Numeric",
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0bb70f63a29297d4d74563fd98babb9b979f4a4baa4b59018a43eada7801a84b"
+}

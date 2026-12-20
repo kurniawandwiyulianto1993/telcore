@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO serialized_device_history (\n            device_id, from_status, to_status, from_subscription_id,\n            technician_id, notes, actor_id, trace_id\n        )\n        VALUES ($1, 'installed', 'pulled_returned', $2, $3, $4, $5, $6)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5570558953b0c30bc3b6b95f1d70ffb3b7afce0443189d0c6ee57a5f5b657998"
+}

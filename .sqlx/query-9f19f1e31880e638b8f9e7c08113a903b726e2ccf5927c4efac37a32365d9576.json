@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO subscription_odp_assignments (subscription_id, odp_id, port_number, onu_serial, status)\n        VALUES ($1, $2, $3, $4, 'active')\n        RETURNING id, subscription_id, odp_id, port_number, onu_serial, status, assigned_at, released_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "odp_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "port_number",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "assigned_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "released_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "9f19f1e31880e638b8f9e7c08113a903b726e2ccf5927c4efac37a32365d9576"
+}
