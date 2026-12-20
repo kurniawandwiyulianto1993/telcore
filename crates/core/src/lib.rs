@@ -17,6 +17,7 @@ pub mod money;
 pub mod monitoring_outage;
 pub mod network;
 pub mod olt;
+pub mod ops_advanced;
 pub mod outbox;
 pub mod platform_enterprise;
 pub mod procurement;
@@ -167,4 +168,10 @@ pub use b2b_billing::{
     ChurnRiskLevel, MultiCurrencyConversion, OpenInvoiceCandidate, ParsedBankTransaction,
     PromoApplication, PromoRule, QuotationLineItem, QuotationPdfInput, QuotationTotals,
     SplitAllocationResult, SplitAllocationSpec,
+};
+
+pub use ops_advanced::{
+    aggregate_csat_nps, rank_technicians_for_dispatch, suggest_kb_articles, validate_asn,
+    validate_vlan_id, CsatNpsAnalytics, CsatNpsSample, DispatchRecommendation, KbArticleCandidate,
+    OpsAdvancedError, TechnicianCandidate,
 };
