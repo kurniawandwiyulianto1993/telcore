@@ -2,14 +2,29 @@ import type React from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 
-const NAV_ITEMS = [
+interface NavItem {
+  to: string;
+  label: string;
+  perm?: string;
+  anyPerms?: string[];
+}
+
+const NAV_ITEMS: NavItem[] = [
   { to: '/analytics', label: 'Dasbor Eksekutif & KPI', perm: 'analytics:read' },
   { to: '/branches', label: 'Cabang & RBAC', perm: 'branch:read' },
   { to: '/customers', label: 'Pelanggan & Langganan', perm: 'customer:read' },
+  { to: '/crm', label: 'CRM Leads & Coverage', perm: 'crm_lead:read' },
   { to: '/catalog', label: 'Katalog Paket', perm: 'package:read' },
+  { to: '/inventory', label: 'Inventory & Procurement', perm: 'inventory:read' },
+  { to: '/ticketing', label: 'Ticketing & SLA', perm: 'ticketing:read' },
   { to: '/billing', label: 'Invoice & Billing', perm: 'billing:read' },
   { to: '/payments', label: 'Pembayaran & Nota', perm: 'payment:read' },
   { to: '/ar-aging', label: 'AR Aging & Jurnal', perm: 'accounting:read' },
+  {
+    to: '/accounting-hr',
+    label: 'GL/AP & HR Summary',
+    anyPerms: ['accounting:read', 'hr:read'],
+  },
   { to: '/exports', label: 'Ekspor Pajak & Jurnal', perm: 'accounting:read' },
   { to: '/network', label: 'Topologi & IPAM', perm: 'network:read' },
   { to: '/diagnostics', label: 'Diagnostik OLT & PPPoE', perm: 'diagnostics:read' },
@@ -35,7 +50,10 @@ export function Layout(): React.ReactElement {
           <span>Core BSS / ERP</span>
         </div>
         <nav aria-label="Menu Utama" className="nav-list">
-          {NAV_ITEMS.filter((item) => !item.perm || hasPermission(item.perm)).map((item) => (
+          {NAV_ITEMS.filter((item) => {
+            if (item.anyPerms) return item.anyPerms.some((p) => hasPermission(p));
+            return !item.perm || hasPermission(item.perm);
+          }).map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

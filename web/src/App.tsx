@@ -2,20 +2,24 @@ import type React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { Layout } from './components/Layout';
+import { AccountingHrPage } from './pages/AccountingHrPage';
 import { ArAgingPage } from './pages/ArAgingPage';
 import { AuditPage } from './pages/AuditPage';
 import { BillingPage } from './pages/BillingPage';
 import { BranchesPage } from './pages/BranchesPage';
 import { CatalogPage } from './pages/CatalogPage';
+import { CrmLeadsPage } from './pages/CrmLeadsPage';
+import { CustomerPortalPwaPage } from './pages/CustomerPortalPwaPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { ExecutiveDashboardPage } from './pages/ExecutiveDashboardPage';
 import { ExportsPage } from './pages/ExportsPage';
+import { InventoryProcurementPage } from './pages/InventoryProcurementPage';
 import { LoginPage } from './pages/LoginPage';
 import { NetworkIpamPage } from './pages/NetworkIpamPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ServiceDiagnosticsPage } from './pages/ServiceDiagnosticsPage';
-import { CustomerPortalPwaPage } from './pages/CustomerPortalPwaPage';
 import { TechnicianPwaPage } from './pages/TechnicianPwaPage';
+import { TicketingSlaPage } from './pages/TicketingSlaPage';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
@@ -50,10 +54,14 @@ export function App({ fetchImpl, initialAccessToken }: AppProps): React.ReactEle
           <Route path="/analytics" element={<ExecutiveDashboardPage />} />
           <Route path="/branches" element={<BranchesPage />} />
           <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/crm" element={<CrmLeadsPage />} />
           <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/inventory" element={<InventoryProcurementPage />} />
+          <Route path="/ticketing" element={<TicketingSlaPage />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/payments" element={<PaymentsPage />} />
           <Route path="/ar-aging" element={<ArAgingPage />} />
+          <Route path="/accounting-hr" element={<AccountingHrPage />} />
           <Route path="/exports" element={<ExportsPage />} />
           <Route path="/network" element={<NetworkIpamPage />} />
           <Route path="/diagnostics" element={<ServiceDiagnosticsPage />} />
