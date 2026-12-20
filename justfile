@@ -61,8 +61,8 @@ check-no-ignored-tests:
 check-no-float-money:
     @if grep -rn --include="*.rs" \
         --exclude="crm_pipeline.rs" \
-        --exclude="field_service.rs" \
-        --exclude="ops_advanced.rs" \
+        --exclude="work_orders.rs" \
+        --exclude="dispatch_offline.rs" \
         -E '\b(f32|f64)\b' crates/core/src crates/db/src 2>/dev/null; then \
         echo "ERROR: Ditemukan f32/f64 di crates/core/src atau crates/db/src. Gunakan rust_decimal::Decimal untuk nilai moneter/stok."; \
         exit 1; \

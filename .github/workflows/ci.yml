@@ -73,8 +73,8 @@ jobs:
         run: |
           if grep -rn --include="*.rs" \
             --exclude="crm_pipeline.rs" \
-            --exclude="field_service.rs" \
-            --exclude="ops_advanced.rs" \
+            --exclude="work_orders.rs" \
+            --exclude="dispatch_offline.rs" \
             -E '\b(f32|f64)\b' crates/core/src crates/db/src 2>/dev/null; then
             echo "ERROR: Found f32/f64 in crates/core/src or crates/db/src. Use rust_decimal::Decimal."
             exit 1
