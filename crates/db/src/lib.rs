@@ -52,7 +52,16 @@ pub use inventory::{
     StockBalanceRecord, StockLedgerRecord, TransferStockInput, TransitionSerializedDeviceInput,
     WarehouseRecord,
 };
+pub mod mfa_sso;
 pub mod monitoring_outage;
+
+pub use mfa_sso::{
+    add_oidc_role_mapping, authenticate_oidc_user, confirm_totp_enrollment, create_oidc_provider,
+    disable_totp_and_revoke_sessions, enroll_totp, is_totp_enabled, list_oidc_providers,
+    verify_user_totp_or_recovery, CreateOidcProviderInput, CreateOidcRoleMappingInput,
+    MfaVerificationMethod, OidcLoginOutcome, OidcProviderRecord, OidcRoleMappingRecord,
+    TotpEnrollmentOutcome,
+};
 pub mod network;
 pub mod olt;
 pub mod outbox;

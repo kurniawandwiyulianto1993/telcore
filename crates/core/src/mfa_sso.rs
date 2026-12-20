@@ -1,6 +1,10 @@
-use crate::{MasterKey, SecretString};
+use crate::{MasterKey, SecretCipher, SecretString};
+use argon2::password_hash::rand_core::{OsRng, RngCore};
 use chrono::{DateTime, Utc};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -31,28 +35,206 @@ pub const DEFAULT_TOTP_PERIOD_SECS: u64 = 30;
 pub const DEFAULT_TOTP_DIGITS: u32 = 6;
 pub const DEFAULT_TOTP_SKEW_STEPS: i64 = 1;
 
+const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
 pub fn encode_base32(data: &[u8]) -> String {
-    let _ = data;
-    todo!("encode RFC 4648 base32")
+    if data.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity((data.len() * 8).div_ceil(5));
+    let mut buffer: u32 = 0;
+    let mut bits_left: u32 = 0;
+    for &byte in data {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits_left += 8;
+        while bits_left >= 5 {
+            bits_left -= 5;
+            let idx = ((buffer >> bits_left) & 0x1f) as usize;
+            out.push(BASE32_ALPHABET[idx] as char);
+        }
+    }
+    if bits_left > 0 {
+        let idx = ((buffer << (5 - bits_left)) & 0x1f) as usize;
+        out.push(BASE32_ALPHABET[idx] as char);
+    }
+    out
 }
 
 pub fn decode_base32(input: &str) -> Result<Vec<u8>, MfaSsoError> {
-    let _ = input;
-    todo!("decode RFC 4648 base32")
+    let cleaned = input.trim().replace([' ', '-'], "").to_ascii_uppercase();
+    let trimmed = cleaned.trim_end_matches('=');
+    if trimmed.is_empty() {
+        return Err(MfaSsoError::InvalidBase32Secret);
+    }
+    let mut out = Vec::with_capacity((trimmed.len() * 5) / 8);
+    let mut buffer: u32 = 0;
+    let mut bits_left: u32 = 0;
+    for ch in trimmed.bytes() {
+        let val = match ch {
+            b'A'..=b'Z' => u32::from(ch - b'A'),
+            b'2'..=b'7' => u32::from(ch - b'2') + 26,
+            _ => return Err(MfaSsoError::InvalidBase32Secret),
+        };
+        buffer = (buffer << 5) | val;
+        bits_left += 5;
+        if bits_left >= 8 {
+            bits_left -= 8;
+            out.push(((buffer >> bits_left) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// FIPS 180-4 SHA-1 implementation strictly for RFC 6238 TOTP / RFC 4226 HOTP compatibility.
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xEFCD_AB89;
+    let mut h2: u32 = 0x98BA_DCFE;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xC3D2_E1F0;
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0x00);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in msg.as_chunks::<64>().0 {
+        let mut w = [0u32; 80];
+        for (i, word) in w.iter_mut().take(16).enumerate() {
+            let offset = i * 4;
+            *word = u32::from_be_bytes([
+                chunk[offset],
+                chunk[offset + 1],
+                chunk[offset + 2],
+                chunk[offset + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    out[0..4].copy_from_slice(&h0.to_be_bytes());
+    out[4..8].copy_from_slice(&h1.to_be_bytes());
+    out[8..12].copy_from_slice(&h2.to_be_bytes());
+    out[12..16].copy_from_slice(&h3.to_be_bytes());
+    out[16..20].copy_from_slice(&h4.to_be_bytes());
+    out
+}
+
+fn hmac_sha1(key: &[u8], message: &[u8]) -> [u8; 20] {
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = sha1_digest(key);
+        key_block[..20].copy_from_slice(&hashed);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+
+    let mut inner = Vec::with_capacity(64 + message.len());
+    inner.extend_from_slice(&ipad);
+    inner.extend_from_slice(message);
+    let inner_hash = sha1_digest(&inner);
+
+    let mut outer = Vec::with_capacity(64 + 20);
+    outer.extend_from_slice(&opad);
+    outer.extend_from_slice(&inner_hash);
+    sha1_digest(&outer)
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 pub fn generate_totp_secret() -> SecretString {
-    todo!("generate 20-byte CSPRNG base32 totp secret")
+    let mut raw = [0u8; 20];
+    OsRng.fill_bytes(&mut raw);
+    SecretString::new(encode_base32(&raw)).expect("base32 totp secret is non-empty")
 }
 
 pub fn build_otpauth_uri(issuer: &str, account_name: &str, secret: &SecretString) -> String {
-    let _ = (issuer, account_name, secret);
-    todo!("build otpauth URI")
+    let clean_issuer = issuer.trim();
+    let clean_account = account_name.trim();
+    format!(
+        "otpauth://totp/{clean_issuer}:{clean_account}?secret={}&issuer={clean_issuer}&algorithm=SHA1&digits={DEFAULT_TOTP_DIGITS}&period={DEFAULT_TOTP_PERIOD_SECS}",
+        secret.expose_secret()
+    )
 }
 
 pub fn totp_time_step(unix_timestamp: i64, period_secs: u64) -> Result<i64, MfaSsoError> {
-    let _ = (unix_timestamp, period_secs);
-    todo!("compute TOTP time step")
+    if unix_timestamp < 0 {
+        return Err(MfaSsoError::InvalidTotpParams(
+            "unix_timestamp must be non-negative",
+        ));
+    }
+    if period_secs == 0 {
+        return Err(MfaSsoError::InvalidTotpParams(
+            "period_secs must be positive",
+        ));
+    }
+    Ok(unix_timestamp / (period_secs as i64))
+}
+
+fn hotp_code_for_step(secret_bytes: &[u8], step: u64, digits: u32) -> Result<String, MfaSsoError> {
+    if !(6..=8).contains(&digits) {
+        return Err(MfaSsoError::InvalidTotpParams(
+            "digits must be between 6 and 8",
+        ));
+    }
+    let counter = step.to_be_bytes();
+    let digest = hmac_sha1(secret_bytes, &counter);
+    let offset = (digest[19] & 0x0f) as usize;
+    let bin_code = ((u32::from(digest[offset]) & 0x7f) << 24)
+        | (u32::from(digest[offset + 1]) << 16)
+        | (u32::from(digest[offset + 2]) << 8)
+        | u32::from(digest[offset + 3]);
+    let modulo = 10u32.pow(digits);
+    let code = bin_code % modulo;
+    Ok(format!("{code:0width$}", width = digits as usize))
 }
 
 pub fn generate_totp_code(
@@ -61,8 +243,9 @@ pub fn generate_totp_code(
     period_secs: u64,
     digits: u32,
 ) -> Result<String, MfaSsoError> {
-    let _ = (secret, unix_timestamp, period_secs, digits);
-    todo!("generate RFC 6238 TOTP code")
+    let secret_bytes = decode_base32(secret.expose_secret())?;
+    let step = totp_time_step(unix_timestamp, period_secs)? as u64;
+    hotp_code_for_step(&secret_bytes, step, digits)
 }
 
 pub fn verify_totp_code(
@@ -71,31 +254,84 @@ pub fn verify_totp_code(
     unix_timestamp: i64,
     skew_steps: i64,
 ) -> Result<Option<i64>, MfaSsoError> {
-    let _ = (secret, code, unix_timestamp, skew_steps);
-    todo!("verify RFC 6238 TOTP code and return matched time step")
+    let trimmed = code.trim();
+    if trimmed.len() != DEFAULT_TOTP_DIGITS as usize || !trimmed.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(MfaSsoError::InvalidTotpCode);
+    }
+    if skew_steps < 0 {
+        return Err(MfaSsoError::InvalidTotpParams(
+            "skew_steps must be non-negative",
+        ));
+    }
+    let secret_bytes = decode_base32(secret.expose_secret())?;
+    let base_step = totp_time_step(unix_timestamp, DEFAULT_TOTP_PERIOD_SECS)?;
+
+    for delta in -skew_steps..=skew_steps {
+        let candidate_step = base_step + delta;
+        if candidate_step < 0 {
+            continue;
+        }
+        let expected =
+            hotp_code_for_step(&secret_bytes, candidate_step as u64, DEFAULT_TOTP_DIGITS)?;
+        if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
+            return Ok(Some(candidate_step));
+        }
+    }
+    Ok(None)
 }
 
 pub fn requires_mandatory_2fa(roles: &[String]) -> bool {
-    let _ = roles;
-    todo!("check mandatory 2FA policy for sensitive roles")
+    roles.iter().any(|r| {
+        matches!(
+            r.as_str(),
+            "super_admin" | "finance_billing" | "finance_manager" | "noc_engineer"
+        )
+    })
 }
 
 pub fn generate_recovery_codes(count: usize) -> Vec<String> {
-    let _ = count;
-    todo!("generate formatted recovery codes")
+    const CHARSET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut codes = Vec::with_capacity(count);
+    let mut seen = BTreeSet::new();
+    let mut buf = [0u8; 10];
+    while codes.len() < count {
+        OsRng.fill_bytes(&mut buf);
+        let raw: String = buf
+            .iter()
+            .map(|b| CHARSET[(*b as usize) % CHARSET.len()] as char)
+            .collect();
+        let formatted = format!("{}-{}", &raw[0..5], &raw[5..10]);
+        if seen.insert(formatted.clone()) {
+            codes.push(formatted);
+        }
+    }
+    codes
 }
 
 pub fn hash_recovery_code(raw_code: &str) -> String {
-    let _ = raw_code;
-    todo!("normalize and sha256-hash recovery code")
+    let normalized: String = raw_code
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let mut hasher = Sha256::new();
+    hasher.update(normalized.as_bytes());
+    hex::encode(hasher.finalize())
 }
 
 pub fn encrypt_mfa_material(
     key: &MasterKey,
     plaintext: &str,
 ) -> Result<(Vec<u8>, Vec<u8>), MfaSsoError> {
-    let _ = (key, plaintext);
-    todo!("encrypt mfa secret/recovery code with AES-256-GCM")
+    let secret = SecretString::new(plaintext.to_string())
+        .map_err(|e| MfaSsoError::CryptoError(e.to_string()))?;
+    let cipher = SecretCipher::new(key.clone());
+    let encrypted = cipher
+        .encrypt_random(&secret, b"telcore-mfa-sso")
+        .map_err(|e| MfaSsoError::CryptoError(e.to_string()))?;
+    Ok((encrypted.ciphertext, encrypted.nonce.to_vec()))
 }
 
 pub fn decrypt_mfa_material(
@@ -103,8 +339,19 @@ pub fn decrypt_mfa_material(
     ciphertext: &[u8],
     nonce: &[u8],
 ) -> Result<SecretString, MfaSsoError> {
-    let _ = (key, ciphertext, nonce);
-    todo!("decrypt mfa secret/recovery code with AES-256-GCM")
+    let nonce_arr: [u8; crate::AES_GCM_NONCE_LEN] = nonce
+        .try_into()
+        .map_err(|_| MfaSsoError::CryptoError("invalid nonce length".to_string()))?;
+    let cipher = SecretCipher::new(key.clone());
+    cipher
+        .decrypt(
+            &crate::EncryptedPayload {
+                ciphertext: ciphertext.to_vec(),
+                nonce: nonce_arr,
+            },
+            b"telcore-mfa-sso",
+        )
+        .map_err(|e| MfaSsoError::CryptoError(e.to_string()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +359,25 @@ pub fn decrypt_mfa_material(
 pub enum OidcSigningAlg {
     Hs256,
     Rs256,
+}
+
+impl OidcSigningAlg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hs256 => "HS256",
+            Self::Rs256 => "RS256",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, MfaSsoError> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "HS256" => Ok(Self::Hs256),
+            "RS256" => Ok(Self::Rs256),
+            other => Err(MfaSsoError::InvalidOidcToken(format!(
+                "unsupported signing alg: {other}"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +415,16 @@ pub enum OidcMatchType {
     Domain,
 }
 
+impl OidcMatchType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Group => "group",
+            Self::Domain => "domain",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OidcRoleMappingRule {
     pub match_type: OidcMatchType,
@@ -170,16 +446,118 @@ pub fn verify_oidc_id_token(
     config: &OidcProviderVerificationConfig,
     now: DateTime<Utc>,
 ) -> Result<OidcIdTokenClaims, MfaSsoError> {
-    let _ = (id_token, config, now);
-    todo!("verify OIDC ID token signature and claims")
+    let alg = match config.signing_alg {
+        OidcSigningAlg::Hs256 => Algorithm::HS256,
+        OidcSigningAlg::Rs256 => Algorithm::RS256,
+    };
+    let decoding_key = match config.signing_alg {
+        OidcSigningAlg::Hs256 => {
+            DecodingKey::from_secret(config.verification_key.expose_secret().as_bytes())
+        }
+        OidcSigningAlg::Rs256 => {
+            DecodingKey::from_rsa_pem(config.verification_key.expose_secret().as_bytes())
+                .map_err(|e| MfaSsoError::InvalidOidcToken(format!("invalid rsa pem: {e}")))?
+        }
+    };
+
+    let mut validation = Validation::new(alg);
+    validation.set_issuer(&[config.issuer.as_str()]);
+    validation.set_audience(&[config.client_id.as_str()]);
+    validation.validate_exp = false; // checked explicitly against injected `now` for determinism
+
+    let token_data =
+        jsonwebtoken::decode::<OidcIdTokenClaims>(id_token, &decoding_key, &validation)
+            .map_err(|e| MfaSsoError::InvalidOidcToken(e.to_string()))?;
+    let claims = token_data.claims;
+
+    if (claims.exp as i64) + 5 < now.timestamp() {
+        return Err(MfaSsoError::InvalidOidcToken(
+            "id_token expired".to_string(),
+        ));
+    }
+    if !claims.email_verified {
+        return Err(MfaSsoError::UnverifiedEmail);
+    }
+    if let Some(expected_hd) = config
+        .hosted_domain
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let actual_hd = claims.hd.as_deref().map(str::trim);
+        if actual_hd.map(|s| s.eq_ignore_ascii_case(expected_hd)) != Some(true) {
+            return Err(MfaSsoError::HostedDomainMismatch {
+                expected: expected_hd.to_string(),
+                actual: claims.hd.clone(),
+            });
+        }
+    }
+
+    Ok(claims)
 }
 
 pub fn resolve_oidc_rbac_mapping(
     claims: &OidcIdTokenClaims,
     rules: &[OidcRoleMappingRule],
 ) -> Result<ResolvedOidcAccess, MfaSsoError> {
-    let _ = (claims, rules);
-    todo!("resolve OIDC claims to RBAC roles and branches")
+    let email_lower = claims.email.trim().to_ascii_lowercase();
+    let email_domain = email_lower
+        .split('@')
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    let hd_lower = claims.hd.as_deref().map(|s| s.trim().to_ascii_lowercase());
+    let groups_lower: BTreeSet<String> = claims
+        .groups
+        .iter()
+        .map(|g| g.trim().to_ascii_lowercase())
+        .collect();
+
+    let mut roles = BTreeSet::new();
+    let mut branches = BTreeSet::new();
+    let mut all_branches = false;
+
+    for rule in rules {
+        let target = rule.match_value.trim().to_ascii_lowercase();
+        let matched = match rule.match_type {
+            OidcMatchType::Email => email_lower == target,
+            OidcMatchType::Group => groups_lower.contains(&target),
+            OidcMatchType::Domain => {
+                email_domain == target || hd_lower.as_deref() == Some(target.as_str())
+            }
+        };
+        if matched {
+            roles.insert(rule.role_slug.clone());
+            if rule.all_branches {
+                all_branches = true;
+            }
+            if let Some(bid) = rule.branch_id {
+                branches.insert(bid);
+            }
+        }
+    }
+
+    if roles.is_empty() {
+        return Err(MfaSsoError::NoRoleMappingMatched);
+    }
+
+    Ok(ResolvedOidcAccess {
+        role_slugs: roles.into_iter().collect(),
+        branch_ids: branches.into_iter().collect(),
+        all_branches,
+    })
+}
+
+pub fn encode_oidc_hs256_token(
+    claims: &OidcIdTokenClaims,
+    secret: &str,
+) -> Result<String, MfaSsoError> {
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(Algorithm::HS256),
+        claims,
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .map_err(|e| MfaSsoError::InvalidOidcToken(e.to_string()))
 }
 
 #[cfg(test)]

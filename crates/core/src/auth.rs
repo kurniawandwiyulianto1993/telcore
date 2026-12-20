@@ -94,6 +94,14 @@ impl AccessTokenClaims {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct MfaChallengeClaims {
+    sub: Uuid,
+    purpose: String,
+    iat: usize,
+    exp: usize,
+}
+
 #[derive(Clone)]
 pub struct JwtService {
     secret: SecretString,
@@ -159,6 +167,40 @@ impl JwtService {
         jsonwebtoken::decode::<AccessTokenClaims>(token, &key, &validation)
             .map(|data| data.claims)
             .map_err(|_| AuthError::InvalidToken)
+    }
+
+    pub fn issue_mfa_challenge_token(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<String, AuthError> {
+        let iat = usize::try_from(now.timestamp()).map_err(|_| AuthError::TokenSignFailed)?;
+        let exp_dt = now + Duration::seconds(300);
+        let exp = usize::try_from(exp_dt.timestamp()).map_err(|_| AuthError::TokenSignFailed)?;
+        let claims = MfaChallengeClaims {
+            sub: user_id,
+            purpose: "mfa_challenge".to_string(),
+            iat,
+            exp,
+        };
+        let key = EncodingKey::from_secret(self.secret.expose_secret().as_bytes());
+        jsonwebtoken::encode(&Header::new(JwtAlgorithm::HS256), &claims, &key)
+            .map_err(|_| AuthError::TokenSignFailed)
+    }
+
+    pub fn verify_mfa_challenge_token(&self, token: &str) -> Result<Uuid, AuthError> {
+        let mut validation = Validation::new(JwtAlgorithm::HS256);
+        validation.validate_exp = true;
+        validation.leeway = 5;
+
+        let key = DecodingKey::from_secret(self.secret.expose_secret().as_bytes());
+        let claims = jsonwebtoken::decode::<MfaChallengeClaims>(token, &key, &validation)
+            .map(|data| data.claims)
+            .map_err(|_| AuthError::InvalidToken)?;
+        if claims.purpose != "mfa_challenge" {
+            return Err(AuthError::InvalidToken);
+        }
+        Ok(claims.sub)
     }
 }
 

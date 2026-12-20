@@ -5,6 +5,7 @@ mod dunning;
 mod field_service;
 mod inventory;
 mod inventory_advanced;
+mod mfa_sso;
 mod monitoring_outage;
 mod network;
 mod olt;
@@ -33,11 +34,12 @@ use std::time::Instant;
 use telcore_core::{
     calculate_invoice_draft, calculate_sla_restitution, export_accounting_xlsx,
     export_ar_aging_csv, export_journals_csv, generate_refresh_token, hash_refresh_token,
-    resolve_billing_period, validate_customer_identity, validate_storage_key, verify_password,
-    verify_webhook_signature, AddonKind, AdjustmentType, AuthContext, AuthzError, BranchCode,
-    CatalogCode, ContactPerson, Currency, CustomerCode, CustomerType, DppMode, JwtService,
-    LoginRateLimiter, PaymentChannel, RateLimitDecision, SecretString, SlaRestitutionInput,
-    SlaTier, SubscriptionStatus, TaxMode, TraceId, TRACE_ID_HEADER,
+    requires_mandatory_2fa, resolve_billing_period, validate_customer_identity,
+    validate_storage_key, verify_password, verify_webhook_signature, AddonKind, AdjustmentType,
+    AuthContext, AuthzError, BranchCode, CatalogCode, ContactPerson, Currency, CustomerCode,
+    CustomerType, DppMode, JwtService, LoginRateLimiter, MasterKey, PaymentChannel,
+    RateLimitDecision, SecretString, SlaRestitutionInput, SlaTier, SubscriptionStatus, TaxMode,
+    TraceId, TRACE_ID_HEADER,
 };
 use telcore_db::{
     accounting::{AccountingRepo, ArAgingFilter},
@@ -80,6 +82,7 @@ pub struct AppState {
     pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
     pub payment_webhook_secret: Option<SecretString>,
     pub radius_db: Option<RadiusPools>,
+    pub master_key: MasterKey,
 }
 
 impl AppState {
@@ -97,6 +100,7 @@ impl AppState {
             rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
             payment_webhook_secret: None,
             radius_db: None,
+            master_key: MasterKey::from_bytes([0x42; 32]),
         }
     }
 
@@ -107,6 +111,11 @@ impl AppState {
 
     pub fn with_radius_db(mut self, radius_db: RadiusPools) -> Self {
         self.radius_db = Some(radius_db);
+        self
+    }
+
+    pub fn with_master_key(mut self, master_key: MasterKey) -> Self {
+        self.master_key = master_key;
         self
     }
 }
@@ -201,6 +210,8 @@ pub struct TokenResponse {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_in: i64,
+    #[serde(default)]
+    pub mfa_enrollment_required: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,6 +253,26 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/auth/users/{id}/force-logout",
             post(force_logout_handler),
+        )
+        .route(
+            "/api/v1/auth/2fa/enroll",
+            post(mfa_sso::enroll_totp_handler),
+        )
+        .route(
+            "/api/v1/auth/2fa/confirm",
+            post(mfa_sso::confirm_totp_handler),
+        )
+        .route(
+            "/api/v1/auth/2fa/disable",
+            post(mfa_sso::disable_totp_handler),
+        )
+        .route(
+            "/api/v1/auth/sso/providers",
+            get(mfa_sso::list_oidc_providers_handler).post(mfa_sso::create_oidc_provider_handler),
+        )
+        .route(
+            "/api/v1/auth/sso/mappings",
+            post(mfa_sso::create_oidc_mapping_handler),
         )
         .route("/api/v1/audit-logs", get(list_audit_logs_handler))
         .route("/api/v1/admin/outbox/dlq", get(list_outbox_dlq_handler))
@@ -728,6 +759,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/metrics", get(metrics_handler))
         .route("/api/v1/auth/login", post(login_handler))
         .route("/api/v1/auth/refresh", post(refresh_handler))
+        .route("/api/v1/auth/2fa/verify", post(mfa_sso::verify_mfa_handler))
+        .route(
+            "/api/v1/auth/sso/oidc/callback",
+            post(mfa_sso::oidc_callback_handler),
+        )
         .route("/api/v1/webhooks/payments", post(payment_webhook_handler))
         .route(
             "/api/v1/webhooks/monitoring/zabbix",
@@ -808,8 +844,15 @@ fn required_permission_for_route(
     matched_path: &str,
 ) -> Option<&'static str> {
     match (method.as_str(), matched_path) {
-        ("GET", "/api/v1/auth/me") | ("POST", "/api/v1/auth/logout") => None,
+        ("GET", "/api/v1/auth/me")
+        | ("POST", "/api/v1/auth/logout")
+        | ("POST", "/api/v1/auth/2fa/enroll")
+        | ("POST", "/api/v1/auth/2fa/confirm")
+        | ("POST", "/api/v1/auth/2fa/disable") => None,
         ("POST", "/api/v1/auth/users/{id}/force-logout") => Some("session:revoke"),
+        ("GET", "/api/v1/auth/sso/providers")
+        | ("POST", "/api/v1/auth/sso/providers")
+        | ("POST", "/api/v1/auth/sso/mappings") => Some("auth:sso_manage"),
         ("GET", "/api/v1/audit-logs") => Some("audit:read"),
         ("GET", "/api/v1/admin/outbox/dlq") => Some("outbox:read"),
         ("POST", "/api/v1/admin/outbox/dlq/{id}/requeue") => Some("outbox:requeue"),
@@ -1127,6 +1170,7 @@ fn require_jwt(state: &AppState) -> Result<&JwtService, Response> {
 
 async fn login_handler(
     State(state): State<AppState>,
+    Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<LoginRequest>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -1185,6 +1229,47 @@ async fn login_handler(
         limiter.record_success(&rate_key);
     }
 
+    let totp_enabled = match telcore_db::mfa_sso::is_totp_enabled(pool, user.id).await {
+        Ok(v) => v,
+        Err(err) => return map_db_error(err),
+    };
+    if totp_enabled {
+        let challenge_token = match jwt.issue_mfa_challenge_token(user.id, now) {
+            Ok(t) => t,
+            Err(_) => {
+                return error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "failed to issue mfa challenge token",
+                )
+            }
+        };
+        let _ = AuditRepo::append(
+            pool,
+            NewAuditLog {
+                actor_id: Some(user.id),
+                actor_username: Some(user.username.clone()),
+                branch_id: None,
+                action: "auth.login_mfa_challenge".to_string(),
+                resource_type: "user_mfa_totp".to_string(),
+                resource_id: user.id.to_string(),
+                ip_address: None,
+                request_id: trace_id.as_str().to_string(),
+                before_payload: None,
+                after_payload: Some(serde_json::json!({ "mfa_required": true })),
+            },
+        )
+        .await;
+        return (
+            StatusCode::OK,
+            Json(mfa_sso::MfaChallengeResponse {
+                mfa_required: true,
+                mfa_challenge_token: challenge_token,
+                expires_in: 300,
+            }),
+        )
+            .into_response();
+    }
+
     let refresh_raw = generate_refresh_token();
     let refresh_hash = hash_refresh_token(&refresh_raw);
     let refresh_expires_at = now + Duration::days(REFRESH_TOKEN_TTL_DAYS);
@@ -1219,6 +1304,7 @@ async fn login_handler(
         }
     };
 
+    let mfa_enrollment_required = requires_mandatory_2fa(&auth_ctx.roles);
     (
         StatusCode::OK,
         Json(TokenResponse {
@@ -1226,6 +1312,7 @@ async fn login_handler(
             access_token,
             refresh_token: refresh_raw.expose_secret().to_string(),
             expires_in: jwt.ttl_seconds(),
+            mfa_enrollment_required,
         }),
     )
         .into_response()
@@ -1282,6 +1369,7 @@ async fn refresh_handler(
                     access_token,
                     refresh_token: new_raw.expose_secret().to_string(),
                     expires_in: jwt.ttl_seconds(),
+                    mfa_enrollment_required: false,
                 }),
             )
                 .into_response()
@@ -9928,5 +10016,457 @@ mod tests {
             serde_json::from_slice(&op_resp.into_body().collect().await.expect("b").to_bytes())
                 .expect("json");
         assert!(op_json["journal_entry_id"].is_string());
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn totp_2fa_login_challenge_recovery_oidc_sso_and_session_revocation_http(pool: PgPool) {
+        use telcore_core::{encode_oidc_hs256_token, generate_totp_code, OidcIdTokenClaims};
+
+        let bid_jkt = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO branches (id, code, name, is_active) VALUES ($1, 'SSO1', 'Jakarta SSO', true)",
+        )
+        .bind(bid_jkt)
+        .execute(&pool)
+        .await
+        .expect("branch");
+
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("Admin2fa#2026".to_string()).unwrap())
+                .expect("hash");
+        let admin = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "admin_2fa_http".into(),
+                email: "admin_2fa_http@telcore.local".into(),
+                password_hash: pw_hash.clone(),
+                full_name: "Admin 2FA".into(),
+                role_slugs: vec!["super_admin".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let auditor = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "aud_sso_http".into(),
+                email: "aud_sso_http@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Auditor SSO".into(),
+                role_slugs: vec!["auditor".into()],
+                branch_ids: vec![bid_jkt],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("auditor");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-23-mfa-sso".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        // 1. Initial password login for super_admin flags mfa_enrollment_required = true
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "identifier": admin.username,
+                            "password": "Admin2fa#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let initial_tok: TokenResponse = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("tok");
+        assert!(initial_tok.mfa_enrollment_required);
+        let admin_bearer = format!("Bearer {}", initial_tok.access_token);
+
+        // 2. Enroll TOTP and confirm with live RFC 6238 code
+        let enroll_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/2fa/enroll")
+                    .header(header::AUTHORIZATION, &admin_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(enroll_resp.status(), StatusCode::CREATED);
+        let enroll_json: serde_json::Value = serde_json::from_slice(
+            &enroll_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        let secret_b32 = enroll_json["secret_base32"].as_str().expect("secret");
+        let recovery_codes: Vec<String> = enroll_json["recovery_codes"]
+            .as_array()
+            .expect("codes")
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(recovery_codes.len(), 8);
+
+        let totp_code = generate_totp_code(
+            &SecretString::new(secret_b32.to_string()).unwrap(),
+            Utc::now().timestamp(),
+            30,
+            6,
+        )
+        .expect("totp");
+
+        let confirm_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/2fa/confirm")
+                    .header(header::AUTHORIZATION, &admin_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "totp_code": totp_code }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(confirm_resp.status(), StatusCode::OK);
+
+        // 3. Subsequent password login now returns mfa_required challenge (not access_token)
+        let challenge_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "identifier": admin.username,
+                            "password": "Admin2fa#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(challenge_resp.status(), StatusCode::OK);
+        let challenge_json: serde_json::Value = serde_json::from_slice(
+            &challenge_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(challenge_json["mfa_required"], true);
+        let challenge_token = challenge_json["mfa_challenge_token"]
+            .as_str()
+            .expect("challenge token");
+
+        // 4. Verify challenge using encrypted recovery code -> issues full access token
+        let verify_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/2fa/verify")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "mfa_challenge_token": challenge_token,
+                            "recovery_code": recovery_codes[0]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(verify_resp.status(), StatusCode::OK);
+        let verified_tok: TokenResponse = serde_json::from_slice(
+            &verify_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("tok");
+        let verified_bearer = format!("Bearer {}", verified_tok.access_token);
+
+        // 5. Mandatory 2FA policy blocks disabling 2FA for super_admin without force override
+        let blocked_disable = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/2fa/disable")
+                    .header(header::AUTHORIZATION, &verified_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "recovery_code": recovery_codes[1] }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(blocked_disable.status(), StatusCode::FORBIDDEN);
+
+        // 6. Auditor cannot manage SSO providers (403)
+        let aud_login = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "identifier": auditor.username,
+                            "password": "Admin2fa#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        let aud_tok: TokenResponse =
+            serde_json::from_slice(&aud_login.into_body().collect().await.expect("b").to_bytes())
+                .expect("tok");
+        assert!(!aud_tok.mfa_enrollment_required);
+
+        let aud_sso = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/sso/providers")
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", aud_tok.access_token),
+                    )
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "provider_slug": "google_workspace",
+                            "display_name": "Google Workspace",
+                            "issuer": "https://accounts.google.com",
+                            "client_id": "client-1",
+                            "hosted_domain": "telcore.co.id",
+                            "signing_alg": "HS256",
+                            "verification_key": "secret-1234567890"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_sso.status(), StatusCode::FORBIDDEN);
+
+        // 7. Super Admin registers Google Workspace OIDC provider & group -> role/branch mapping
+        let oidc_secret = "google-workspace-http-secret-0123456789";
+        let create_prov = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/sso/providers")
+                    .header(header::AUTHORIZATION, &verified_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "provider_slug": "google_workspace",
+                            "display_name": "Google Workspace Telcore",
+                            "issuer": "https://accounts.google.com",
+                            "client_id": "telcore-sso-client",
+                            "hosted_domain": "telcore.co.id",
+                            "signing_alg": "HS256",
+                            "verification_key": oidc_secret
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_prov.status(), StatusCode::CREATED);
+
+        let create_map = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/sso/mappings")
+                    .header(header::AUTHORIZATION, &verified_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "provider_slug": "google_workspace",
+                            "match_type": "group",
+                            "match_value": "noc-team@telcore.co.id",
+                            "role_slug": "noc_engineer",
+                            "branch_id": bid_jkt,
+                            "all_branches": false
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(create_map.status(), StatusCode::CREATED);
+
+        // 8. OIDC SSO callback logs in user, maps RBAC role & branch, and flags mandatory 2FA
+        let claims = OidcIdTokenClaims {
+            iss: "https://accounts.google.com".into(),
+            sub: "gws-noc-001".into(),
+            aud: "telcore-sso-client".into(),
+            exp: (Utc::now().timestamp() + 600) as usize,
+            email: "budi.noc@telcore.co.id".into(),
+            email_verified: true,
+            name: Some("Budi NOC".into()),
+            hd: Some("telcore.co.id".into()),
+            groups: vec!["noc-team@telcore.co.id".into()],
+        };
+        let id_token = encode_oidc_hs256_token(&claims, oidc_secret).expect("id_token");
+        let sso_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/sso/oidc/callback")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "provider_slug": "google_workspace",
+                            "id_token": id_token
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sso_resp.status(), StatusCode::OK);
+        let sso_tok: TokenResponse =
+            serde_json::from_slice(&sso_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("tok");
+        assert!(sso_tok.mfa_enrollment_required);
+
+        let me_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/auth/me")
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", sso_tok.access_token),
+                    )
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(me_resp.status(), StatusCode::OK);
+        let me_json: serde_json::Value =
+            serde_json::from_slice(&me_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("me");
+        assert_eq!(me_json["roles"], serde_json::json!(["noc_engineer"]));
+        assert_eq!(me_json["branch_ids"], serde_json::json!([bid_jkt]));
+
+        // 9. Force-disabling 2FA revokes all active sessions for admin
+        let disable_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/2fa/disable")
+                    .header(header::AUTHORIZATION, &verified_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "recovery_code": recovery_codes[1],
+                            "force": true
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(disable_resp.status(), StatusCode::OK);
+        let disable_json: serde_json::Value = serde_json::from_slice(
+            &disable_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("disable");
+        assert!(disable_json["revoked_sessions"].as_u64().unwrap_or(0) >= 1);
+
+        // Previous verified bearer token is now immediately rejected (401 session revoked)
+        let revoked_check = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/auth/me")
+                    .header(header::AUTHORIZATION, &verified_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(revoked_check.status(), StatusCode::UNAUTHORIZED);
+
+        // 10. Audit logs capture full 2FA + SSO lifecycle
+        let actions: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT action FROM audit_logs WHERE action LIKE 'auth.%'")
+                .fetch_all(&pool)
+                .await
+                .expect("audit actions");
+        for expected in [
+            "auth.2fa_enrolled",
+            "auth.2fa_enabled",
+            "auth.login_mfa_challenge",
+            "auth.2fa_verified",
+            "auth.sso_provider_created",
+            "auth.sso_mapping_created",
+            "auth.sso_login",
+            "auth.2fa_disabled",
+        ] {
+            assert!(
+                actions.iter().any(|a| a == expected),
+                "missing audit action {expected}; got {actions:?}"
+            );
+        }
     }
 }
