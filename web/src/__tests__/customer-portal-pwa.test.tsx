@@ -180,6 +180,8 @@ describe('Customer Self-Service Portal PWA (Issue #26)', () => {
     await user.click(screen.getByRole('tab', { name: /Upgrade Paket/i }));
     expect(screen.getByText(/Fiber Home 100 Mbps/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Ajukan Upgrade/i }));
-    expect(await screen.findByText(/Pengajuan upgrade paket berhasil dikirim/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Pengajuan upgrade paket berhasil dikirim/i),
+    ).toBeInTheDocument();
   });
 });

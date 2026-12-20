@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 import {
-  OfflineStoreAdapter,
-  OfflineWorkOrderDraft,
+  type OfflineStoreAdapter,
+  type OfflineWorkOrderDraft,
   OfflineWorkOrderSyncManager,
-} from "./offlineWorkOrderQueue";
+} from './offlineWorkOrderQueue';
 
 class InMemoryOfflineStore implements OfflineStoreAdapter {
   private map = new Map<string, OfflineWorkOrderDraft>();
@@ -24,8 +24,8 @@ class InMemoryOfflineStore implements OfflineStoreAdapter {
   }
 }
 
-describe("OfflineWorkOrderSyncManager (TKT-09)", () => {
-  it("queues WO form and photo while offline and syncs idempotently without duplicates when online", async () => {
+describe('OfflineWorkOrderSyncManager (TKT-09)', () => {
+  it('queues WO form and photo while offline and syncs idempotently without duplicates when online', async () => {
     const store = new InMemoryOfflineStore();
     const seenSyncIds = new Set<string>();
 
@@ -40,17 +40,17 @@ describe("OfflineWorkOrderSyncManager (TKT-09)", () => {
     });
 
     await manager.enqueueOfflineWorkOrder(
-      "wo-123",
-      "Splicing ODP selesai, redaman -18.5 dBm",
+      'wo-123',
+      'Splicing ODP selesai, redaman -18.5 dBm',
       [
         {
-          filename: "odp_before.jpg",
-          mimeType: "image/jpeg",
-          base64Data: "ZmFrZS1pbWFnZS1kYXRh",
-          capturedAt: "2026-12-20T08:00:00Z",
+          filename: 'odp_before.jpg',
+          mimeType: 'image/jpeg',
+          base64Data: 'ZmFrZS1pbWFnZS1kYXRh',
+          capturedAt: '2026-12-20T08:00:00Z',
         },
       ],
-      "sync-id-001"
+      'sync-id-001',
     );
 
     // Offline flush should keep pending intact

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 export interface OntOpticalSnapshot {
@@ -86,7 +87,7 @@ export function ServiceDiagnosticsPage(): React.ReactElement {
     setError(null);
     try {
       const data = await client.request<SubscriptionDiagnosticsReport>(
-        `/api/v1/subscriptions/${encodeURIComponent(trimmed)}/diagnostics`
+        `/api/v1/subscriptions/${encodeURIComponent(trimmed)}/diagnostics`,
       );
       setReport(data);
     } catch (err) {

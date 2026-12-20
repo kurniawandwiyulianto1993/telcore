@@ -32,10 +32,13 @@ describe('Auth refresh-token handler & Auditor RBAC conditional UI', () => {
       )
       // 3rd call: retried original request succeeds with fresh Bearer token
       .mockResolvedValueOnce(
-        new Response(JSON.stringify([{ id: 'b1', code: 'JKT', name: 'Jakarta', is_active: true }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify([{ id: 'b1', code: 'JKT', name: 'Jakarta', is_active: true }]),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
       );
 
     const client = new TelcoreApiClient({ fetchImpl: fetchMock });
@@ -158,7 +161,14 @@ describe('Auth refresh-token handler & Auditor RBAC conditional UI', () => {
       });
     });
 
-    const routesToAudit = ['/branches', '/customers', '/catalog', '/billing', '/payments', '/audit'];
+    const routesToAudit = [
+      '/branches',
+      '/customers',
+      '/catalog',
+      '/billing',
+      '/payments',
+      '/audit',
+    ];
     for (const route of routesToAudit) {
       const { unmount } = render(
         <MemoryRouter initialEntries={[route]}>

@@ -26,8 +26,8 @@ export interface OfflineStoreAdapter {
   markSynced(clientSyncId: string): Promise<void>;
 }
 
-const DB_NAME = "telcore_pwa_offline_v1";
-const STORE_NAME = "wo_sync_queue";
+const DB_NAME = 'telcore_pwa_offline_v1';
+const STORE_NAME = 'wo_sync_queue';
 
 export class IndexedDbOfflineStore implements OfflineStoreAdapter {
   private openDb(): Promise<IDBDatabase> {
@@ -36,7 +36,7 @@ export class IndexedDbOfflineStore implements OfflineStoreAdapter {
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME, { keyPath: "clientSyncId" });
+          db.createObjectStore(STORE_NAME, { keyPath: 'clientSyncId' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -47,7 +47,7 @@ export class IndexedDbOfflineStore implements OfflineStoreAdapter {
   async put(draft: OfflineWorkOrderDraft): Promise<void> {
     const db = await this.openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).put(draft);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -57,7 +57,7 @@ export class IndexedDbOfflineStore implements OfflineStoreAdapter {
   async listPending(): Promise<OfflineWorkOrderDraft[]> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
+      const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).getAll();
       req.onsuccess = () => {
         const all = (req.result as OfflineWorkOrderDraft[]) || [];
@@ -70,7 +70,7 @@ export class IndexedDbOfflineStore implements OfflineStoreAdapter {
   async markSynced(clientSyncId: string): Promise<void> {
     const db = await this.openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const getReq = store.get(clientSyncId);
       getReq.onsuccess = () => {
@@ -96,22 +96,21 @@ export class OfflineWorkOrderSyncManager {
         work_order_id: string;
         notes: string;
         photos: OfflinePhotoAttachment[];
-      }>
+      }>,
     ) => Promise<{
       synced: Array<{ client_sync_id: string; deduplicated: boolean }>;
-    }>
+    }>,
   ) {}
 
   async enqueueOfflineWorkOrder(
     workOrderId: string,
     notes: string,
     photos: OfflinePhotoAttachment[],
-    clientSyncId?: string
+    clientSyncId?: string,
   ): Promise<OfflineWorkOrderDraft> {
     const draft: OfflineWorkOrderDraft = {
       clientSyncId:
-        clientSyncId ??
-        `wo-${workOrderId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        clientSyncId ?? `wo-${workOrderId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       workOrderId,
       notes,
       photos,
@@ -145,7 +144,7 @@ export class OfflineWorkOrderSyncManager {
           work_order_id: item.workOrderId,
           notes: item.notes,
           photos: item.photos,
-        }))
+        })),
       );
 
       let syncedCount = 0;
