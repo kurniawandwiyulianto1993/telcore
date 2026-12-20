@@ -179,4 +179,19 @@ export class TelcoreApiClient {
     }
     return res.text();
   }
+
+  async downloadBlob(path: string): Promise<Blob> {
+    const res = await this.rawFetch(path, { method: 'GET' });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body.error) msg = body.error;
+      } catch {
+        // ignore parse failure
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return res.blob();
+  }
 }

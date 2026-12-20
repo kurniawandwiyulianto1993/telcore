@@ -14,10 +14,19 @@ import { LoginPage } from './pages/LoginPage';
 import { NetworkIpamPage } from './pages/NetworkIpamPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ServiceDiagnosticsPage } from './pages/ServiceDiagnosticsPage';
+import { CustomerPortalPwaPage } from './pages/CustomerPortalPwaPage';
 import { TechnicianPwaPage } from './pages/TechnicianPwaPage';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
+}
+
+function HomeRedirect(): React.ReactElement {
+  const { hasPermission } = useAuth();
+  if (hasPermission('portal:self_service') && !hasPermission('branch:read')) {
+    return <Navigate to="/portal" replace />;
+  }
+  return <Navigate to="/branches" replace />;
 }
 
 function ProtectedShell(): React.ReactElement {
@@ -48,8 +57,9 @@ export function App({ fetchImpl }: AppProps): React.ReactElement {
           <Route path="/network" element={<NetworkIpamPage />} />
           <Route path="/diagnostics" element={<ServiceDiagnosticsPage />} />
           <Route path="/field-service" element={<TechnicianPwaPage />} />
+          <Route path="/portal" element={<CustomerPortalPwaPage />} />
           <Route path="/audit" element={<AuditPage />} />
-          <Route path="/" element={<Navigate to="/branches" replace />} />
+          <Route path="/" element={<HomeRedirect />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

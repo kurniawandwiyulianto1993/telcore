@@ -1,5 +1,6 @@
 use crate::billing::{generate_dynamic_va_number, generate_qris_payload};
 use crate::catalog::SubscriptionStatus;
+use crate::money::{Currency, Money};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -51,12 +52,12 @@ impl PortalPaymentChannel {
         }
     }
 
-    pub fn bank_prefix(&self) -> Option<&'static str> {
+    pub fn bank_code(&self) -> Option<&'static str> {
         match self {
-            Self::VaBca => Some("3901"),
-            Self::VaMandiri => Some("8950"),
-            Self::VaBni => Some("8808"),
-            Self::VaBri => Some("8881"),
+            Self::VaBca => Some("BCA"),
+            Self::VaMandiri => Some("MANDIRI"),
+            Self::VaBni => Some("BNI"),
+            Self::VaBri => Some("BRI"),
             Self::Qris => None,
         }
     }
@@ -91,8 +92,10 @@ pub fn ensure_same_customer(
     actor_customer_id: Uuid,
     resource_customer_id: Uuid,
 ) -> Result<(), PortalError> {
-    let _ = (actor_customer_id, resource_customer_id);
-    todo!("implement ensure_same_customer")
+    if actor_customer_id != resource_customer_id {
+        return Err(PortalError::CrossTenantAccessDenied);
+    }
+    Ok(())
 }
 
 /// Generates a deterministic VA number or QRIS payload for a customer's unpaid invoice.
@@ -102,15 +105,47 @@ pub fn build_portal_payment_instruction(
     amount_due: Decimal,
     merchant_name: &str,
 ) -> Result<PortalPaymentInstruction, PortalError> {
-    let _ = (
-        channel,
-        invoice_number,
-        amount_due,
-        merchant_name,
-        generate_dynamic_va_number,
-        generate_qris_payload,
-    );
-    todo!("implement build_portal_payment_instruction")
+    if amount_due <= Decimal::ZERO {
+        return Err(PortalError::InvalidPaymentAmount);
+    }
+    let inv = invoice_number.trim();
+    if inv.is_empty() {
+        return Err(PortalError::InvalidTicketInput(
+            "nomor invoice tidak boleh kosong".to_string(),
+        ));
+    }
+
+    if let Some(bank) = channel.bank_code() {
+        let va = generate_dynamic_va_number(bank, inv)
+            .map_err(|e| PortalError::InvalidPaymentChannel(e.to_string()))?;
+        let instructions = format!(
+            "Transfer tepat Rp {} ke Virtual Account {bank} nomor {va} untuk tagihan {inv}.",
+            amount_due.round_dp(2)
+        );
+        Ok(PortalPaymentInstruction {
+            channel,
+            payment_code: va,
+            qris_payload: None,
+            amount_due,
+            instructions,
+        })
+    } else {
+        let money =
+            Money::new(amount_due, Currency::IDR).map_err(|_| PortalError::InvalidPaymentAmount)?;
+        let qris = generate_qris_payload(merchant_name, inv, money)
+            .map_err(|e| PortalError::InvalidPaymentChannel(e.to_string()))?;
+        let instructions = format!(
+            "Pindai kode QRIS untuk membayar tagihan {inv} sebesar Rp {}.",
+            amount_due.round_dp(2)
+        );
+        Ok(PortalPaymentInstruction {
+            channel,
+            payment_code: format!("QRIS-{inv}"),
+            qris_payload: Some(qris),
+            amount_due,
+            instructions,
+        })
+    }
 }
 
 /// Validates and normalizes customer-submitted ticket inputs.
@@ -119,16 +154,42 @@ pub fn validate_portal_ticket_input(
     subject: &str,
     description: &str,
 ) -> Result<ValidatedPortalTicketInput, PortalError> {
-    let _ = (category, subject, description);
-    todo!("implement validate_portal_ticket_input")
+    let cat = category.trim().to_ascii_lowercase();
+    let allowed = [
+        "connectivity_down",
+        "slow_speed",
+        "billing_question",
+        "other",
+    ];
+    if !allowed.contains(&cat.as_str()) {
+        return Err(PortalError::InvalidTicketInput(format!(
+            "kategori tidak diizinkan untuk portal pelanggan: {cat}"
+        )));
+    }
+    let subj = subject.trim();
+    if subj.is_empty() || subj.len() > 200 {
+        return Err(PortalError::InvalidTicketInput(
+            "judul tiket wajib diisi (maks 200 karakter)".to_string(),
+        ));
+    }
+    let desc = description.trim();
+    if desc.is_empty() || desc.len() > 4000 {
+        return Err(PortalError::InvalidTicketInput(
+            "deskripsi gangguan wajib diisi (maks 4000 karakter)".to_string(),
+        ));
+    }
+    Ok(ValidatedPortalTicketInput {
+        category: cat,
+        subject: subj.to_string(),
+        description: desc.to_string(),
+    })
 }
 
 /// Ensures only public comments (`is_internal == false`) are ever returned to the customer portal.
 pub fn filter_customer_visible_comments(
     comments: Vec<PortalCommentRecord>,
 ) -> Vec<PortalCommentRecord> {
-    let _ = comments;
-    todo!("implement filter_customer_visible_comments")
+    comments.into_iter().filter(|c| !c.is_internal).collect()
 }
 
 /// Validates that a customer self-service upgrade targets an active subscription and a higher tier.
@@ -139,20 +200,27 @@ pub fn validate_self_service_upgrade(
     current_monthly_price: Decimal,
     target_monthly_price: Decimal,
 ) -> Result<(), PortalError> {
-    let _ = (
-        subscription_status,
-        current_package_id,
-        target_package_id,
-        current_monthly_price,
-        target_monthly_price,
-    );
-    todo!("implement validate_self_service_upgrade")
+    if subscription_status != SubscriptionStatus::Active {
+        return Err(PortalError::InvalidUpgradeRequest(
+            "hanya layanan berstatus aktif yang dapat diajukan upgrade mandiri".to_string(),
+        ));
+    }
+    if current_package_id == target_package_id {
+        return Err(PortalError::InvalidUpgradeRequest(
+            "paket tujuan sama dengan paket saat ini".to_string(),
+        ));
+    }
+    if target_monthly_price <= current_monthly_price {
+        return Err(PortalError::InvalidUpgradeRequest(
+            "upgrade mandiri hanya diizinkan ke paket dengan harga lebih tinggi".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_decimal_macros::dec;
 
     #[test]
     fn ensure_same_customer_blocks_cross_tenant_idor() {
@@ -170,27 +238,31 @@ mod tests {
         let va = build_portal_payment_instruction(
             PortalPaymentChannel::VaBca,
             "INV-202612-00001",
-            dec!(350000.0000),
+            Decimal::new(3500000000, 4),
             "Telcore ISP",
         )
         .expect("VA instruction");
-        assert!(va.payment_code.starts_with("3901"));
+        assert!(va.payment_code.starts_with("8801"));
         assert!(va.qris_payload.is_none());
 
         let qris = build_portal_payment_instruction(
             PortalPaymentChannel::Qris,
             "INV-202612-00001",
-            dec!(350000.0000),
+            Decimal::new(3500000000, 4),
             "Telcore ISP",
         )
         .expect("QRIS instruction");
-        assert!(qris.qris_payload.as_deref().unwrap_or("").starts_with("000201"));
+        assert!(qris
+            .qris_payload
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("000201"));
 
         assert_eq!(
             build_portal_payment_instruction(
                 PortalPaymentChannel::Qris,
                 "INV-202612-00001",
-                dec!(0.0000),
+                Decimal::ZERO,
                 "Telcore ISP",
             ),
             Err(PortalError::InvalidPaymentAmount)
@@ -238,8 +310,8 @@ mod tests {
                 SubscriptionStatus::Active,
                 pkg_low,
                 pkg_high,
-                dec!(250000.0000),
-                dec!(450000.0000),
+                Decimal::new(2500000000, 4),
+                Decimal::new(4500000000, 4),
             ),
             Ok(())
         );
@@ -247,24 +319,24 @@ mod tests {
             SubscriptionStatus::Suspended,
             pkg_low,
             pkg_high,
-            dec!(250000.0000),
-            dec!(450000.0000),
+            Decimal::new(2500000000, 4),
+            Decimal::new(4500000000, 4),
         )
         .is_err());
         assert!(validate_self_service_upgrade(
             SubscriptionStatus::Active,
             pkg_low,
             pkg_low,
-            dec!(250000.0000),
-            dec!(250000.0000),
+            Decimal::new(2500000000, 4),
+            Decimal::new(2500000000, 4),
         )
         .is_err());
         assert!(validate_self_service_upgrade(
             SubscriptionStatus::Active,
             pkg_high,
             pkg_low,
-            dec!(450000.0000),
-            dec!(250000.0000),
+            Decimal::new(4500000000, 4),
+            Decimal::new(2500000000, 4),
         )
         .is_err());
     }

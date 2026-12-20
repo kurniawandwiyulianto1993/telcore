@@ -12,6 +12,7 @@ pub mod billing;
 pub mod branches;
 pub mod catalog;
 pub mod crm_pipeline;
+pub mod customer_portal;
 pub mod customers;
 
 pub use crm_pipeline::{
