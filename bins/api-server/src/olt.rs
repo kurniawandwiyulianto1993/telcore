@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::{error_response, map_db_error, require_db, AppState};
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct DiscoverUnconfiguredOntsRequest {
     pub olt_device_id: Uuid,
     pub raw_olt_output: String,
@@ -33,7 +33,7 @@ pub(crate) struct ListUnconfiguredOntsQuery {
     pub only_discovered: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct AutoProvisionOntRequest {
     pub olt_device_id: Uuid,
     pub subscription_id: Uuid,
@@ -57,19 +57,28 @@ pub(crate) struct ListProvisioningLogsQuery {
     pub work_order_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct RecordOpticalTelemetryRequest {
     pub olt_device_id: Uuid,
     pub onu_serial: String,
     pub raw_output: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct RecordTrafficSampleRequest {
     pub rx_mbps: Decimal,
     pub tx_mbps: Decimal,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/olt/unconfigured-onts/discover",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Discover unconfigured ONTs")
+    )
+)]
 pub(crate) async fn discover_unconfigured_onts_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -112,6 +121,15 @@ pub(crate) async fn discover_unconfigured_onts_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/olt/unconfigured-onts",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List unconfigured ONTs")
+    )
+)]
 pub(crate) async fn list_unconfigured_onts_handler(
     State(state): State<AppState>,
     Query(params): Query<ListUnconfiguredOntsQuery>,
@@ -133,6 +151,15 @@ pub(crate) async fn list_unconfigured_onts_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/olt/onts/auto-provision",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Auto-provision ONT on OLT")
+    )
+)]
 pub(crate) async fn auto_provision_ont_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -198,6 +225,15 @@ pub(crate) async fn auto_provision_ont_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/olt/provisioning-logs",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List OLT provisioning logs")
+    )
+)]
 pub(crate) async fn list_olt_provisioning_logs_handler(
     State(state): State<AppState>,
     Query(params): Query<ListProvisioningLogsQuery>,
@@ -213,6 +249,15 @@ pub(crate) async fn list_olt_provisioning_logs_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/olt/optical-telemetry",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Record optical RX/TX telemetry")
+    )
+)]
 pub(crate) async fn record_optical_telemetry_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -238,6 +283,15 @@ pub(crate) async fn record_optical_telemetry_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/olt/traffic-samples",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Record subscriber traffic sample")
+    )
+)]
 pub(crate) async fn record_traffic_sample_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -262,6 +316,16 @@ pub(crate) async fn record_traffic_sample_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/subscriptions/{id}/diagnostics",
+    tag = "OLT & Diagnostics",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Subscription UUID")),
+    responses(
+        (status = 200, description = "Get subscription optical & session diagnostics")
+    )
+)]
 pub(crate) async fn get_subscription_diagnostics_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

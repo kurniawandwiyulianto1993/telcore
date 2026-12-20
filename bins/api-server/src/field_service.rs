@@ -25,8 +25,9 @@ pub(crate) struct ListWorkOrdersQuery {
     pub team_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct CreateWorkOrderBody {
+    #[schema(value_type = String)]
     pub wo_kind: WorkOrderKind,
     pub branch_id: Option<Uuid>,
     pub ticket_id: Option<Uuid>,
@@ -37,13 +38,14 @@ pub(crate) struct CreateWorkOrderBody {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct CompletePsbBody {
     pub cpe_serial_number: String,
     pub odp_id: Uuid,
     pub odp_port_number: i32,
     pub optical_rx_dbm: Decimal,
     #[serde(default)]
+    #[schema(value_type = Vec<crate::openapi_schemas::MaterialUsagePayloadSchema>)]
     pub materials: Vec<MaterialUsageInput>,
     #[serde(default)]
     pub installation_photo_keys: Vec<String>,
@@ -52,12 +54,13 @@ pub(crate) struct CompletePsbBody {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct CompleteReplacementBody {
     pub old_cpe_serial_number: String,
     pub new_cpe_serial_number: String,
     pub optical_rx_dbm: Decimal,
     #[serde(default)]
+    #[schema(value_type = Vec<crate::openapi_schemas::MaterialUsagePayloadSchema>)]
     pub materials: Vec<MaterialUsageInput>,
     #[serde(default)]
     pub installation_photo_keys: Vec<String>,
@@ -75,6 +78,15 @@ fn is_field_technician_scoped(auth: &AuthContext) -> bool {
     has_field_tech && !has_broader_role
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/field-service/work-orders",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List field service work orders", body = Vec<crate::openapi_schemas::WorkOrderRecordSchema>)
+    )
+)]
 pub(crate) async fn list_work_orders_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -103,6 +115,15 @@ pub(crate) async fn list_work_orders_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/field-service/work-orders",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create work order", body = crate::openapi_schemas::WorkOrderRecordSchema)
+    )
+)]
 pub(crate) async fn create_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -129,6 +150,16 @@ pub(crate) async fn create_work_order_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/field-service/work-orders/{id}/accept",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Work order UUID")),
+    responses(
+        (status = 200, description = "Accept work order", body = crate::openapi_schemas::WorkOrderRecordSchema)
+    )
+)]
 pub(crate) async fn accept_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -144,11 +175,31 @@ pub(crate) async fn accept_work_order_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/field-service/work-orders/{id}/checkin",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Work order UUID")),
+    responses(
+        (status = 200, description = "Check in technician GPS for work order", body = crate::openapi_schemas::WorkOrderRecordSchema)
+    )
+)]
 pub(crate) async fn checkin_work_order_handler(
     State(state): State<AppState>,
     Path(wo_id): Path<Uuid>,
-    Json(body): Json<CheckinWorkOrderInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CheckinWorkOrderInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -159,6 +210,16 @@ pub(crate) async fn checkin_work_order_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/field-service/work-orders/{id}/complete-psb",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Work order UUID")),
+    responses(
+        (status = 200, description = "Complete PSB installation work order", body = crate::openapi_schemas::PsbCompletionOutcomeSchema)
+    )
+)]
 pub(crate) async fn complete_psb_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -189,6 +250,16 @@ pub(crate) async fn complete_psb_work_order_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/field-service/work-orders/{id}/complete-replacement",
+    tag = "Field Service",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Work order UUID")),
+    responses(
+        (status = 200, description = "Complete incident CPE replacement work order", body = crate::openapi_schemas::IncidentReplacementOutcomeSchema)
+    )
+)]
 pub(crate) async fn complete_replacement_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

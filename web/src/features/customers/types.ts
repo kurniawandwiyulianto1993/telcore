@@ -1,22 +1,11 @@
-export interface BranchRecord {
-  id: string;
-  code: string;
-  name: string;
-}
+import type { components } from '../../api/schema';
 
-export interface CustomerRecord {
-  id: string;
-  customer_code: string;
-  customer_type: string;
-  full_name: string;
-  email: string;
-  phone: string;
-  billing_address: string;
-}
-
-export interface PackageRecord {
-  id: string;
-  code: string;
-  name: string;
-  mrc_amount: string;
-}
+export type BranchRecord = components['schemas']['BranchOptionSchema'];
+export type CustomerRecord = Pick<
+  components['schemas']['CustomerRecordSchema'],
+  'id' | 'customer_code' | 'customer_type' | 'full_name' | 'email' | 'phone' | 'billing_address'
+>;
+export type PackageRecord = Pick<
+  components['schemas']['ServicePackageRecordSchema'],
+  'id' | 'code' | 'name' | 'mrc_amount'
+>;

@@ -517,7 +517,16 @@ pub struct AuditLogQuery {
     pub limit: Option<i64>,
 }
 
-async fn list_audit_logs_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/audit-logs",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List security & compliance audit logs")
+    )
+)]
+pub(crate) async fn list_audit_logs_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Query(query): Query<AuditLogQuery>,
@@ -552,7 +561,16 @@ async fn list_audit_logs_handler(
     }
 }
 
-async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/outbox/dlq",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List dead-letter outbox events")
+    )
+)]
+pub(crate) async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -564,7 +582,17 @@ async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn requeue_outbox_dlq_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/outbox/dlq/{id}/requeue",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Outbox event UUID")),
+    responses(
+        (status = 200, description = "Requeue dead-letter outbox event")
+    )
+)]
+pub(crate) async fn requeue_outbox_dlq_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,

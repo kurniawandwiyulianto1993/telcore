@@ -51,7 +51,7 @@ pub(crate) fn router(state: &AppState) -> Router<AppState> {
         )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct CreateCustomerRequest {
     pub customer_code: String,
     pub customer_type: String,
@@ -62,11 +62,13 @@ pub struct CreateCustomerRequest {
     pub phone: String,
     pub email: Option<String>,
     pub billing_address: String,
+    #[schema(value_type = Option<Object>)]
     pub technical_contact: Option<ContactPerson>,
+    #[schema(value_type = Option<Object>)]
     pub finance_contact: Option<ContactPerson>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct UpdateCustomerRequest {
     pub customer_type: Option<String>,
     pub full_name: Option<String>,
@@ -76,7 +78,9 @@ pub struct UpdateCustomerRequest {
     pub phone: Option<String>,
     pub email: Option<Option<String>>,
     pub billing_address: Option<String>,
+    #[schema(value_type = Option<Option<Object>>)]
     pub technical_contact: Option<Option<ContactPerson>>,
+    #[schema(value_type = Option<Option<Object>>)]
     pub finance_contact: Option<Option<ContactPerson>>,
     pub is_active: Option<bool>,
 }
@@ -89,15 +93,16 @@ pub struct SearchCustomersQuery {
     pub limit: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct AddServiceLocationRequest {
     pub branch_id: Uuid,
     pub site_label: String,
     pub installation_address: String,
+    #[schema(value_type = Option<Object>)]
     pub site_contact: Option<ContactPerson>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct AddCustomerDocumentRequest {
     pub document_type: String,
     pub file_name: String,
@@ -106,7 +111,17 @@ pub struct AddCustomerDocumentRequest {
     pub size_bytes: i64,
 }
 
-async fn create_customer_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/customers",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Customer created", body = crate::openapi_schemas::CustomerRecordSchema),
+        (status = 400, description = "Validation error", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn create_customer_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -206,7 +221,16 @@ async fn create_customer_handler(
     (StatusCode::CREATED, Json(customer)).into_response()
 }
 
-async fn list_customers_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/customers",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List of customers", body = Vec<crate::openapi_schemas::CustomerRecordSchema>)
+    )
+)]
+pub(crate) async fn list_customers_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Query(query): Query<SearchCustomersQuery>,
@@ -246,7 +270,21 @@ async fn list_customers_handler(
     }
 }
 
-async fn get_customer_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/customers/{id}",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Customer UUID")),
+    responses(
+        (status = 200, description = "Customer detail", body = crate::openapi_schemas::CustomerRecordSchema),
+        (status = 404, description = "Customer not found", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn get_customer_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -259,7 +297,18 @@ async fn get_customer_handler(State(state): State<AppState>, Path(id): Path<Uuid
     }
 }
 
-async fn update_customer_handler(
+#[utoipa::path(
+    patch,
+    path = "/api/v1/customers/{id}",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Customer UUID")),
+    responses(
+        (status = 200, description = "Customer updated", body = crate::openapi_schemas::CustomerRecordSchema),
+        (status = 404, description = "Customer not found", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn update_customer_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -388,7 +437,17 @@ async fn update_customer_handler(
     (StatusCode::OK, Json(updated)).into_response()
 }
 
-async fn add_customer_service_location_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/customers/{id}/service-locations",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Customer UUID")),
+    responses(
+        (status = 201, description = "Service location added", body = crate::openapi_schemas::GenericRecordSchema)
+    )
+)]
+pub(crate) async fn add_customer_service_location_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -453,7 +512,17 @@ async fn add_customer_service_location_handler(
     (StatusCode::CREATED, Json(loc)).into_response()
 }
 
-async fn add_customer_document_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/customers/{id}/documents",
+    tag = "Customers",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Customer UUID")),
+    responses(
+        (status = 201, description = "Customer document added", body = crate::openapi_schemas::GenericRecordSchema)
+    )
+)]
+pub(crate) async fn add_customer_document_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,

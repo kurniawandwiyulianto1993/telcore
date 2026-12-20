@@ -90,7 +90,7 @@ pub struct UpsertTaxConfigRequest {
     pub is_active: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct CreateBillingAdjustmentRequest {
     pub adjustment_type: String,
     pub amount: Option<Decimal>,
@@ -189,7 +189,17 @@ async fn upsert_tax_config_handler(
     (StatusCode::CREATED, Json(record)).into_response()
 }
 
-async fn create_billing_adjustment_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/invoices/{id}/adjustments",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Invoice UUID")),
+    responses(
+        (status = 200, description = "Create billing adjustment")
+    )
+)]
+pub(crate) async fn create_billing_adjustment_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -351,7 +361,16 @@ async fn decide_billing_adjustment_handler(
     (StatusCode::OK, Json(record)).into_response()
 }
 
-async fn export_coretax_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/tax/coretax-export",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Export Coretax XML/JSON")
+    )
+)]
+pub(crate) async fn export_coretax_handler(
     State(state): State<AppState>,
     Query(query): Query<CoretaxExportQuery>,
 ) -> Response {
@@ -392,7 +411,16 @@ pub struct RunBillingResponse {
     pub skipped_duplicate_count: usize,
 }
 
-async fn list_invoices_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/invoices",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List invoices")
+    )
+)]
+pub(crate) async fn list_invoices_handler(
     State(state): State<AppState>,
     Query(query): Query<ListInvoicesQuery>,
 ) -> Response {
@@ -408,7 +436,7 @@ async fn list_invoices_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/billing/run",
+    path = "/api/v1/billing/runs",
     tag = "Billing",
     security(("BearerAuth" = [])),
     request_body = RunBillingRequest,

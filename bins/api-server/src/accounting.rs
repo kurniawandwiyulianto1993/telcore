@@ -60,7 +60,16 @@ pub struct ListJournalsQuery {
     pub to_date: Option<NaiveDate>,
 }
 
-async fn list_journals_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/journals",
+    tag = "Accounting",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List general ledger journal entries")
+    )
+)]
+pub(crate) async fn list_journals_handler(
     State(state): State<AppState>,
     Query(query): Query<ListJournalsQuery>,
 ) -> Response {
@@ -74,7 +83,16 @@ async fn list_journals_handler(
     }
 }
 
-async fn list_coa_handler(State(state): State<AppState>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/coa",
+    tag = "Accounting",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List chart of accounts")
+    )
+)]
+pub(crate) async fn list_coa_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -85,7 +103,16 @@ async fn list_coa_handler(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/reconciliation",
+    tag = "Accounting",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get AR reconciliation summary")
+    )
+)]
+pub(crate) async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -96,7 +123,16 @@ async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn ar_aging_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/ar-aging",
+    tag = "Accounting",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get AR aging report")
+    )
+)]
+pub(crate) async fn ar_aging_handler(
     State(state): State<AppState>,
     Query(query): Query<ArAgingQuery>,
 ) -> Response {
@@ -120,7 +156,16 @@ async fn ar_aging_handler(
     }
 }
 
-async fn export_accounting_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/export",
+    tag = "Accounting",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Export accounting dataset (CSV/JSON)")
+    )
+)]
+pub(crate) async fn export_accounting_handler(
     State(state): State<AppState>,
     Query(query): Query<AccountingExportQuery>,
 ) -> Response {

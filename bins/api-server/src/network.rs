@@ -16,6 +16,15 @@ use uuid::Uuid;
 
 use crate::{map_db_error, require_db, AppState};
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/pops",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List network POPs", body = Vec<crate::openapi_schemas::NetworkPopSchema>)
+    )
+)]
 pub(crate) async fn list_pops_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -27,10 +36,29 @@ pub(crate) async fn list_pops_handler(State(state): State<AppState>) -> Response
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/pops",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create network POP", body = crate::openapi_schemas::NetworkPopSchema)
+    )
+)]
 pub(crate) async fn create_pop_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreatePopInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreatePopInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -41,6 +69,15 @@ pub(crate) async fn create_pop_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/devices",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List network devices", body = Vec<crate::openapi_schemas::NetworkDeviceSchema>)
+    )
+)]
 pub(crate) async fn list_devices_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -52,10 +89,29 @@ pub(crate) async fn list_devices_handler(State(state): State<AppState>) -> Respo
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/devices",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create network device", body = crate::openapi_schemas::NetworkDeviceSchema)
+    )
+)]
 pub(crate) async fn create_device_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreateDeviceInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreateDeviceInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -66,6 +122,15 @@ pub(crate) async fn create_device_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/pon-ports",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List OLT PON ports")
+    )
+)]
 pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -77,10 +142,29 @@ pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Res
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/pon-ports",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create OLT PON port")
+    )
+)]
 pub(crate) async fn create_pon_port_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreateOltPonPortInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreateOltPonPortInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -91,6 +175,15 @@ pub(crate) async fn create_pon_port_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/odcs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List ODC cabinets", body = Vec<crate::openapi_schemas::OdcCabinetSchema>)
+    )
+)]
 pub(crate) async fn list_odcs_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -102,10 +195,29 @@ pub(crate) async fn list_odcs_handler(State(state): State<AppState>) -> Response
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/odcs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create ODC cabinet", body = crate::openapi_schemas::OdcCabinetSchema)
+    )
+)]
 pub(crate) async fn create_odc_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreateOdcInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreateOdcInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -116,6 +228,15 @@ pub(crate) async fn create_odc_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/odps",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List ODP boxes", body = Vec<crate::openapi_schemas::OdpBoxSchema>)
+    )
+)]
 pub(crate) async fn list_odps_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -127,10 +248,29 @@ pub(crate) async fn list_odps_handler(State(state): State<AppState>) -> Response
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/odps",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create ODP box", body = crate::openapi_schemas::OdpBoxSchema)
+    )
+)]
 pub(crate) async fn create_odp_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreateOdpInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreateOdpInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -141,6 +281,15 @@ pub(crate) async fn create_odp_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/odp-assignments",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List ODP port assignments")
+    )
+)]
 pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -152,10 +301,29 @@ pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) 
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/odp-assignments",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Assign ODP port to subscription")
+    )
+)]
 pub(crate) async fn assign_odp_port_handler(
     State(state): State<AppState>,
-    Json(body): Json<AssignOdpPortInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: AssignOdpPortInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -166,6 +334,16 @@ pub(crate) async fn assign_odp_port_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/odp-assignments/{id}/release",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Assignment UUID")),
+    responses(
+        (status = 200, description = "Release ODP assignment")
+    )
+)]
 pub(crate) async fn release_odp_assignment_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -180,6 +358,15 @@ pub(crate) async fn release_odp_assignment_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ipam/prefixes",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List IPAM prefixes", body = Vec<crate::openapi_schemas::IpamPrefixSchema>)
+    )
+)]
 pub(crate) async fn list_ipam_prefixes_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -191,10 +378,29 @@ pub(crate) async fn list_ipam_prefixes_handler(State(state): State<AppState>) ->
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ipam/prefixes",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create IPAM prefix", body = crate::openapi_schemas::IpamPrefixSchema)
+    )
+)]
 pub(crate) async fn create_ipam_prefix_handler(
     State(state): State<AppState>,
-    Json(body): Json<CreateIpamPrefixInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: CreateIpamPrefixInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -205,6 +411,15 @@ pub(crate) async fn create_ipam_prefix_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ipam/allocations",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List IPAM allocations", body = Vec<crate::openapi_schemas::IpamAllocationSchema>)
+    )
+)]
 pub(crate) async fn list_ipam_allocations_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -216,10 +431,29 @@ pub(crate) async fn list_ipam_allocations_handler(State(state): State<AppState>)
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ipam/allocations",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Allocate IPAM address/prefix", body = crate::openapi_schemas::IpamAllocationSchema)
+    )
+)]
 pub(crate) async fn allocate_ipam_handler(
     State(state): State<AppState>,
-    Json(body): Json<AllocateIpamInput>,
+    Json(raw_body): Json<serde_json::Value>,
 ) -> Response {
+    let body: AllocateIpamInput = match serde_json::from_value(raw_body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -230,6 +464,16 @@ pub(crate) async fn allocate_ipam_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ipam/allocations/{id}/release",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Allocation UUID")),
+    responses(
+        (status = 200, description = "Release IPAM allocation")
+    )
+)]
 pub(crate) async fn release_ipam_allocation_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,

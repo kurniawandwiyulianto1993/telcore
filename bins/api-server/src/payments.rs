@@ -243,7 +243,17 @@ pub(crate) async fn create_manual_payment_handler(
     }
 }
 
-async fn verify_manual_payment_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/payments/{id}/verify",
+    tag = "Payments",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Payment UUID")),
+    responses(
+        (status = 200, description = "Verify manual payment")
+    )
+)]
+pub(crate) async fn verify_manual_payment_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,

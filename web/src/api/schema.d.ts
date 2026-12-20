@@ -36,6 +36,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounting/ar-aging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ar_aging_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounting/coa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_coa_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounting/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["export_accounting_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounting/journals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_journals_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounting/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ar_reconciliation_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_addons_handler"];
+        put?: never;
+        post: operations["create_addon_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/outbox/dlq": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_outbox_dlq_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/outbox/dlq/{id}/requeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requeue_outbox_dlq_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/public-api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_public_api_key_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/public-api-keys/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_public_api_key_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_webhook_subscriptions_handler"];
+        put?: never;
+        post: operations["create_webhook_subscription_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/executive-kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_executive_kpis_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_approval_workflows_handler"];
+        put?: never;
+        post: operations["create_approval_workflow_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_audit_logs_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -100,7 +324,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/billing/run": {
+    "/api/v1/billing/runs": {
         parameters: {
             query?: never;
             header?: never;
@@ -126,6 +350,230 @@ export interface paths {
         get: operations["list_branches_handler"];
         put?: never;
         post: operations["create_branch_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_branch_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branches/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["activate_branch_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branches/{id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deactivate_branch_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_customers_handler"];
+        put?: never;
+        post: operations["create_customer_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_customer_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_customer_handler"];
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_customer_document_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/service-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_customer_service_location_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-service/work-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_work_orders_handler"];
+        put?: never;
+        post: operations["create_work_order_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-service/work-orders/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["accept_work_order_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-service/work-orders/{id}/checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkin_work_order_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-service/work-orders/{id}/complete-psb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete_psb_work_order_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-service/work-orders/{id}/complete-replacement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete_replacement_work_order_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_invoices_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_billing_adjustment_handler"];
         delete?: never;
         options?: never;
         head?: never;
@@ -158,6 +606,582 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["create_payment_channel_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_ipam_allocations_handler"];
+        put?: never;
+        post: operations["allocate_ipam_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/allocations/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["release_ipam_allocation_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/prefixes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_ipam_prefixes_handler"];
+        put?: never;
+        post: operations["create_ipam_prefix_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal-entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_legal_entities_handler"];
+        put?: never;
+        post: operations["create_legal_entity_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_devices_handler"];
+        put?: never;
+        post: operations["create_device_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/odcs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_odcs_handler"];
+        put?: never;
+        post: operations["create_odc_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/odp-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_odp_assignments_handler"];
+        put?: never;
+        post: operations["assign_odp_port_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/odp-assignments/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["release_odp_assignment_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/odps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_odps_handler"];
+        put?: never;
+        post: operations["create_odp_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/pon-ports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_pon_ports_handler"];
+        put?: never;
+        post: operations["create_pon_port_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/pops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_pops_handler"];
+        put?: never;
+        post: operations["create_pop_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/provisioning-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_provisioning_jobs_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/provisioning-jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["manual_retry_provisioning_job_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/onts/auto-provision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["auto_provision_ont_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/optical-telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["record_optical_telemetry_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/provisioning-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_olt_provisioning_logs_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/traffic-samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["record_traffic_sample_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/unconfigured-onts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_unconfigured_onts_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/olt/unconfigured-onts/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["discover_unconfigured_onts_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_packages_handler"];
+        put?: never;
+        post: operations["create_package_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_package_handler"];
+        trace?: never;
+    };
+    "/api/v1/payments/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verify_manual_payment_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_list_invoices_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/invoices/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["portal_initiate_payment_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/invoices/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_invoice_pdf_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_overview_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/subscriptions/{id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["portal_submit_upgrade_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/subscriptions/{id}/upgrade-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_list_upgrade_options_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_list_tickets_handler"];
+        put?: never;
+        post: operations["portal_create_ticket_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/tickets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["portal_ticket_detail_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/tickets/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["portal_add_ticket_comment_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_subscription_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_subscription_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_subscription_diagnostics_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["transition_subscription_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tax/coretax-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["export_coretax_handler"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -259,6 +1283,24 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
+        AddCustomerDocumentRequest: {
+            content_type: string;
+            document_type: string;
+            file_name: string;
+            /** Format: int64 */
+            size_bytes: number;
+            storage_key: string;
+        };
+        AddPortalCommentRequest: {
+            body: string;
+        };
+        AddServiceLocationRequest: {
+            /** Format: uuid */
+            branch_id: string;
+            installation_address: string;
+            site_contact?: Record<string, never> | null;
+            site_label: string;
+        };
         AuthProfileResponse: {
             all_branches: boolean;
             branch_ids: string[];
@@ -268,11 +1310,128 @@ export interface components {
             user_id: string;
             username: string;
         };
+        AutoProvisionOntRequest: {
+            description: string;
+            /** Format: int32 */
+            gem_port_id: number;
+            initial_optical_raw?: string | null;
+            line_profile: string;
+            /** Format: uuid */
+            olt_device_id: string;
+            /** Format: int32 */
+            onu_id: number;
+            onu_serial: string;
+            /** Format: int32 */
+            pon_port: number;
+            /** Format: int32 */
+            pon_slot: number;
+            service_profile: string;
+            /** Format: uuid */
+            subscription_id: string;
+            /** Format: int32 */
+            tcont_id: number;
+            /** Format: int32 */
+            vlan_id: number;
+            /** Format: uuid */
+            work_order_id?: string | null;
+        };
+        BranchKpiBreakdownSchema: {
+            /** Format: int64 */
+            active_customers: number;
+            /** Format: int64 */
+            active_subscriptions: number;
+            branch_code: string;
+            branch_id: string;
+            branch_name: string;
+            collection_ratio_percent: string;
+            mrr: string;
+            sla_compliance_percent: string;
+            total_collected: string;
+            total_invoiced: string;
+            /** Format: int64 */
+            total_tickets: number;
+        };
+        BranchOptionSchema: {
+            code: string;
+            id: string;
+            name: string;
+        };
+        BranchSummarySchema: {
+            address?: string | null;
+            code: string;
+            created_at: string;
+            id: string;
+            is_active: boolean;
+            name: string;
+            region?: string | null;
+            updated_at: string;
+        };
+        CompletePsbBody: {
+            baa_signature_data: string;
+            baa_signer_name: string;
+            cpe_serial_number: string;
+            installation_photo_keys?: string[];
+            materials?: components["schemas"]["MaterialUsagePayloadSchema"][];
+            notes?: string | null;
+            /** Format: uuid */
+            odp_id: string;
+            /** Format: int32 */
+            odp_port_number: number;
+            optical_rx_dbm: string;
+        };
+        CompleteReplacementBody: {
+            installation_photo_keys?: string[];
+            materials?: components["schemas"]["MaterialUsagePayloadSchema"][];
+            new_cpe_serial_number: string;
+            notes?: string | null;
+            old_cpe_serial_number: string;
+            optical_rx_dbm: string;
+        };
+        CreateAddonRequest: {
+            addon_kind: string;
+            code: string;
+            currency?: string | null;
+            mrc_amount: string;
+            name: string;
+            otc_amount: string;
+        };
+        CreateApprovalWorkflowRequest: {
+            /** Format: uuid */
+            legal_entity_id?: string | null;
+            name: string;
+            resource_type: string;
+            steps: Record<string, never>[];
+        };
+        CreateBillingAdjustmentRequest: {
+            adjustment_type: string;
+            amount?: string | null;
+            idempotency_key: string;
+            reason: string;
+            /** Format: int32 */
+            sla_downtime_minutes?: number | null;
+            sla_mrc_amount?: string | null;
+            /** Format: int32 */
+            sla_period_minutes?: number | null;
+            sla_target_percent?: string | null;
+        };
         CreateBranchRequest: {
             address?: string | null;
             code: string;
             name: string;
             region?: string | null;
+        };
+        CreateCustomerRequest: {
+            billing_address: string;
+            company_name?: string | null;
+            customer_code: string;
+            customer_type: string;
+            email?: string | null;
+            finance_contact?: Record<string, never> | null;
+            full_name: string;
+            nik?: string | null;
+            npwp?: string | null;
+            phone: string;
+            technical_contact?: Record<string, never> | null;
         };
         CreateLegalEntityRequest: {
             code: string;
@@ -292,6 +1451,22 @@ export interface components {
             idempotency_key: string;
             proof_storage_key: string;
         };
+        CreatePackageRequest: {
+            burst_ratio?: string | null;
+            code: string;
+            currency?: string | null;
+            /** Format: int32 */
+            download_mbps: number;
+            /** Format: int32 */
+            fup_gb?: number | null;
+            mrc_amount: string;
+            name: string;
+            otc_amount: string;
+            radius_profile: string;
+            sla_tier: string;
+            /** Format: int32 */
+            upload_mbps: number;
+        };
         CreatePaymentChannelRequest: {
             bank_code?: string | null;
             channel: string;
@@ -299,11 +1474,31 @@ export interface components {
             expires_at?: string | null;
             provider: string;
         };
+        CreatePortalTicketRequest: {
+            category: string;
+            description: string;
+            subject: string;
+            /** Format: uuid */
+            subscription_id?: string | null;
+        };
         CreatePublicApiKeyPayload: {
             /** Format: uuid */
             legal_entity_id: string;
             name: string;
             scopes?: string[];
+        };
+        CreateSubscriptionRequest: {
+            addons?: components["schemas"]["SubscriptionAddonItem"][] | null;
+            /** Format: uuid */
+            customer_id: string;
+            discount_amount?: string | null;
+            /** Format: date-time */
+            effective_date?: string | null;
+            /** Format: uuid */
+            package_id: string;
+            /** Format: uuid */
+            service_location_id: string;
+            subscription_code: string;
         };
         CreateWebhookSubscriptionPayload: {
             event_types: string[];
@@ -315,6 +1510,42 @@ export interface components {
             signing_secret: string;
             target_url: string;
         };
+        CreateWorkOrderBody: {
+            /** Format: uuid */
+            assigned_technician_id: string;
+            /** Format: uuid */
+            branch_id?: string | null;
+            notes?: string | null;
+            /** Format: date-time */
+            scheduled_at: string;
+            /** Format: uuid */
+            subscription_id: string;
+            /** Format: uuid */
+            team_id?: string | null;
+            /** Format: uuid */
+            ticket_id?: string | null;
+            wo_kind: string;
+        };
+        CustomerRecordSchema: {
+            billing_address: string;
+            company_name?: string | null;
+            created_at: string;
+            customer_code: string;
+            customer_type: string;
+            email: string;
+            full_name: string;
+            id: string;
+            is_active: boolean;
+            nik?: string | null;
+            npwp?: string | null;
+            phone: string;
+            updated_at: string;
+        };
+        DiscoverUnconfiguredOntsRequest: {
+            /** Format: uuid */
+            olt_device_id: string;
+            raw_olt_output: string;
+        };
         DispatchWebhookEventPayload: {
             event_type: string;
             /** Format: uuid */
@@ -324,9 +1555,48 @@ export interface components {
         ErrorBody: {
             error: string;
         };
+        ExecutiveKpiReportSchema: {
+            /** Format: int64 */
+            active_customers: number;
+            /** Format: int64 */
+            active_subscriptions: number;
+            arpu: string;
+            branch_breakdown: components["schemas"]["BranchKpiBreakdownSchema"][];
+            branch_id?: string | null;
+            churn_rate_percent: string;
+            /** Format: int64 */
+            churned_subscriptions: number;
+            collection_ratio_percent: string;
+            currency: string;
+            customer_segment: string;
+            mrr: string;
+            /** Format: int64 */
+            net_subscription_growth: number;
+            /** Format: int64 */
+            new_subscriptions: number;
+            period_end: string;
+            period_start: string;
+            /** Format: int64 */
+            query_duration_ms: number;
+            segment_breakdown: components["schemas"]["SegmentKpiBreakdownSchema"][];
+            /** Format: int64 */
+            sla_breached_tickets: number;
+            sla_compliance_percent: string;
+            /** Format: int64 */
+            sla_compliant_tickets: number;
+            subledger_ar_billed: string;
+            subledger_settled_payments: string;
+            total_collected: string;
+            total_invoiced: string;
+            /** Format: int64 */
+            total_tickets: number;
+        };
         ForceLogoutResponse: {
             /** Format: int64 */
             revoked_sessions: number;
+        };
+        GenericRecordSchema: {
+            id: string;
         };
         HealthChecks: {
             nats: string;
@@ -337,9 +1607,83 @@ export interface components {
             service: string;
             status: string;
         };
+        IncidentReplacementOutcomeSchema: {
+            new_device_id: string;
+            new_device_status: string;
+            old_device_id: string;
+            old_device_status: string;
+            provisioning_outbox_id: string;
+            work_order: components["schemas"]["WorkOrderRecordSchema"];
+        };
+        InitiatePortalPaymentRequest: {
+            channel: string;
+        };
+        IpamAllocationSchema: {
+            allocated_cidr: string;
+            allocation_kind: string;
+            id: string;
+            prefix_id: string;
+            status: string;
+            subscription_id: string;
+        };
+        IpamPrefixSchema: {
+            branch_id: string;
+            gateway?: string | null;
+            id: string;
+            /** Format: int32 */
+            ip_version: number;
+            name: string;
+            pool_name?: string | null;
+            prefix: string;
+            purpose: string;
+        };
         LoginRequest: {
             identifier: string;
             password: string;
+        };
+        MaterialUsagePayloadSchema: {
+            item_id: string;
+            quantity: string;
+            warehouse_id: string;
+        };
+        NetworkDeviceSchema: {
+            code: string;
+            credential_secret_id?: string | null;
+            id: string;
+            management_ip: string;
+            name: string;
+            pop_id: string;
+            role: string;
+            vendor: string;
+        };
+        NetworkPopSchema: {
+            branch_id: string;
+            code: string;
+            id: string;
+            is_active: boolean;
+            latitude?: string | null;
+            longitude?: string | null;
+            name: string;
+        };
+        OdcCabinetSchema: {
+            code: string;
+            id: string;
+            name: string;
+            pop_id: string;
+            /** Format: int32 */
+            port_capacity: number;
+            splitter_ratio: string;
+        };
+        OdpBoxSchema: {
+            code: string;
+            id: string;
+            latitude?: string | null;
+            longitude?: string | null;
+            name: string;
+            odc_id: string;
+            /** Format: int32 */
+            port_capacity: number;
+            splitter_ratio: string;
         };
         PaymentWebhookPayload: {
             amount: string;
@@ -350,6 +1694,125 @@ export interface components {
             /** Format: uuid */
             invoice_id: string;
         };
+        PortalCustomerProfileSchema: {
+            billing_address: string;
+            company_name?: string | null;
+            customer_code: string;
+            customer_type: string;
+            email?: string | null;
+            full_name: string;
+            id: string;
+            phone: string;
+        };
+        PortalInvoiceListSchema: {
+            items: components["schemas"]["PortalInvoiceSummarySchema"][];
+        };
+        PortalInvoiceSummarySchema: {
+            due_date: string;
+            id: string;
+            invoice_number: string;
+            period_end: string;
+            period_start: string;
+            status: string;
+            subscription_code: string;
+            total_amount: string;
+        };
+        PortalOverviewSchema: {
+            customer: components["schemas"]["PortalCustomerProfileSchema"];
+            /** Format: int64 */
+            open_ticket_count: number;
+            subscriptions: components["schemas"]["PortalSubscriptionStatusSchema"][];
+            total_outstanding_amount: string;
+            /** Format: int64 */
+            unpaid_invoice_count: number;
+        };
+        PortalPaymentIntentSchema: {
+            amount_due: string;
+            channel: string;
+            expires_at: string;
+            id: string;
+            instructions: string;
+            invoice_id: string;
+            invoice_number: string;
+            payment_code: string;
+            qris_payload?: string | null;
+        };
+        PortalSubscriptionStatusSchema: {
+            connection_state: string;
+            /** Format: int32 */
+            download_mbps: number;
+            id: string;
+            installation_address: string;
+            latest_rx_dbm?: string | null;
+            mrc_amount: string;
+            odp_code?: string | null;
+            /** Format: int32 */
+            odp_port?: number | null;
+            optical_health?: string | null;
+            package_code: string;
+            package_id: string;
+            package_name: string;
+            site_label: string;
+            status: string;
+            subscription_code: string;
+            /** Format: int32 */
+            upload_mbps: number;
+        };
+        PortalTicketListSchema: {
+            items: components["schemas"]["PortalTicketSummarySchema"][];
+        };
+        PortalTicketSummarySchema: {
+            category: string;
+            created_at: string;
+            description: string;
+            id: string;
+            priority: string;
+            status: string;
+            subject: string;
+            ticket_number: string;
+        };
+        PortalUpgradeOptionListSchema: {
+            items: components["schemas"]["PortalUpgradePackageOptionSchema"][];
+        };
+        PortalUpgradePackageOptionSchema: {
+            code: string;
+            /** Format: int32 */
+            download_mbps: number;
+            id: string;
+            mrc_amount: string;
+            name: string;
+            price_delta: string;
+            sla_tier: string;
+            /** Format: int32 */
+            upload_mbps: number;
+        };
+        ProvisioningJobSchema: {
+            /** Format: int32 */
+            attempts: number;
+            event_type: string;
+            id: string;
+            last_error?: string | null;
+            /** Format: int32 */
+            max_attempts: number;
+            nas_ip: string;
+            nas_response_code?: string | null;
+            nas_response_message?: string | null;
+            packet_type: string;
+            status: string;
+            strategy: string;
+            username: string;
+        };
+        PsbCompletionOutcomeSchema: {
+            first_invoice_id: string;
+            first_invoice_number: string;
+            first_invoice_total: string;
+            installed_device_id: string;
+            installed_serial_number: string;
+            odp_assignment_id: string;
+            provisioning_outbox_id: string;
+            subscription_status: string;
+            work_order: components["schemas"]["WorkOrderRecordSchema"];
+        };
         PublicApiStatusResponse: {
             /** Format: uuid */
             api_key_id: string;
@@ -359,6 +1822,16 @@ export interface components {
             name: string;
             scopes: string[];
             status: string;
+        };
+        RecordOpticalTelemetryRequest: {
+            /** Format: uuid */
+            olt_device_id: string;
+            onu_serial: string;
+            raw_output: string;
+        };
+        RecordTrafficSampleRequest: {
+            rx_mbps: string;
+            tx_mbps: string;
         };
         RecordWebhookAttemptPayload: {
             error_message?: string | null;
@@ -383,6 +1856,50 @@ export interface components {
             run_date: string;
             skipped_duplicate_count: number;
         };
+        SegmentKpiBreakdownSchema: {
+            /** Format: int64 */
+            active_customers: number;
+            /** Format: int64 */
+            active_subscriptions: number;
+            arpu: string;
+            collection_ratio_percent: string;
+            mrr: string;
+            segment: string;
+            total_collected: string;
+            total_invoiced: string;
+        };
+        ServicePackageRecordSchema: {
+            burst_ratio?: string | null;
+            code: string;
+            created_at: string;
+            currency: string;
+            /** Format: int32 */
+            download_mbps: number;
+            /** Format: int32 */
+            fup_gb?: number | null;
+            id: string;
+            is_active: boolean;
+            mrc_amount: string;
+            name: string;
+            otc_amount: string;
+            radius_profile: string;
+            sla_tier: string;
+            updated_at: string;
+            /** Format: int32 */
+            upload_mbps: number;
+        };
+        SubmitPortalUpgradeRequest: {
+            effective_mode?: string | null;
+            reason?: string | null;
+            /** Format: uuid */
+            target_package_id: string;
+        };
+        SubscriptionAddonItem: {
+            /** Format: uuid */
+            addon_id: string;
+            /** Format: int32 */
+            quantity: number;
+        };
         TokenResponse: {
             access_token: string;
             /** Format: int64 */
@@ -391,6 +1908,12 @@ export interface components {
             refresh_token: string;
             token_type: string;
         };
+        TransitionSubscriptionRequest: {
+            /** Format: date-time */
+            effective_date?: string | null;
+            reason?: string | null;
+            target_status: string;
+        };
         UpdateBranchRequest: {
             address?: string | null;
             code?: string | null;
@@ -398,9 +1921,64 @@ export interface components {
             name?: string | null;
             region?: string | null;
         };
+        UpdateCustomerRequest: {
+            billing_address?: string | null;
+            company_name?: string | null;
+            customer_type?: string | null;
+            email?: string | null;
+            finance_contact?: Record<string, never> | null;
+            full_name?: string | null;
+            is_active?: boolean | null;
+            nik?: string | null;
+            npwp?: string | null;
+            phone?: string | null;
+            technical_contact?: Record<string, never> | null;
+        };
+        UpdatePackageRequest: {
+            burst_ratio?: string | null;
+            /** Format: int32 */
+            fup_gb?: number | null;
+            is_active?: boolean | null;
+            mrc_amount?: string | null;
+            name?: string | null;
+            otc_amount?: string | null;
+            radius_profile?: string | null;
+            sla_tier?: string | null;
+        };
         VerifyManualPaymentRequest: {
             approve: boolean;
             notes?: string | null;
+        };
+        WorkOrderRecordSchema: {
+            accepted_at?: string | null;
+            assigned_technician_id: string;
+            baa_signature_data?: string | null;
+            baa_signer_name?: string | null;
+            branch_id?: string | null;
+            checked_in_at?: string | null;
+            /** Format: double */
+            checkin_latitude?: number | null;
+            /** Format: double */
+            checkin_longitude?: number | null;
+            completed_at?: string | null;
+            first_invoice_id?: string | null;
+            id: string;
+            installation_photo_keys: string[];
+            installed_device_id?: string | null;
+            notes?: string | null;
+            odp_id?: string | null;
+            /** Format: int32 */
+            odp_port_number?: number | null;
+            optical_rx_dbm?: string | null;
+            optical_signal_quality?: string | null;
+            replaced_device_id?: string | null;
+            scheduled_at: string;
+            status: string;
+            subscription_id: string;
+            team_id?: string | null;
+            ticket_id?: string | null;
+            wo_kind: string;
+            wo_number: string;
         };
     };
     responses: never;
@@ -455,6 +2033,365 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    ar_aging_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get AR aging report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_coa_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List chart of accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_accounting_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Export accounting dataset (CSV/JSON) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_journals_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List general ledger journal entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ar_reconciliation_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get AR reconciliation summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_addons_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of service addons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_addon_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAddonRequest"];
+            };
+        };
+        responses: {
+            /** @description Service addon created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericRecordSchema"];
+                };
+            };
+        };
+    };
+    list_outbox_dlq_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List dead-letter outbox events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    requeue_outbox_dlq_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Outbox event UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requeue dead-letter outbox event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_public_api_key_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePublicApiKeyPayload"];
+            };
+        };
+        responses: {
+            /** @description Create public API key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revoke_public_api_key_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description API key UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoke public API key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_webhook_subscriptions_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List webhook subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_webhook_subscription_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhookSubscriptionPayload"];
+            };
+        };
+        responses: {
+            /** @description Create webhook subscription */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_executive_kpis_handler: {
+        parameters: {
+            query?: {
+                /** @description Start date (YYYY-MM-DD) */
+                period_start?: string;
+                /** @description End date (YYYY-MM-DD) */
+                period_end?: string;
+                /** @description Optional branch UUID filter */
+                branch_id?: string;
+                /** @description Customer segment filter */
+                customer_segment?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Executive KPI report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutiveKpiReportSchema"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_approval_workflows_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List approval workflows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_approval_workflow_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApprovalWorkflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Create approval workflow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_audit_logs_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List security & compliance audit logs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -689,6 +2626,441 @@ export interface operations {
             };
         };
     };
+    get_branch_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get branch detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSummarySchema"];
+                };
+            };
+        };
+    };
+    activate_branch_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activate branch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSummarySchema"];
+                };
+            };
+        };
+    };
+    deactivate_branch_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deactivate branch */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSummarySchema"];
+                };
+            };
+        };
+    };
+    list_customers_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of customers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRecordSchema"][];
+                };
+            };
+        };
+    };
+    create_customer_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomerRequest"];
+            };
+        };
+        responses: {
+            /** @description Customer created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRecordSchema"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_customer_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Customer UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Customer detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRecordSchema"];
+                };
+            };
+            /** @description Customer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_customer_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Customer UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCustomerRequest"];
+            };
+        };
+        responses: {
+            /** @description Customer updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRecordSchema"];
+                };
+            };
+            /** @description Customer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_customer_document_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Customer UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCustomerDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Customer document added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericRecordSchema"];
+                };
+            };
+        };
+    };
+    add_customer_service_location_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Customer UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddServiceLocationRequest"];
+            };
+        };
+        responses: {
+            /** @description Service location added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericRecordSchema"];
+                };
+            };
+        };
+    };
+    list_work_orders_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List field service work orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderRecordSchema"][];
+                };
+            };
+        };
+    };
+    create_work_order_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkOrderBody"];
+            };
+        };
+        responses: {
+            /** @description Create work order */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderRecordSchema"];
+                };
+            };
+        };
+    };
+    accept_work_order_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accept work order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderRecordSchema"];
+                };
+            };
+        };
+    };
+    checkin_work_order_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Check in technician GPS for work order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderRecordSchema"];
+                };
+            };
+        };
+    };
+    complete_psb_work_order_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletePsbBody"];
+            };
+        };
+        responses: {
+            /** @description Complete PSB installation work order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PsbCompletionOutcomeSchema"];
+                };
+            };
+        };
+    };
+    complete_replacement_work_order_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteReplacementBody"];
+            };
+        };
+        responses: {
+            /** @description Complete incident CPE replacement work order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentReplacementOutcomeSchema"];
+                };
+            };
+        };
+    };
+    list_invoices_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List invoices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_billing_adjustment_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invoice UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBillingAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Create billing adjustment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     create_manual_payment_handler: {
         parameters: {
             query?: never;
@@ -754,6 +3126,1039 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    list_ipam_allocations_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List IPAM allocations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpamAllocationSchema"][];
+                };
+            };
+        };
+    };
+    allocate_ipam_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Allocate IPAM address/prefix */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpamAllocationSchema"];
+                };
+            };
+        };
+    };
+    release_ipam_allocation_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Allocation UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Release IPAM allocation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_ipam_prefixes_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List IPAM prefixes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpamPrefixSchema"][];
+                };
+            };
+        };
+    };
+    create_ipam_prefix_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create IPAM prefix */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpamPrefixSchema"];
+                };
+            };
+        };
+    };
+    list_legal_entities_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List legal entities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_legal_entity_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLegalEntityRequest"];
+            };
+        };
+        responses: {
+            /** @description Create legal entity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_devices_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List network devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceSchema"][];
+                };
+            };
+        };
+    };
+    create_device_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create network device */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceSchema"];
+                };
+            };
+        };
+    };
+    list_odcs_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List ODC cabinets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdcCabinetSchema"][];
+                };
+            };
+        };
+    };
+    create_odc_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create ODC cabinet */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdcCabinetSchema"];
+                };
+            };
+        };
+    };
+    list_odp_assignments_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List ODP port assignments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assign_odp_port_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Assign ODP port to subscription */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    release_odp_assignment_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Assignment UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Release ODP assignment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_odps_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List ODP boxes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdpBoxSchema"][];
+                };
+            };
+        };
+    };
+    create_odp_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create ODP box */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdpBoxSchema"];
+                };
+            };
+        };
+    };
+    list_pon_ports_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List OLT PON ports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_pon_port_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create OLT PON port */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_pops_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List network POPs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPopSchema"][];
+                };
+            };
+        };
+    };
+    create_pop_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Create network POP */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPopSchema"];
+                };
+            };
+        };
+    };
+    list_provisioning_jobs_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List RADIUS/NAS provisioning jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvisioningJobSchema"][];
+                };
+            };
+        };
+    };
+    manual_retry_provisioning_job_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provisioning job UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry failed provisioning job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auto_provision_ont_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoProvisionOntRequest"];
+            };
+        };
+        responses: {
+            /** @description Auto-provision ONT on OLT */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    record_optical_telemetry_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordOpticalTelemetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Record optical RX/TX telemetry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_olt_provisioning_logs_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List OLT provisioning logs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    record_traffic_sample_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordTrafficSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Record subscriber traffic sample */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_unconfigured_onts_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List unconfigured ONTs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    discover_unconfigured_onts_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverUnconfiguredOntsRequest"];
+            };
+        };
+        responses: {
+            /** @description Discover unconfigured ONTs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_packages_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of service packages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePackageRecordSchema"][];
+                };
+            };
+        };
+    };
+    create_package_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePackageRequest"];
+            };
+        };
+        responses: {
+            /** @description Service package created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePackageRecordSchema"];
+                };
+            };
+        };
+    };
+    update_package_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Package UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePackageRequest"];
+            };
+        };
+        responses: {
+            /** @description Service package updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePackageRecordSchema"];
+                };
+            };
+        };
+    };
+    verify_manual_payment_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Payment UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyManualPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Verify manual payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    portal_list_invoices_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List customer portal invoices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalInvoiceListSchema"];
+                };
+            };
+        };
+    };
+    portal_initiate_payment_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invoice UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitiatePortalPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Initiate portal invoice payment intent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPaymentIntentSchema"];
+                };
+            };
+        };
+    };
+    portal_invoice_pdf_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invoice UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Download customer invoice PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    portal_overview_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Customer portal overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalOverviewSchema"];
+                };
+            };
+        };
+    };
+    portal_submit_upgrade_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subscription UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPortalUpgradeRequest"];
+            };
+        };
+        responses: {
+            /** @description Submit package upgrade request */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    portal_list_upgrade_options_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subscription UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List package upgrade options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalUpgradeOptionListSchema"];
+                };
+            };
+        };
+    };
+    portal_list_tickets_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List customer portal tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalTicketListSchema"];
+                };
+            };
+        };
+    };
+    portal_create_ticket_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePortalTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Create customer portal ticket */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalTicketSummarySchema"];
+                };
+            };
+        };
+    };
+    portal_ticket_detail_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get customer portal ticket detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalTicketSummarySchema"];
+                };
+            };
+        };
+    };
+    portal_add_ticket_comment_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPortalCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Add comment to customer portal ticket */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_subscription_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Subscription created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericRecordSchema"];
+                };
+            };
+        };
+    };
+    get_subscription_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subscription UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Subscription not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_subscription_diagnostics_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subscription UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get subscription optical & session diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    transition_subscription_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Subscription UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Subscription state transitioned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_coretax_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Export Coretax XML/JSON */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
