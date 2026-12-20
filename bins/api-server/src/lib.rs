@@ -1,4 +1,5 @@
 mod analytics;
+mod b2b_billing;
 mod crm_pipeline;
 mod customer_portal;
 mod dunning;
@@ -666,6 +667,70 @@ pub fn build_router(state: AppState) -> Router {
             post(platform_enterprise::record_webhook_delivery_attempt_handler),
         )
         .route(
+            "/api/v1/b2b/quotations",
+            post(b2b_billing::create_quotation_handler),
+        )
+        .route(
+            "/api/v1/b2b/quotations/{id}/pdf",
+            get(b2b_billing::get_quotation_pdf_handler),
+        )
+        .route(
+            "/api/v1/b2b/quotations/{id}/convert",
+            post(b2b_billing::convert_quotation_handler),
+        )
+        .route(
+            "/api/v1/b2b/partners",
+            post(b2b_billing::create_partner_handler),
+        )
+        .route(
+            "/api/v1/b2b/partners/{id}/commissions",
+            post(b2b_billing::accrue_partner_commission_handler),
+        )
+        .route(
+            "/api/v1/b2b/customers/{id}/churn-risk",
+            get(b2b_billing::customer_churn_risk_handler),
+        )
+        .route(
+            "/api/v1/b2b/fx-rates",
+            post(b2b_billing::upsert_fx_rate_handler),
+        )
+        .route(
+            "/api/v1/b2b/fx-rates/convert",
+            post(b2b_billing::convert_fx_handler),
+        )
+        .route(
+            "/api/v1/b2b/billing-groups",
+            post(b2b_billing::create_billing_group_handler),
+        )
+        .route(
+            "/api/v1/b2b/billing-groups/{id}/split",
+            post(b2b_billing::split_billing_group_handler),
+        )
+        .route(
+            "/api/v1/b2b/promos",
+            post(b2b_billing::create_promo_handler),
+        )
+        .route(
+            "/api/v1/b2b/subscriptions/{id}/promos",
+            post(b2b_billing::assign_promo_handler),
+        )
+        .route(
+            "/api/v1/b2b/subscription-promos/{id}/apply-cycle",
+            post(b2b_billing::apply_promo_cycle_handler),
+        )
+        .route(
+            "/api/v1/b2b/autodebit-mandates",
+            post(b2b_billing::create_autodebit_mandate_handler),
+        )
+        .route(
+            "/api/v1/b2b/bank-statements/import",
+            post(b2b_billing::import_bank_statement_handler),
+        )
+        .route(
+            "/api/v1/b2b/bank-statements/lines/{id}/confirm",
+            post(b2b_billing::confirm_bank_statement_line_handler),
+        )
+        .route(
             "/api/v1/ticketing/sla-policies",
             get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
         )
@@ -1091,6 +1156,22 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/platform/webhooks")
         | ("POST", "/api/v1/platform/webhooks/dispatch-event")
         | ("POST", "/api/v1/platform/webhooks/deliveries/{id}/attempt") => Some("platform:write"),
+        ("GET", "/api/v1/b2b/quotations/{id}/pdf")
+        | ("GET", "/api/v1/b2b/customers/{id}/churn-risk") => Some("b2b:read"),
+        ("POST", "/api/v1/b2b/quotations")
+        | ("POST", "/api/v1/b2b/quotations/{id}/convert")
+        | ("POST", "/api/v1/b2b/partners")
+        | ("POST", "/api/v1/b2b/partners/{id}/commissions")
+        | ("POST", "/api/v1/b2b/fx-rates")
+        | ("POST", "/api/v1/b2b/fx-rates/convert")
+        | ("POST", "/api/v1/b2b/billing-groups")
+        | ("POST", "/api/v1/b2b/billing-groups/{id}/split")
+        | ("POST", "/api/v1/b2b/promos")
+        | ("POST", "/api/v1/b2b/subscriptions/{id}/promos")
+        | ("POST", "/api/v1/b2b/subscription-promos/{id}/apply-cycle")
+        | ("POST", "/api/v1/b2b/autodebit-mandates")
+        | ("POST", "/api/v1/b2b/bank-statements/import")
+        | ("POST", "/api/v1/b2b/bank-statements/lines/{id}/confirm") => Some("b2b:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -11022,5 +11103,302 @@ mod tests {
                 .expect("logs");
         assert_eq!(logs.as_array().expect("arr").len(), 1);
         assert_eq!(logs[0]["attempts"], 1);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn b2b_crm_quotation_promo_expiry_and_bank_reconciliation_http_e2e(pool: PgPool) {
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("SuperPass123!".to_string()).unwrap())
+                .expect("hash");
+        let _admin = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "b2b_admin".into(),
+                email: "b2b_admin@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "B2B Admin".into(),
+                role_slugs: vec!["super_admin".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-29-b2b-billing".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"b2b_admin","password":"SuperPass123!"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let login_json: serde_json::Value = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("login");
+        let bearer = format!("Bearer {}", login_json["access_token"].as_str().unwrap());
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name, is_active) VALUES ('B2B-HTTP', 'B2B HTTP', true) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let cust_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('CUST-HTTP-29', 'corporate', 'PT Global Net', '081299929', 'Jakarta') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let loc_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'HQ', 'Jakarta') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let pkg_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('PKG-HTTP-29', 'Fiber 100', 100, 100, 0, 1000000, 'gold', 'prof-100') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let sub_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('SUB-HTTP-29', $1, $2, $3, 'active') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        // 1. Quotation -> PDF -> 1-click contract conversion
+        let q_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/b2b/quotations")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "quote_number": "QT-HTTP-29",
+                            "customer_id": cust_id,
+                            "currency": "USD",
+                            "valid_until": "2026-12-31",
+                            "items": [
+                                {"description": "Dedicated 100M", "quantity": 1, "unit_price": "1000", "discount_percent": "10"}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(q_resp.status(), StatusCode::CREATED);
+        let q_json: serde_json::Value =
+            serde_json::from_slice(&q_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("q");
+        let q_id = q_json["id"].as_str().unwrap();
+
+        let pdf_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/b2b/quotations/{q_id}/pdf"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pdf_resp.status(), StatusCode::OK);
+        let pdf_bytes = pdf_resp.into_body().collect().await.expect("b").to_bytes();
+        assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
+
+        let conv_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/b2b/quotations/{q_id}/convert"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"contract_number":"CTR-HTTP-29","start_date":"2026-12-01","end_date":"2027-11-30"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(conv_resp.status(), StatusCode::CREATED);
+
+        // 2. Promo 50% 3 months -> month 4 auto-expires
+        let promo_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/b2b/promos")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"code":"HALF3M","name":"50% 3 Bulan","discount_percent":"50","duration_months":3,"min_amount":"0"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(promo_resp.status(), StatusCode::CREATED);
+
+        let assign_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/b2b/subscriptions/{sub_id}/promos"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"promo_code":"HALF3M"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(assign_resp.status(), StatusCode::CREATED);
+        let assign_json: serde_json::Value = serde_json::from_slice(
+            &assign_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("assign");
+        let sp_id = assign_json["subscription_promo_id"].as_str().unwrap();
+
+        for expected_expired in [false, false, false, true] {
+            let cyc_resp = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!(
+                            "/api/v1/b2b/subscription-promos/{sp_id}/apply-cycle"
+                        ))
+                        .header(header::AUTHORIZATION, &bearer)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(r#"{"base_amount":"400000"}"#))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(cyc_resp.status(), StatusCode::OK);
+            let cyc_json: serde_json::Value = serde_json::from_slice(
+                &cyc_resp.into_body().collect().await.expect("b").to_bytes(),
+            )
+            .expect("cyc");
+            assert_eq!(cyc_json["application"]["expired"], expected_expired);
+        }
+
+        // 3. Bank statement CSV import matches open invoice & Finance confirms
+        let inv_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO invoices (invoice_number, subscription_id, customer_id, idempotency_key,
+             billing_model, billing_cycle_type, period_start, period_end, issue_date, due_date, currency,
+             subtotal_amount, discount_amount, total_amount, billable_days, cycle_days, status)
+             VALUES ('INV-HTTP-29-001', $1, $2, 'idem-http-29', 'postpaid', 'calendar_first',
+             '2026-12-01', '2026-12-31', '2026-12-01', '2026-12-15', 'IDR', 1000000, 0, 1110000, 31, 31, 'issued')
+             RETURNING id",
+        )
+        .bind(sub_id)
+        .bind(cust_id)
+        .fetch_one(&pool)
+        .await
+        .expect("inv");
+
+        let imp_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/b2b/bank-statements/import")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "bank_name": "Mandiri",
+                            "format": "csv",
+                            "filename": "mandiri_dec.csv",
+                            "raw_content": "date,amount,type,reference,description
+2026-12-12,1110000,CR,INV-HTTP-29-001,Transfer PT Global Net
+"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(imp_resp.status(), StatusCode::CREATED);
+        let imp_json: serde_json::Value =
+            serde_json::from_slice(&imp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("imp");
+        assert_eq!(imp_json["matched_lines"], 1);
+        assert_eq!(
+            imp_json["lines"][0]["suggested_invoice_id"],
+            inv_id.to_string()
+        );
+        let line_id = imp_json["lines"][0]["id"].as_str().unwrap();
+
+        let confirm_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/b2b/bank-statements/lines/{line_id}/confirm"
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(confirm_resp.status(), StatusCode::OK);
+        let confirm_json: serde_json::Value = serde_json::from_slice(
+            &confirm_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("confirm");
+        assert_eq!(confirm_json["status"], "confirmed");
     }
 }

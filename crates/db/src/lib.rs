@@ -8,6 +8,7 @@ pub use analytics::{
 pub mod adjustments_tax;
 pub mod audit;
 pub mod auth;
+pub mod b2b_billing;
 pub mod billing;
 pub mod branches;
 pub mod catalog;
