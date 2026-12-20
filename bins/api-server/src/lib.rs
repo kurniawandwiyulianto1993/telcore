@@ -26,12 +26,14 @@ mod procurement;
 mod provisioning;
 mod radius;
 mod rbac;
+pub mod security;
 mod ticketing;
 
 pub use auth::{AuthProfileResponse, LoginRequest, RefreshRequest, TokenResponse};
+pub use security::{HttpSecurityConfig, PublicRateLimiter};
 
 use axum::{
-    extract::{MatchedPath, Request, State},
+    extract::{DefaultBodyLimit, MatchedPath, Request, State},
     http::{header, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -61,6 +63,8 @@ pub struct AppState {
     pub metrics: PrometheusHandle,
     pub jwt: Option<JwtService>,
     pub rate_limiter: Arc<Mutex<LoginRateLimiter>>,
+    pub public_rate_limiter: security::SharedPublicRateLimiter,
+    pub security: HttpSecurityConfig,
     pub payment_webhook_secret: Option<SecretString>,
     pub radius_db: Option<RadiusPools>,
     pub master_key: MasterKey,
@@ -79,6 +83,11 @@ impl AppState {
             metrics,
             jwt,
             rate_limiter: Arc::new(Mutex::new(LoginRateLimiter::new(5, Duration::minutes(15)))),
+            public_rate_limiter: Arc::new(Mutex::new(PublicRateLimiter::new(
+                security::DEFAULT_PUBLIC_RATE_LIMIT_MAX_REQUESTS,
+                Duration::seconds(security::DEFAULT_PUBLIC_RATE_LIMIT_WINDOW_SECS),
+            ))),
+            security: HttpSecurityConfig::default(),
             payment_webhook_secret: None,
             radius_db: None,
             master_key: MasterKey::from_bytes([0x42; 32]),
@@ -99,6 +108,15 @@ impl AppState {
         self.master_key = master_key;
         self
     }
+
+    pub fn with_security(mut self, security: HttpSecurityConfig) -> Self {
+        self.public_rate_limiter = Arc::new(Mutex::new(PublicRateLimiter::new(
+            security.public_rate_limit_max_requests.max(1),
+            Duration::seconds(security.public_rate_limit_window_secs.max(1)),
+        )));
+        self.security = security;
+        self
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +129,7 @@ pub struct ApiConfig {
     pub jwt_ttl_seconds: i64,
     pub master_key: MasterKey,
     pub payment_webhook_secret: Option<SecretString>,
+    pub security: HttpSecurityConfig,
 }
 
 impl ApiConfig {
@@ -171,6 +190,34 @@ impl ApiConfig {
                     "telcore-dev-webhook-secret-change-in-production".to_string(),
                 )?),
             };
+        let cors_allowed_origins =
+            security::parse_cors_allowed_origins(lookup("CORS_ALLOWED_ORIGINS"));
+        let max_body_bytes = lookup("HTTP_MAX_BODY_BYTES")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(security::DEFAULT_MAX_BODY_BYTES);
+        let request_timeout_secs = lookup("HTTP_REQUEST_TIMEOUT_SECS")
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(security::DEFAULT_REQUEST_TIMEOUT_SECS);
+        let public_rate_limit_max_requests = lookup("PUBLIC_RATE_LIMIT_MAX_REQUESTS")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(security::DEFAULT_PUBLIC_RATE_LIMIT_MAX_REQUESTS);
+        let public_rate_limit_window_secs = lookup("PUBLIC_RATE_LIMIT_WINDOW_SECS")
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(security::DEFAULT_PUBLIC_RATE_LIMIT_WINDOW_SECS);
+
+        let security = HttpSecurityConfig {
+            is_production,
+            cors_allowed_origins,
+            max_body_bytes,
+            request_timeout_secs,
+            public_rate_limit_max_requests,
+            public_rate_limit_window_secs,
+        };
+
         Ok(Self {
             bind_addr,
             database_url,
@@ -180,6 +227,7 @@ impl ApiConfig {
             jwt_ttl_seconds,
             master_key,
             payment_webhook_secret,
+            security,
         })
     }
 
@@ -248,6 +296,22 @@ pub fn build_router(state: AppState) -> Router {
         .merge(monitoring_outage::public_router())
         .merge(platform_enterprise::public_router())
         .merge(protected_routes)
+        .layer(DefaultBodyLimit::max(state.security.max_body_bytes))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::public_rate_limit_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::request_timeout_middleware,
+        ))
+        .layer(security::build_cors_layer(
+            &state.security.cors_allowed_origins,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::security_headers_middleware,
+        ))
         .layer(middleware::from_fn(trace_and_metrics_middleware))
         .with_state(state)
 }

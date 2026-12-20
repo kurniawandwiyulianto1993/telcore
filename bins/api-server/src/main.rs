@@ -49,7 +49,8 @@ async fn main() -> anyhow::Result<()> {
     let jwt = JwtService::new(config.jwt_secret.clone(), config.jwt_ttl_seconds)?;
 
     let mut app_state = AppState::with_default_limiter(Some(db), Some(events), metrics, Some(jwt))
-        .with_master_key(config.master_key.clone());
+        .with_master_key(config.master_key.clone())
+        .with_security(config.security.clone());
     if let Some(secret) = config.payment_webhook_secret.clone() {
         app_state = app_state.with_payment_webhook_secret(secret);
     }
