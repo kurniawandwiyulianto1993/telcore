@@ -10,6 +10,7 @@ mod monitoring_outage;
 mod network;
 mod olt;
 pub mod outbox_dispatcher;
+mod platform_enterprise;
 mod procurement;
 mod provisioning;
 mod radius;
@@ -610,6 +611,61 @@ pub fn build_router(state: AppState) -> Router {
             post(inventory_advanced::finalize_stock_opname_handler),
         )
         .route(
+            "/api/v1/platform/entities",
+            get(platform_enterprise::list_legal_entities_handler)
+                .post(platform_enterprise::create_legal_entity_handler),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/branches",
+            post(platform_enterprise::assign_branch_to_entity_handler),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/invoice-number",
+            post(platform_enterprise::allocate_entity_invoice_number_handler),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/tax-report",
+            get(platform_enterprise::entity_tax_report_handler),
+        )
+        .route(
+            "/api/v1/platform/approval-workflows",
+            get(platform_enterprise::list_approval_workflows_handler)
+                .post(platform_enterprise::create_approval_workflow_handler),
+        )
+        .route(
+            "/api/v1/platform/approval-requests",
+            post(platform_enterprise::submit_approval_request_handler),
+        )
+        .route(
+            "/api/v1/platform/approval-requests/{id}/decide",
+            post(platform_enterprise::decide_approval_request_handler),
+        )
+        .route(
+            "/api/v1/platform/api-keys",
+            post(platform_enterprise::create_public_api_key_handler),
+        )
+        .route(
+            "/api/v1/platform/api-keys/{id}/revoke",
+            post(platform_enterprise::revoke_public_api_key_handler),
+        )
+        .route(
+            "/api/v1/platform/webhooks",
+            get(platform_enterprise::list_webhook_subscriptions_handler)
+                .post(platform_enterprise::create_webhook_subscription_handler),
+        )
+        .route(
+            "/api/v1/platform/webhooks/dispatch-event",
+            post(platform_enterprise::dispatch_webhook_event_handler),
+        )
+        .route(
+            "/api/v1/platform/webhooks/{id}/deliveries",
+            get(platform_enterprise::list_webhook_deliveries_handler),
+        )
+        .route(
+            "/api/v1/platform/webhooks/deliveries/{id}/attempt",
+            post(platform_enterprise::record_webhook_delivery_attempt_handler),
+        )
+        .route(
             "/api/v1/ticketing/sla-policies",
             get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
         )
@@ -772,6 +828,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/webhooks/monitoring/prometheus",
             post(monitoring_outage::prometheus_webhook_handler),
+        )
+        .route(
+            "/api/public/v1/openapi.json",
+            get(platform_enterprise::public_openapi_handler),
+        )
+        .route(
+            "/api/public/v1/status",
+            get(platform_enterprise::public_api_status_handler),
         )
         .merge(auth_protected_routes)
         .merge(branch_routes)
@@ -1011,6 +1075,22 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/field-service/work-orders/{id}/complete-replacement") => {
             Some("field_service:write")
         }
+        ("GET", "/api/v1/platform/entities")
+        | ("GET", "/api/v1/platform/entities/{id}/tax-report")
+        | ("GET", "/api/v1/platform/approval-workflows")
+        | ("GET", "/api/v1/platform/webhooks")
+        | ("GET", "/api/v1/platform/webhooks/{id}/deliveries") => Some("platform:read"),
+        ("POST", "/api/v1/platform/entities")
+        | ("POST", "/api/v1/platform/entities/{id}/branches")
+        | ("POST", "/api/v1/platform/entities/{id}/invoice-number")
+        | ("POST", "/api/v1/platform/approval-workflows")
+        | ("POST", "/api/v1/platform/approval-requests")
+        | ("POST", "/api/v1/platform/approval-requests/{id}/decide")
+        | ("POST", "/api/v1/platform/api-keys")
+        | ("POST", "/api/v1/platform/api-keys/{id}/revoke")
+        | ("POST", "/api/v1/platform/webhooks")
+        | ("POST", "/api/v1/platform/webhooks/dispatch-event")
+        | ("POST", "/api/v1/platform/webhooks/deliveries/{id}/attempt") => Some("platform:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -10468,5 +10548,479 @@ mod tests {
                 "missing audit action {expected}; got {actions:?}"
             );
         }
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn platform_multi_entity_approval_api_keys_and_webhooks_http_e2e(pool: PgPool) {
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("SuperPass123!".to_string()).unwrap())
+                .expect("hash");
+        let _admin = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "plat_admin".into(),
+                email: "plat_admin@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Platform Admin".into(),
+                role_slugs: vec!["super_admin".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-28-platform".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"plat_admin","password":"SuperPass123!"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let login_json: serde_json::Value = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("login");
+        let token = login_json["access_token"].as_str().expect("access_token");
+        let bearer = format!("Bearer {token}");
+
+        // 1. Create two isolated legal entities (subsidiary + reseller)
+        let ent_a_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/entities")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "code": "SUB-JKT",
+                            "name": "PT Telcore Jakarta",
+                            "entity_kind": "subsidiary",
+                            "npwp": "01.333.444.5-011.000",
+                            "tax_address": "Jakarta Selatan",
+                            "invoice_prefix": "JKT"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ent_a_resp.status(), StatusCode::CREATED);
+        let ent_a: serde_json::Value = serde_json::from_slice(
+            &ent_a_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("ent_a");
+        let ent_a_id = ent_a["id"].as_str().expect("id");
+
+        let ent_b_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/entities")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "code": "RES-MDN",
+                            "name": "CV Mitra Medan",
+                            "entity_kind": "reseller",
+                            "npwp": "02.666.777.8-022.000",
+                            "tax_address": "Medan Tembung",
+                            "invoice_prefix": "MDN"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ent_b_resp.status(), StatusCode::CREATED);
+        let ent_b: serde_json::Value = serde_json::from_slice(
+            &ent_b_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("ent_b");
+        let ent_b_id = ent_b["id"].as_str().expect("id");
+
+        // Allocate isolated invoice numbers per entity
+        let inv_a_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/platform/entities/{ent_a_id}/invoice-number"
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"period_ym":"202612"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(inv_a_resp.status(), StatusCode::CREATED);
+        let inv_a: serde_json::Value = serde_json::from_slice(
+            &inv_a_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("inv_a");
+        assert_eq!(inv_a["invoice_number"], "INV-JKT-202612-000001");
+
+        let inv_b_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/platform/entities/{ent_b_id}/invoice-number"
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"period_ym":"202612"}"#))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(inv_b_resp.status(), StatusCode::CREATED);
+        let inv_b: serde_json::Value = serde_json::from_slice(
+            &inv_b_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("inv_b");
+        assert_eq!(inv_b["invoice_number"], "INV-MDN-202612-000001");
+
+        // Tax report endpoint returns isolated NPWP
+        let tax_a_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/platform/entities/{ent_a_id}/tax-report"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(tax_a_resp.status(), StatusCode::OK);
+        let tax_a: serde_json::Value = serde_json::from_slice(
+            &tax_a_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("tax_a");
+        assert_eq!(tax_a["npwp"], "013334445011000");
+
+        // 2. Custom Approval Workflow Builder -> submit & decide multi-step
+        let wf_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/approval-workflows")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "legal_entity_id": ent_a_id,
+                            "name": "PO Nominal Tinggi",
+                            "resource_type": "purchase_order",
+                            "steps": [
+                                {"step_order": 1, "approver_role": "branch_manager", "min_threshold": "10000000", "max_threshold": null},
+                                {"step_order": 2, "approver_role": "finance_director", "min_threshold": "50000000", "max_threshold": null}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(wf_resp.status(), StatusCode::CREATED);
+        let wf: serde_json::Value =
+            serde_json::from_slice(&wf_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("wf");
+        let wf_id = wf["id"].as_str().expect("wf_id");
+
+        let req_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/approval-requests")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "legal_entity_id": ent_a_id,
+                            "workflow_id": wf_id,
+                            "resource_id": Uuid::new_v4(),
+                            "metric_value": "75000000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(req_resp.status(), StatusCode::CREATED);
+        let ap_req: serde_json::Value =
+            serde_json::from_slice(&req_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("ap_req");
+        assert_eq!(ap_req["status"], "pending");
+        assert_eq!(ap_req["total_steps"], 2);
+        let ap_req_id = ap_req["id"].as_str().expect("ap_req_id");
+
+        for role in ["branch_manager", "finance_director"] {
+            let dec_resp = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!(
+                            "/api/v1/platform/approval-requests/{ap_req_id}/decide"
+                        ))
+                        .header(header::AUTHORIZATION, &bearer)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            serde_json::json!({"approve": true, "actor_role": role}).to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(dec_resp.status(), StatusCode::OK);
+        }
+
+        // 3. Public OpenAPI 3.1 spec + Public API Key (X-API-Key) + revocation
+        let openapi_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/public/v1/openapi.json")
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(openapi_resp.status(), StatusCode::OK);
+        let spec: serde_json::Value = serde_json::from_slice(
+            &openapi_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("spec");
+        assert_eq!(spec["openapi"], "3.1.0");
+
+        let key_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/api-keys")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "legal_entity_id": ent_a_id,
+                            "name": "ERP Connector",
+                            "scopes": ["customers:read", "invoices:read"]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(key_resp.status(), StatusCode::CREATED);
+        let created_key: serde_json::Value =
+            serde_json::from_slice(&key_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("key");
+        let plaintext_key = created_key["plaintext_key"]
+            .as_str()
+            .expect("plaintext_key");
+        let key_id = created_key["id"].as_str().expect("key_id");
+
+        let status_ok = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/public/v1/status")
+                    .header("X-API-Key", plaintext_key)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(status_ok.status(), StatusCode::OK);
+
+        let revoke_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/platform/api-keys/{key_id}/revoke"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(revoke_resp.status(), StatusCode::OK);
+
+        let status_revoked = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/public/v1/status")
+                    .header("X-API-Key", plaintext_key)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(status_revoked.status(), StatusCode::UNAUTHORIZED);
+
+        // 4. Outbound Webhooks: subscribe, dispatch, fail with retry backoff, succeed, inspect logs
+        let sub_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/webhooks")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "legal_entity_id": ent_a_id,
+                            "name": "ERP Webhook",
+                            "target_url": "https://erp.example.com/webhooks/telcore",
+                            "event_types": ["invoice.paid"],
+                            "signing_secret": "whsec_http_e2e_secret_123",
+                            "max_attempts": 3
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sub_resp.status(), StatusCode::CREATED);
+        let sub: serde_json::Value =
+            serde_json::from_slice(&sub_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("sub");
+        let sub_id = sub["id"].as_str().expect("sub_id");
+
+        let disp_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/platform/webhooks/dispatch-event")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "legal_entity_id": ent_a_id,
+                            "event_type": "invoice.paid",
+                            "payload": {"invoice_number": "INV-JKT-202612-000001"}
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(disp_resp.status(), StatusCode::CREATED);
+        let deliveries: serde_json::Value =
+            serde_json::from_slice(&disp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("deliveries");
+        let del_id = deliveries[0]["id"].as_str().expect("del_id");
+
+        let retry_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/platform/webhooks/deliveries/{del_id}/attempt"
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"http_status":503,"error_message":"service unavailable"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(retry_resp.status(), StatusCode::OK);
+        let retried: serde_json::Value = serde_json::from_slice(
+            &retry_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("retried");
+        assert_eq!(retried["status"], "retrying");
+
+        let logs_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/platform/webhooks/{sub_id}/deliveries"))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(logs_resp.status(), StatusCode::OK);
+        let logs: serde_json::Value =
+            serde_json::from_slice(&logs_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("logs");
+        assert_eq!(logs.as_array().expect("arr").len(), 1);
+        assert_eq!(logs[0]["attempts"], 1);
     }
 }

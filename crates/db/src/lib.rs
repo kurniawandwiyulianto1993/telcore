@@ -66,6 +66,7 @@ pub mod network;
 pub mod olt;
 pub mod outbox;
 pub mod payments;
+pub mod platform_enterprise;
 pub mod procurement;
 
 pub use procurement::{
