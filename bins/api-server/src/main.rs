@@ -1,5 +1,4 @@
 use api_server::{build_router, outbox_dispatcher::OutboxDispatcher, ApiConfig, AppState};
-use chrono::Utc;
 use std::time::Duration;
 use telcore_core::{JwtService, OutboxRetryPolicy};
 use telcore_db::{
@@ -22,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
 
     let db_config = DbConfig {
         database_url: config.database_url.clone(),
-        max_connections: 10,
+        max_connections: config.db_max_connections,
     };
     let db = create_pool(&db_config).await?;
     run_migrations(&db).await?;
@@ -38,24 +37,19 @@ async fn main() -> anyhow::Result<()> {
         .ensure_stream("TELCORE_BILLING", vec!["telcore.billing.>".to_string()])
         .await?;
 
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let dispatcher = OutboxDispatcher::new(db.clone(), OutboxRetryPolicy::default());
     let dispatcher_bus = events.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(2));
-        loop {
-            interval.tick().await;
-            if let Err(err) = dispatcher
-                .dispatch_once(&dispatcher_bus, Utc::now(), 50)
-                .await
-            {
-                tracing::error!(error = %err, "outbox dispatcher polling error");
-            }
-        }
+    let dispatcher_handle = tokio::spawn(async move {
+        dispatcher
+            .run_until_shutdown(&dispatcher_bus, Duration::from_secs(2), 50, shutdown_rx)
+            .await;
     });
 
     let jwt = JwtService::new(config.jwt_secret.clone(), config.jwt_ttl_seconds)?;
 
-    let mut app_state = AppState::with_default_limiter(Some(db), Some(events), metrics, Some(jwt));
+    let mut app_state = AppState::with_default_limiter(Some(db), Some(events), metrics, Some(jwt))
+        .with_master_key(config.master_key.clone());
     if let Some(secret) = config.payment_webhook_secret.clone() {
         app_state = app_state.with_payment_webhook_secret(secret);
     }
@@ -70,8 +64,15 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(bind_addr = %config.bind_addr, "api-server listening");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            let _ = shutdown_tx.send(true);
+        })
         .await?;
+
+    if let Err(err) = dispatcher_handle.await {
+        tracing::error!(error = %err, "outbox dispatcher task join error during shutdown");
+    }
 
     Ok(())
 }

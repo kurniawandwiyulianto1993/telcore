@@ -105,9 +105,11 @@ impl AppState {
 pub struct ApiConfig {
     pub bind_addr: String,
     pub database_url: String,
+    pub db_max_connections: u32,
     pub nats_url: String,
     pub jwt_secret: SecretString,
     pub jwt_ttl_seconds: i64,
+    pub master_key: MasterKey,
     pub payment_webhook_secret: Option<SecretString>,
 }
 
@@ -125,6 +127,21 @@ impl ApiConfig {
         let bind_addr = lookup("API_BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".to_string());
         let database_url = lookup("DATABASE_URL")
             .unwrap_or_else(|| "postgres://telcore:telcore@127.0.0.1:5432/telcore".to_string());
+        let db_max_connections = match lookup("DB_MAX_CONNECTIONS")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            Some(raw) => {
+                let parsed = raw.parse::<u32>().map_err(|_| {
+                    anyhow::anyhow!("DB_MAX_CONNECTIONS must be a positive integer")
+                })?;
+                if parsed < 1 {
+                    anyhow::bail!("DB_MAX_CONNECTIONS must be >= 1");
+                }
+                parsed
+            }
+            None => 10,
+        };
         let nats_url = lookup("NATS_URL").unwrap_or_else(|| "nats://127.0.0.1:4222".to_string());
 
         let raw_jwt_secret = match lookup("JWT_SECRET").filter(|s| !s.trim().is_empty()) {
@@ -138,6 +155,14 @@ impl ApiConfig {
         let jwt_ttl_seconds = lookup("JWT_TTL_SECONDS")
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(900);
+        let master_key = match lookup("MASTER_KEY").filter(|s| !s.trim().is_empty()) {
+            Some(raw) => MasterKey::parse(&raw)
+                .map_err(|err| anyhow::anyhow!("invalid MASTER_KEY: {err}"))?,
+            None if is_production => {
+                anyhow::bail!("MASTER_KEY must be set when TELCORE_ENV is production");
+            }
+            None => MasterKey::from_bytes([0x42; 32]),
+        };
         let payment_webhook_secret =
             match lookup("PAYMENT_WEBHOOK_SECRET").filter(|s| !s.trim().is_empty()) {
                 Some(secret) => Some(SecretString::new(secret)?),
@@ -149,9 +174,11 @@ impl ApiConfig {
         Ok(Self {
             bind_addr,
             database_url,
+            db_max_connections,
             nats_url,
             jwt_secret,
             jwt_ttl_seconds,
+            master_key,
             payment_webhook_secret,
         })
     }
@@ -412,11 +439,59 @@ mod tests {
             "production mode must fail fast when JWT_SECRET is missing"
         );
 
-        let ok = ApiConfig::from_lookup(|key| match key {
+        let missing_master_key = ApiConfig::from_lookup(|key| match key {
             "TELCORE_ENV" => Some("production".to_string()),
             "JWT_SECRET" => Some("prod-super-secret-signing-key-2026".to_string()),
             _ => None,
         });
-        assert!(ok.is_ok(), "production mode with JWT_SECRET must succeed");
+        assert!(
+            missing_master_key.is_err(),
+            "production mode must fail fast when MASTER_KEY is missing"
+        );
+
+        let valid_hex_key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let ok = ApiConfig::from_lookup(|key| match key {
+            "TELCORE_ENV" => Some("production".to_string()),
+            "JWT_SECRET" => Some("prod-super-secret-signing-key-2026".to_string()),
+            "MASTER_KEY" => Some(valid_hex_key.to_string()),
+            _ => None,
+        });
+        let cfg = ok.expect("production mode with JWT_SECRET and MASTER_KEY must succeed");
+        assert_eq!(cfg.db_max_connections, 10);
+    }
+
+    #[test]
+    fn api_config_parses_master_key_and_db_max_connections() {
+        // Invalid MASTER_KEY length/format must fail
+        let bad_key = ApiConfig::from_lookup(|key| match key {
+            "MASTER_KEY" => Some("too-short".to_string()),
+            _ => None,
+        });
+        assert!(bad_key.is_err());
+
+        // Valid base64 32-byte key + custom DB_MAX_CONNECTIONS
+        let b64_key = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
+        let cfg = ApiConfig::from_lookup(|key| match key {
+            "MASTER_KEY" => Some(b64_key.to_string()),
+            "DB_MAX_CONNECTIONS" => Some("25".to_string()),
+            _ => None,
+        })
+        .expect("valid base64 MASTER_KEY and DB_MAX_CONNECTIONS must parse");
+        assert_eq!(cfg.db_max_connections, 25);
+        assert_eq!(cfg.master_key.as_bytes()[0], 1);
+        assert_eq!(cfg.master_key.as_bytes()[31], 32);
+
+        // Invalid DB_MAX_CONNECTIONS (0 or non-numeric) must fail
+        let zero_pool = ApiConfig::from_lookup(|key| match key {
+            "DB_MAX_CONNECTIONS" => Some("0".to_string()),
+            _ => None,
+        });
+        assert!(zero_pool.is_err());
+
+        let non_numeric_pool = ApiConfig::from_lookup(|key| match key {
+            "DB_MAX_CONNECTIONS" => Some("abc".to_string()),
+            _ => None,
+        });
+        assert!(non_numeric_pool.is_err());
     }
 }
