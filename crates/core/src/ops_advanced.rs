@@ -53,36 +53,179 @@ pub struct CsatNpsAnalytics {
     pub nps_score: Decimal,
 }
 
-pub fn validate_asn(_asn: u32) -> Result<u32, OpsAdvancedError> {
-    Err(OpsAdvancedError::Validation("not implemented".into()))
+pub fn validate_asn(asn: u32) -> Result<u32, OpsAdvancedError> {
+    if asn == 0 || asn == u32::MAX {
+        return Err(OpsAdvancedError::Validation(
+            "ASN harus bernilai 1..=4294967294".into(),
+        ));
+    }
+    Ok(asn)
 }
 
-pub fn validate_vlan_id(_vlan_id: i32) -> Result<i32, OpsAdvancedError> {
-    Err(OpsAdvancedError::Validation("not implemented".into()))
+pub fn validate_vlan_id(vlan_id: i32) -> Result<i32, OpsAdvancedError> {
+    if !(1..=4094).contains(&vlan_id) {
+        return Err(OpsAdvancedError::Validation(
+            "VLAN ID harus berada dalam rentang 1..=4094".into(),
+        ));
+    }
+    Ok(vlan_id)
+}
+
+fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let r = 6371.0_f64;
+    let dlat = (lat2 - lat1).to_radians();
+    let dlon = (lon2 - lon1).to_radians();
+    let a = (dlat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (dlon / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
+    r * c
 }
 
 pub fn rank_technicians_for_dispatch(
-    _target_lat: f64,
-    _target_lon: f64,
-    _required_skill: &str,
-    _candidates: &[TechnicianCandidate],
+    target_lat: f64,
+    target_lon: f64,
+    required_skill: &str,
+    candidates: &[TechnicianCandidate],
 ) -> Result<Vec<DispatchRecommendation>, OpsAdvancedError> {
-    Err(OpsAdvancedError::Validation("not implemented".into()))
+    if !(-90.0..=90.0).contains(&target_lat) || !(-180.0..=180.0).contains(&target_lon) {
+        return Err(OpsAdvancedError::Validation(
+            "koordinat GPS target tidak valid".into(),
+        ));
+    }
+    let skill_norm = required_skill.trim().to_ascii_lowercase();
+    let mut ranked = Vec::new();
+    for tech in candidates {
+        if !skill_norm.is_empty()
+            && !tech
+                .skills
+                .iter()
+                .any(|s| s.trim().eq_ignore_ascii_case(&skill_norm))
+        {
+            continue;
+        }
+        let dist = haversine_km(target_lat, target_lon, tech.latitude, tech.longitude);
+        // Higher score is better: start at 100, subtract distance penalty (2 pts/km) and workload penalty (8 pts/WO)
+        let dist_tenths = (dist * 10.0).round() as i64;
+        let dist_penalty = Decimal::new(dist_tenths, 1) * Decimal::from(2);
+        let load_penalty = Decimal::from(tech.active_work_orders.max(0) * 8);
+        let score = (Decimal::from(100) - dist_penalty - load_penalty)
+            .max(Decimal::ZERO)
+            .round_dp(2);
+
+        ranked.push(DispatchRecommendation {
+            technician_id: tech.technician_id,
+            name: tech.name.clone(),
+            distance_km: (dist * 100.0).round() / 100.0,
+            active_work_orders: tech.active_work_orders,
+            score,
+        });
+    }
+
+    ranked.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then_with(|| a.active_work_orders.cmp(&b.active_work_orders))
+    });
+    Ok(ranked)
 }
 
 pub fn suggest_kb_articles(
-    _category: &str,
-    _query_text: &str,
-    _articles: &[KbArticleCandidate],
-    _limit: usize,
+    category: &str,
+    query_text: &str,
+    articles: &[KbArticleCandidate],
+    limit: usize,
 ) -> Vec<KbArticleCandidate> {
-    Vec::new()
+    let cat_norm = category.trim().to_ascii_lowercase();
+    let tokens: Vec<String> = query_text
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() >= 2)
+        .collect();
+
+    let mut scored: Vec<(i32, &KbArticleCandidate)> = articles
+        .iter()
+        .filter_map(|art| {
+            let mut score = 0;
+            if !cat_norm.is_empty() && art.category.eq_ignore_ascii_case(&cat_norm) {
+                score += 10;
+            }
+            let title_low = art.title.to_ascii_lowercase();
+            for tok in &tokens {
+                if art.tags.iter().any(|t| t.eq_ignore_ascii_case(tok)) {
+                    score += 5;
+                }
+                if title_low.contains(tok) {
+                    score += 3;
+                }
+            }
+            if score > 0 {
+                Some((score, art))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.slug.cmp(&b.1.slug)));
+    scored
+        .into_iter()
+        .take(limit.max(1))
+        .map(|(_, art)| art.clone())
+        .collect()
 }
 
-pub fn aggregate_csat_nps(
-    _samples: &[CsatNpsSample],
-) -> Result<CsatNpsAnalytics, OpsAdvancedError> {
-    Err(OpsAdvancedError::Validation("not implemented".into()))
+pub fn aggregate_csat_nps(samples: &[CsatNpsSample]) -> Result<CsatNpsAnalytics, OpsAdvancedError> {
+    if samples.is_empty() {
+        return Ok(CsatNpsAnalytics {
+            total_responses: 0,
+            avg_csat: Decimal::ZERO,
+            promoters: 0,
+            passives: 0,
+            detractors: 0,
+            nps_score: Decimal::ZERO,
+        });
+    }
+
+    let mut csat_sum: i64 = 0;
+    let mut promoters: i64 = 0;
+    let mut passives: i64 = 0;
+    let mut detractors: i64 = 0;
+
+    for s in samples {
+        if !(1..=5).contains(&s.csat_score) {
+            return Err(OpsAdvancedError::Validation(
+                "csat_score harus berada dalam rentang 1..=5".into(),
+            ));
+        }
+        if !(0..=10).contains(&s.nps_score) {
+            return Err(OpsAdvancedError::Validation(
+                "nps_score harus berada dalam rentang 0..=10".into(),
+            ));
+        }
+        csat_sum += i64::from(s.csat_score);
+        if s.nps_score >= 9 {
+            promoters += 1;
+        } else if s.nps_score >= 7 {
+            passives += 1;
+        } else {
+            detractors += 1;
+        }
+    }
+
+    let total = samples.len() as i64;
+    let total_dec = Decimal::from(total);
+    let avg_csat = (Decimal::from(csat_sum) / total_dec).round_dp(2);
+    let nps_score =
+        ((Decimal::from(promoters - detractors) * Decimal::from(100)) / total_dec).round_dp(2);
+
+    Ok(CsatNpsAnalytics {
+        total_responses: total,
+        avg_csat,
+        promoters,
+        passives,
+        detractors,
+        nps_score,
+    })
 }
 
 #[cfg(test)]
@@ -157,24 +300,39 @@ mod tests {
             tags: vec!["upgrade".into()],
         };
 
-        let suggested = suggest_kb_articles("incident", "ONT pelanggan LOS merah", &[kb2, kb1.clone()], 3);
+        let suggested = suggest_kb_articles(
+            "incident",
+            "ONT pelanggan LOS merah",
+            &[kb2, kb1.clone()],
+            3,
+        );
         assert_eq!(suggested.len(), 1);
         assert_eq!(suggested[0].id, kb1.id);
 
         let analytics = aggregate_csat_nps(&[
-            CsatNpsSample { csat_score: 5, nps_score: 10 }, // promoter
-            CsatNpsSample { csat_score: 4, nps_score: 9 },  // promoter
-            CsatNpsSample { csat_score: 3, nps_score: 7 },  // passive
-            CsatNpsSample { csat_score: 2, nps_score: 4 },  // detractor
+            CsatNpsSample {
+                csat_score: 5,
+                nps_score: 10,
+            },
+            CsatNpsSample {
+                csat_score: 4,
+                nps_score: 9,
+            },
+            CsatNpsSample {
+                csat_score: 3,
+                nps_score: 7,
+            },
+            CsatNpsSample {
+                csat_score: 2,
+                nps_score: 4,
+            },
         ])
         .expect("analytics");
         assert_eq!(analytics.total_responses, 4);
         assert_eq!(analytics.promoters, 2);
         assert_eq!(analytics.passives, 1);
         assert_eq!(analytics.detractors, 1);
-        // (2 - 1) / 4 * 100 = 25.00
         assert_eq!(analytics.nps_score, Decimal::from(25));
-        // (5 + 4 + 3 + 2) / 4 = 3.50
         assert_eq!(analytics.avg_csat, Decimal::new(350, 2));
     }
 }

@@ -10,6 +10,7 @@ mod mfa_sso;
 mod monitoring_outage;
 mod network;
 mod olt;
+mod ops_advanced;
 pub mod outbox_dispatcher;
 mod platform_enterprise;
 mod procurement;
@@ -731,6 +732,38 @@ pub fn build_router(state: AppState) -> Router {
             post(b2b_billing::confirm_bank_statement_line_handler),
         )
         .route(
+            "/api/v1/ops/carrier-services",
+            post(ops_advanced::create_carrier_service_handler),
+        )
+        .route(
+            "/api/v1/ops/technicians/profile",
+            post(ops_advanced::upsert_technician_profile_handler),
+        )
+        .route(
+            "/api/v1/ops/auto-dispatch",
+            get(ops_advanced::recommend_auto_dispatch_handler),
+        )
+        .route(
+            "/api/v1/ops/kb/articles",
+            post(ops_advanced::create_kb_article_handler),
+        )
+        .route(
+            "/api/v1/ops/kb/suggest",
+            get(ops_advanced::suggest_kb_handler),
+        )
+        .route(
+            "/api/v1/ops/offline-sync",
+            post(ops_advanced::offline_wo_sync_handler),
+        )
+        .route(
+            "/api/v1/ops/csat-nps",
+            post(ops_advanced::submit_csat_nps_handler),
+        )
+        .route(
+            "/api/v1/ops/csat-nps/analytics",
+            get(ops_advanced::csat_nps_analytics_handler),
+        )
+        .route(
             "/api/v1/ticketing/sla-policies",
             get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
         )
@@ -1172,6 +1205,14 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/b2b/autodebit-mandates")
         | ("POST", "/api/v1/b2b/bank-statements/import")
         | ("POST", "/api/v1/b2b/bank-statements/lines/{id}/confirm") => Some("b2b:write"),
+        ("GET", "/api/v1/ops/auto-dispatch")
+        | ("GET", "/api/v1/ops/kb/suggest")
+        | ("GET", "/api/v1/ops/csat-nps/analytics") => Some("ops:read"),
+        ("POST", "/api/v1/ops/carrier-services")
+        | ("POST", "/api/v1/ops/technicians/profile")
+        | ("POST", "/api/v1/ops/kb/articles")
+        | ("POST", "/api/v1/ops/offline-sync")
+        | ("POST", "/api/v1/ops/csat-nps") => Some("ops:write"),
         _ => Some("admin:unknown"),
     }
 }
@@ -11400,5 +11441,325 @@ mod tests {
         )
         .expect("confirm");
         assert_eq!(confirm_json["status"], "confirmed");
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn ops_carrier_autodispatch_kb_offline_sync_and_csat_http_e2e(pool: PgPool) {
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("SuperPass123!".to_string()).unwrap())
+                .expect("hash");
+        let admin = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "ops_admin_30".into(),
+                email: "ops_admin_30@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Ops Admin 30".into(),
+                role_slugs: vec!["super_admin".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("admin");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-30-ops-advanced".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        let login_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"identifier":"ops_admin_30","password":"SuperPass123!"}"#,
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let login_json: serde_json::Value = serde_json::from_slice(
+            &login_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("login");
+        let bearer = format!("Bearer {}", login_json["access_token"].as_str().unwrap());
+
+        let branch_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO branches (code, name, is_active) VALUES ('OPS-HTTP', 'Ops HTTP', true) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("branch");
+        let cust_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customers (customer_code, customer_type, full_name, phone, billing_address)
+             VALUES ('CUST-OPS-HTTP', 'corporate', 'PT Carrier HTTP', '081200031', 'Jakarta') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("cust");
+        let loc_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
+             VALUES ($1, $2, 'DC1', 'Jakarta') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("loc");
+        let pkg_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO service_packages (code, name, download_mbps, upload_mbps, otc_amount, mrc_amount, sla_tier, radius_profile)
+             VALUES ('PKG-OPS-HTTP', 'Metro-E 1G', 1000, 1000, 0, 12000000, 'platinum', 'prof-me-1g') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("pkg");
+        let sub_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
+             VALUES ('SUB-OPS-HTTP', $1, $2, $3, 'active') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .fetch_one(&pool)
+        .await
+        .expect("sub");
+
+        // 1. Carrier service (ASN/BGP/VLAN/Cross-Connect)
+        let car_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/carrier-services")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "subscription_id": sub_id,
+                            "service_type": "metro_e",
+                            "asn": 65100,
+                            "bgp_peer_ip": "103.50.60.1",
+                            "vlan_id": 1500,
+                            "bandwidth_mbps": 1000,
+                            "circuit_id": "CIR-HTTP-30",
+                            "dc_facility": "IDC Duren Tiga"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(car_resp.status(), StatusCode::CREATED);
+
+        // 2. Technician profile & Auto-Dispatch
+        let prof_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/technicians/profile")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "user_id": admin.id,
+                            "latitude": 3.5952,
+                            "longitude": 98.6722,
+                            "skills": ["splicing", "bgp"],
+                            "is_available": true
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(prof_resp.status(), StatusCode::OK);
+
+        let disp_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/ops/auto-dispatch?lat=3.596&lon=98.673&skill=splicing")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(disp_resp.status(), StatusCode::OK);
+        let recs: serde_json::Value =
+            serde_json::from_slice(&disp_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("recs");
+        assert_eq!(recs.as_array().unwrap().len(), 1);
+
+        // 3. KB article & suggestion
+        let kb_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/kb/articles")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "slug": "metro-e-vlan-check",
+                            "title": "Runbook Cek VLAN Metro-E",
+                            "category": "incident",
+                            "body_markdown": "Cek tag QinQ pada port uplink.",
+                            "tags": ["vlan", "metro-e"]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(kb_resp.status(), StatusCode::CREATED);
+
+        let sug_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/ops/kb/suggest?category=incident&q=vlan")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sug_resp.status(), StatusCode::OK);
+
+        // 4. Offline WO + photo sync deduplication
+        let wo_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO field_work_orders (wo_number, wo_kind, subscription_id, branch_id, assigned_technician_id, scheduled_at, status)
+             VALUES ('WO-HTTP-30', 'incident_repair', $1, $2, $3, NOW(), 'checked_in') RETURNING id",
+        )
+        .bind(sub_id)
+        .bind(branch_id)
+        .bind(admin.id)
+        .fetch_one(&pool)
+        .await
+        .expect("wo");
+
+        let sync_body = serde_json::json!({
+            "items": [{
+                "client_sync_id": "pwa-sync-http-30",
+                "work_order_id": wo_id,
+                "notes": "Foto instalasi offline",
+                "photos": [{"filename": "before.jpg", "base64Data": "abc"}]
+            }]
+        })
+        .to_string();
+
+        let sync1 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/offline-sync")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(sync_body.clone()))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sync1.status(), StatusCode::OK);
+        let s1: serde_json::Value =
+            serde_json::from_slice(&sync1.into_body().collect().await.expect("b").to_bytes())
+                .expect("s1");
+        assert_eq!(s1["synced"][0]["deduplicated"], false);
+
+        let sync2 = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/offline-sync")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(sync_body))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(sync2.status(), StatusCode::OK);
+        let s2: serde_json::Value =
+            serde_json::from_slice(&sync2.into_body().collect().await.expect("b").to_bytes())
+                .expect("s2");
+        assert_eq!(s2["synced"][0]["deduplicated"], true);
+
+        // 5. CSAT/NPS survey & per-technician operational analytics
+        let ticket_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO tickets (ticket_number, ticket_type, category, subject, description, impact, urgency, priority, response_target_minutes, resolution_target_minutes, customer_id, subscription_id, branch_id, status)
+             VALUES ('TKT-HTTP-30', 'incident', 'connectivity', 'VLAN Down', 'Packet loss', 'high', 'high', 'p1', 15, 120, $1, $2, $3, 'resolved') RETURNING id",
+        )
+        .bind(cust_id)
+        .bind(sub_id)
+        .bind(branch_id)
+        .fetch_one(&pool)
+        .await
+        .expect("ticket");
+
+        let csat_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/ops/csat-nps")
+                    .header(header::AUTHORIZATION, &bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "ticket_id": ticket_id,
+                            "technician_id": admin.id,
+                            "customer_id": cust_id,
+                            "channel": "whatsapp",
+                            "csat_score": 5,
+                            "nps_score": 10,
+                            "feedback": "Mantap"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(csat_resp.status(), StatusCode::CREATED);
+
+        let ana_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/v1/ops/csat-nps/analytics?technician_id={}",
+                        admin.id
+                    ))
+                    .header(header::AUTHORIZATION, &bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(ana_resp.status(), StatusCode::OK);
+        let ana: serde_json::Value =
+            serde_json::from_slice(&ana_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("ana");
+        assert_eq!(ana["total_responses"], 1);
+        assert_eq!(ana["nps_score"], "100");
     }
 }
