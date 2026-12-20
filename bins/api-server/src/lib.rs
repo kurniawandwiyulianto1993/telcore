@@ -477,8 +477,15 @@ mod tests {
 
         let required_files = [
             "docker-compose.yml",
+            ".dockerignore",
+            "Dockerfile",
+            "web/Dockerfile",
+            "deploy/nginx/default.conf",
+            "deploy/docker-compose.prod.yml",
             ".env.example",
+            ".env.production.example",
             ".github/workflows/ci.yml",
+            ".github/workflows/release.yml",
             "deploy/systemd/telcore-api-server.service",
             "deploy/systemd/telcore-billing-worker.service",
             "deploy/systemd/telcore-network-worker.service",

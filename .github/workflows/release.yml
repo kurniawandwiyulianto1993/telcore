@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
+
+jobs:
+  build-binaries:
+    name: Build Release Binaries (Rust)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries offline
+        run: |
+          cargo build --release --locked \
+            --bin api-server \
+            --bin billing-worker \
+            --bin network-worker
+
+      - name: Upload release binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: telcore-linux-x86_64
+          path: |
+            target/release/api-server
+            target/release/billing-worker
+            target/release/network-worker
+
+  verify-docker-images:
+    name: Verify Multi-Stage Docker Builds
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build api-server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: api-server
+          push: false
+          load: true
+          tags: telcore/api-server:${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build billing-worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: billing-worker
+          push: false
+          load: true
+          tags: telcore/billing-worker:${{ github.ref_name }}
+          cache-from: type=gha
+
+      - name: Build network-worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: network-worker
+          push: false
+          load: true
+          tags: telcore/network-worker:${{ github.ref_name }}
+          cache-from: type=gha
+
+      - name: Build web SPA image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: web/Dockerfile
+          push: false
+          load: true
+          tags: telcore/web:${{ github.ref_name }}
+          cache-from: type=gha

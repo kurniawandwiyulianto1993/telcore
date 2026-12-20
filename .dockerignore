@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+!.env.example
+!.env.production.example
+target
+web/node_modules
+web/dist
+docs
