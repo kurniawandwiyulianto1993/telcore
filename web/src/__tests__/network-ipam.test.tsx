@@ -39,7 +39,14 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
       user_id: 'u-noc',
       username: 'noc.lead',
       roles: ['noc_engineer'],
-      permissions: ['branch:read', 'network:read', 'network:write', 'network:coa_execute', 'ipam:read', 'ipam:write'],
+      permissions: [
+        'branch:read',
+        'network:read',
+        'network:write',
+        'network:coa_execute',
+        'ipam:read',
+        'ipam:write',
+      ],
       branch_ids: [],
       all_branches: true,
     };

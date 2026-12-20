@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 interface ArReconciliationSummary {
@@ -84,12 +85,20 @@ export function ArAgingPage(): React.ReactElement {
         {recon ? (
           <div className="grid-2">
             <div>
-              <p>Total Tagihan: <strong>{recon.total_invoiced}</strong></p>
-              <p>Total Pembayaran Diterapkan: <strong>{recon.total_payments_applied}</strong></p>
-              <p>Operational AR Balance: <strong>{recon.operational_ar_balance}</strong></p>
+              <p>
+                Total Tagihan: <strong>{recon.total_invoiced}</strong>
+              </p>
+              <p>
+                Total Pembayaran Diterapkan: <strong>{recon.total_payments_applied}</strong>
+              </p>
+              <p>
+                Operational AR Balance: <strong>{recon.operational_ar_balance}</strong>
+              </p>
             </div>
             <div>
-              <p>GL AR Balance: <strong>{recon.gl_ar_balance}</strong></p>
+              <p>
+                GL AR Balance: <strong>{recon.gl_ar_balance}</strong>
+              </p>
               <p>
                 <strong>Discrepancy: {recon.discrepancy}</strong>
               </p>
@@ -157,8 +166,10 @@ export function ArAgingPage(): React.ReactElement {
             </tr>
           </thead>
           <tbody>
-            {journals.map((je, idx) => (
-              <tr key={`${je.entry_number}-${je.account_code}-${idx}`}>
+            {journals.map((je) => (
+              <tr
+                key={`${je.entry_number}-${je.entry_date}-${je.account_code}-${je.debit}-${je.credit}-${je.memo}`}
+              >
                 <td>{je.entry_number}</td>
                 <td>{je.entry_date}</td>
                 <td>{je.reference_type}</td>

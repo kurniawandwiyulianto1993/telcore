@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type { InvoiceRecord } from './BillingPage';
 
@@ -236,11 +237,7 @@ export function PaymentsPage(): React.ReactElement {
           <form className="form-grid" onSubmit={onCreateAdjustment}>
             <div className="field">
               <label htmlFor="adj-type">Tipe Nota</label>
-              <select
-                id="adj-type"
-                value={adjType}
-                onChange={(e) => setAdjType(e.target.value)}
-              >
+              <select id="adj-type" value={adjType} onChange={(e) => setAdjType(e.target.value)}>
                 <option value="credit_note">Credit Note</option>
                 <option value="debit_note">Debit Note</option>
               </select>

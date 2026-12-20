@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { TelcoreApiClient, UserProfile } from '../api/client';
+import type React from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { TelcoreApiClient, type UserProfile } from '../api/client';
 
 interface AuthContextValue {
   client: TelcoreApiClient;
@@ -21,7 +22,9 @@ interface AuthProviderProps {
 
 export function AuthProvider({ children, fetchImpl }: AuthProviderProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(window.localStorage.getItem('telcore_access_token')));
+  const [loading, setLoading] = useState<boolean>(() =>
+    Boolean(window.localStorage.getItem('telcore_access_token')),
+  );
 
   const handleExpired = useCallback(() => {
     setProfile(null);

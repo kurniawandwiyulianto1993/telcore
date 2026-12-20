@@ -1,28 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-
-interface BranchRecord {
-  id: string;
-  code: string;
-  name: string;
-}
-
-interface CustomerRecord {
-  id: string;
-  customer_code: string;
-  customer_type: string;
-  full_name: string;
-  email: string;
-  phone: string;
-  billing_address: string;
-}
-
-interface PackageRecord {
-  id: string;
-  code: string;
-  name: string;
-  mrc_amount: string;
-}
+import { CustomerForms } from '../features/customers/CustomerForms';
+import type { BranchRecord, CustomerRecord, PackageRecord } from '../features/customers/types';
 
 export function CustomersPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();
@@ -43,7 +23,6 @@ export function CustomersPage(): React.ReactElement {
   const [billingModel, setBillingModel] = useState('postpaid');
   const [billingCycleType, setBillingCycleType] = useState('calendar');
   const [activationDate, setActivationDate] = useState('2026-03-01');
-
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,15 +43,11 @@ export function CustomersPage(): React.ReactElement {
       setCustomers(safeCustomers);
       setPackages(safePackages);
 
-      if (safeBranches.length > 0 && !branchId) {
-        setBranchId(safeBranches[0].id);
-      }
+      if (safeBranches.length > 0 && !branchId) setBranchId(safeBranches[0].id);
       if (safeCustomers.length > 0 && !selectedCustomerId) {
         setSelectedCustomerId(safeCustomers[0].id);
       }
-      if (safePackages.length > 0 && !selectedPackageId) {
-        setSelectedPackageId(safePackages[0].id);
-      }
+      if (safePackages.length > 0 && !selectedPackageId) setSelectedPackageId(safePackages[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data pelanggan');
     }
@@ -146,157 +121,41 @@ export function CustomersPage(): React.ReactElement {
       {message && <div className="status-banner">{message}</div>}
       {error && <div className="error-banner">{error}</div>}
 
-      {canWriteCustomer && (
-        <section className="card">
-          <h2>Tambah Pelanggan Baru</h2>
-          <form className="form-grid" onSubmit={onCreateCustomer}>
-            <div className="field">
-              <label htmlFor="cust-branch">Cabang</label>
-              <select
-                id="cust-branch"
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.code} - {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="cust-code">Kode Pelanggan</label>
-              <input
-                id="cust-code"
-                value={customerCode}
-                onChange={(e) => setCustomerCode(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="cust-type">Segmen</label>
-              <select
-                id="cust-type"
-                value={customerType}
-                onChange={(e) => setCustomerType(e.target.value)}
-              >
-                <option value="corporate">Corporate</option>
-                <option value="retail">Retail</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="cust-name">Nama Lengkap</label>
-              <input
-                id="cust-name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="cust-email">Email</label>
-              <input
-                id="cust-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="cust-phone">Telepon</label>
-              <input
-                id="cust-phone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="cust-addr">Alamat Penagihan</label>
-              <input
-                id="cust-addr"
-                value={billingAddress}
-                onChange={(e) => setBillingAddress(e.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className="btn-primary">
-              Tambah Pelanggan
-            </button>
-          </form>
-        </section>
-      )}
-
-      {canWriteSub && (
-        <section className="card">
-          <h3>Aktivasi Langganan Paket</h3>
-          <form className="form-grid" onSubmit={onActivateSubscription}>
-            <div className="field">
-              <label htmlFor="sub-customer">Pelanggan</label>
-              <select
-                id="sub-customer"
-                value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
-              >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.customer_code} - {c.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="sub-package">Paket Layanan</label>
-              <select
-                id="sub-package"
-                value={selectedPackageId}
-                onChange={(e) => setSelectedPackageId(e.target.value)}
-              >
-                {packages.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} - {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="sub-model">Model Billing</label>
-              <select
-                id="sub-model"
-                value={billingModel}
-                onChange={(e) => setBillingModel(e.target.value)}
-              >
-                <option value="postpaid">Postpaid</option>
-                <option value="prepaid">Prepaid</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="sub-cycle">Siklus Tagihan</label>
-              <select
-                id="sub-cycle"
-                value={billingCycleType}
-                onChange={(e) => setBillingCycleType(e.target.value)}
-              >
-                <option value="calendar">Calendar</option>
-                <option value="anniversary">Anniversary</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="sub-date">Tanggal Aktivasi</label>
-              <input
-                id="sub-date"
-                type="date"
-                value={activationDate}
-                onChange={(e) => setActivationDate(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn-primary">
-              Aktifkan Paket
-            </button>
-          </form>
-        </section>
-      )}
+      <CustomerForms
+        canWriteCustomer={canWriteCustomer}
+        canWriteSub={canWriteSub}
+        branches={branches}
+        customers={customers}
+        packages={packages}
+        branchId={branchId}
+        customerCode={customerCode}
+        customerType={customerType}
+        fullName={fullName}
+        email={email}
+        phone={phone}
+        billingAddress={billingAddress}
+        selectedCustomerId={selectedCustomerId}
+        selectedPackageId={selectedPackageId}
+        billingModel={billingModel}
+        billingCycleType={billingCycleType}
+        activationDate={activationDate}
+        onChange={{
+          branchId: setBranchId,
+          customerCode: setCustomerCode,
+          customerType: setCustomerType,
+          fullName: setFullName,
+          email: setEmail,
+          phone: setPhone,
+          billingAddress: setBillingAddress,
+          selectedCustomerId: setSelectedCustomerId,
+          selectedPackageId: setSelectedPackageId,
+          billingModel: setBillingModel,
+          billingCycleType: setBillingCycleType,
+          activationDate: setActivationDate,
+        }}
+        onCreateCustomer={(e) => void onCreateCustomer(e)}
+        onActivateSubscription={(e) => void onActivateSubscription(e)}
+      />
 
       <section className="card">
         <h3>Daftar Master Pelanggan</h3>

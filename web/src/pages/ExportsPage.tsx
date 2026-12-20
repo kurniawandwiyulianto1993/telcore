@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 interface CoaRow {
@@ -58,14 +59,18 @@ export function ExportsPage(): React.ReactElement {
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => void fetchPreview('/api/v1/accounting/export?format=csv&dataset=journals')}
+                onClick={() =>
+                  void fetchPreview('/api/v1/accounting/export?format=csv&dataset=journals')
+                }
               >
                 Pratinjau Jurnal CSV
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => void fetchPreview('/api/v1/accounting/export?format=csv&dataset=ar_aging')}
+                onClick={() =>
+                  void fetchPreview('/api/v1/accounting/export?format=csv&dataset=ar_aging')
+                }
               >
                 Pratinjau AR Aging CSV
               </button>

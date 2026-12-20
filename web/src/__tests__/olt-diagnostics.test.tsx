@@ -95,7 +95,7 @@ describe('One-Click Customer Service Diagnostics Panel (OLT Optical & PPPoE)', (
     render(
       <MemoryRouter initialEntries={['/diagnostics']}>
         <App fetchImpl={fetchMock} />
-      </MemoryRouter>
+      </MemoryRouter>,
     );
 
     const input = await screen.findByLabelText(/ID Langganan/i);

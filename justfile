@@ -45,9 +45,9 @@ test-unit:
 test:
     cargo test --workspace
 
-# Jalankan frontend tests jika folder web/ sudah ada
+# Jalankan frontend quality gates (Biome lint/format, TypeScript, Vitest, Vite build)
 test-web:
-    if [ -f web/package.json ]; then (cd web && npm test -- --run); else echo "web/ belum diinisialisasi, dilewati."; fi
+    if [ -f web/package.json ]; then (cd web && npm run lint && npm run format:check && npm run typecheck && npm test -- --run && npm run build); else echo "web/ belum diinisialisasi, dilewati."; fi
 
 # Guardrail: tolak #[ignore] baru pada test Rust
 check-no-ignored-tests:
