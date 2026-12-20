@@ -29,6 +29,10 @@ lint:
 audit:
     cargo audit
 
+# Audit lisensi, advisory, bans, dan sumber crate (cargo-deny)
+deny:
+    cargo deny check
+
 # Verifikasi kompilasi SQLx offline tanpa koneksi PostgreSQL
 check-sqlx-offline:
     SQLX_OFFLINE=true cargo check --workspace --all-targets
@@ -78,5 +82,5 @@ test-e2e:
     cd web && npm run test:e2e
 
 # Gerbang verifikasi penuh (wajib hijau sebelum PR / selesai issue)
-verify: fmt-check lint audit check-no-ignored-tests check-no-float-money check-sqlx-offline test test-web
+verify: fmt-check lint audit deny check-no-ignored-tests check-no-float-money check-sqlx-offline test test-web
     @echo "ALL CHECKS PASSED"
