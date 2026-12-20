@@ -11,6 +11,7 @@ pub mod field_service;
 pub mod inventory;
 pub mod money;
 pub mod network;
+pub mod monitoring_outage;
 pub mod olt;
 pub mod outbox;
 pub mod procurement;
@@ -116,4 +117,10 @@ pub use olt::{
     adapter_for_vendor, classify_optical_health, CDataOltAdapter, HuaweiOltAdapter, OltError,
     OltVendor, OltVendorAdapter, OntOperStatus, OntOpticalHealth, OntOpticalStatus,
     OntProvisionCommandPlan, OntProvisionRequest, UnconfiguredOnt, ZteOltAdapter,
+};
+
+pub use monitoring_outage::{
+    build_mass_outage_resolution_message, map_alert_severity_to_impact_urgency,
+    parse_prometheus_alertmanager_webhook, parse_zabbix_webhook, AlertStatus, AlertTargetKind,
+    MonitoringError, MonitoringSource, NormalizedMonitoringAlert,
 };
