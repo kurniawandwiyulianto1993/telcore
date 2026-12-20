@@ -3,6 +3,7 @@ mod crm_pipeline;
 mod dunning;
 mod field_service;
 mod inventory;
+mod monitoring_outage;
 mod network;
 mod olt;
 pub mod outbox_dispatcher;
@@ -622,6 +623,22 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/subscriptions/{id}/diagnostics/traffic",
             post(olt::record_traffic_sample_handler),
         )
+        .route(
+            "/api/v1/monitoring/alerts",
+            get(monitoring_outage::list_monitoring_alerts_handler),
+        )
+        .route(
+            "/api/v1/monitoring/impact",
+            get(monitoring_outage::get_topology_impact_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/children",
+            post(monitoring_outage::link_child_tickets_handler),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/close-parent",
+            post(monitoring_outage::close_parent_incident_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -633,6 +650,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login_handler))
         .route("/api/v1/auth/refresh", post(refresh_handler))
         .route("/api/v1/webhooks/payments", post(payment_webhook_handler))
+        .route(
+            "/api/v1/webhooks/monitoring/zabbix",
+            post(monitoring_outage::zabbix_webhook_handler),
+        )
+        .route(
+            "/api/v1/webhooks/monitoring/prometheus",
+            post(monitoring_outage::prometheus_webhook_handler),
+        )
         .merge(auth_protected_routes)
         .merge(branch_routes)
         .layer(middleware::from_fn(trace_and_metrics_middleware))
@@ -830,6 +855,11 @@ fn required_permission_for_route(
         ("GET", "/api/v1/olt/unconfigured-onts")
         | ("GET", "/api/v1/olt/provisioning-logs")
         | ("GET", "/api/v1/subscriptions/{id}/diagnostics") => Some("diagnostics:read"),
+        ("GET", "/api/v1/monitoring/alerts") | ("GET", "/api/v1/monitoring/impact") => {
+            Some("monitoring:read")
+        }
+        ("POST", "/api/v1/ticketing/tickets/{id}/children")
+        | ("POST", "/api/v1/ticketing/tickets/{id}/close-parent") => Some("ticketing:write"),
         ("POST", "/api/v1/olt/unconfigured-onts/discover")
         | ("POST", "/api/v1/olt/auto-provision")
         | ("POST", "/api/v1/subscriptions/{id}/diagnostics/optical")
@@ -8535,5 +8565,372 @@ mod tests {
             .await
             .expect("resp");
         assert_eq!(aud_b_diag.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn monitoring_alert_bridge_impact_and_parent_child_nats_cascade_http(pool: PgPool) {
+        let bid = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO branches (id, code, name, is_active) VALUES ($1, 'MONH', 'Cabang Mon HTTP', true)",
+        )
+        .bind(bid)
+        .execute(&pool)
+        .await
+        .expect("branch");
+
+        let pop_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO network_pops (id, branch_id, code, name) VALUES ($1, $2, 'POP-MONH', 'POP MonH')",
+        )
+        .bind(pop_id)
+        .bind(bid)
+        .execute(&pool)
+        .await
+        .expect("pop");
+
+        let olt_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO network_devices (id, pop_id, code, name, role, vendor, management_ip) VALUES ($1, $2, 'OLT-MONH-01', 'Huawei MonH', 'olt', 'Huawei', '10.66.1.1'::inet)",
+        )
+        .bind(olt_id)
+        .bind(pop_id)
+        .execute(&pool)
+        .await
+        .expect("olt");
+
+        let pon_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO olt_pon_ports (id, olt_device_id, slot_number, port_number, label) VALUES ($1, $2, 2, 5, 'GPON 2/5')",
+        )
+        .bind(pon_id)
+        .bind(olt_id)
+        .execute(&pool)
+        .await
+        .expect("pon");
+
+        let odc_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO odc_cabinets (id, pop_id, olt_pon_port_id, code, name) VALUES ($1, $2, $3, 'ODC-MONH-1', 'ODC MonH')",
+        )
+        .bind(odc_id)
+        .bind(pop_id)
+        .bind(pon_id)
+        .execute(&pool)
+        .await
+        .expect("odc");
+
+        let odp_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO odp_boxes (id, odc_id, code, name, port_capacity) VALUES ($1, $2, 'ODP-MONH-1', 'ODP MonH', 8)",
+        )
+        .bind(odp_id)
+        .bind(odc_id)
+        .execute(&pool)
+        .await
+        .expect("odp");
+
+        let pkg_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO service_packages (id, code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile) VALUES ($1, 'PKG-MH', 'Fiber 100M', 100, 50, 'IDR', 100000, 300000, 'silver', 'prof-100')",
+        )
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("pkg");
+
+        let mut child_ids = Vec::new();
+        for idx in 1..=2i32 {
+            let cid = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO customers (id, customer_code, customer_type, full_name, phone, billing_address) VALUES ($1, $2, 'residential', $3, '0812345000', 'Jl. Mon')",
+            )
+            .bind(cid)
+            .bind(format!("CUST-MH-{idx}"))
+            .bind(format!("User Mon {idx}"))
+            .execute(&pool)
+            .await
+            .expect("cust");
+
+            let lid = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO customer_service_locations (id, customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, $3, 'Rumah', 'Jl. Mon')",
+            )
+            .bind(lid)
+            .bind(cid)
+            .bind(bid)
+            .execute(&pool)
+            .await
+            .expect("loc");
+
+            let sid = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO subscriptions (id, subscription_code, customer_id, service_location_id, package_id, status, billing_cycle_type, billing_model) VALUES ($1, $2, $3, $4, $5, 'active', 'calendar_first', 'prepaid')",
+            )
+            .bind(sid)
+            .bind(format!("SUB-MH-{idx}"))
+            .bind(cid)
+            .bind(lid)
+            .bind(pkg_id)
+            .execute(&pool)
+            .await
+            .expect("sub");
+
+            sqlx::query(
+                "INSERT INTO subscription_odp_assignments (subscription_id, odp_id, port_number, onu_serial, status) VALUES ($1, $2, $3, $4, 'active')",
+            )
+            .bind(sid)
+            .bind(odp_id)
+            .bind(idx)
+            .bind(format!("HWTCMH000{idx}"))
+            .execute(&pool)
+            .await
+            .expect("odp assign");
+
+            let child_tid: Uuid = sqlx::query_scalar(
+                "INSERT INTO tickets (ticket_number, ticket_type, category, subject, description, status, impact, urgency, priority, branch_id, customer_id, subscription_id, calendar_mode, response_target_minutes, resolution_target_minutes) VALUES ($1, 'incident', 'no_internet', 'Mati Total', 'Modem LOS', 'new', 'medium', 'high', 'p2', $2, $3, $4, '24x7', 30, 480) RETURNING id",
+            )
+            .bind(format!("INC-MH-C{idx}"))
+            .bind(bid)
+            .bind(cid)
+            .bind(sid)
+            .fetch_one(&pool)
+            .await
+            .expect("child ticket");
+            child_ids.push(child_tid);
+        }
+
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("MonPass#2026".to_string()).unwrap())
+                .expect("hash");
+        let noc = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "noc_mon_http".into(),
+                email: "noc_mon@telcore.local".into(),
+                password_hash: pw_hash.clone(),
+                full_name: "NOC Mon".into(),
+                role_slugs: vec!["noc_engineer".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc");
+
+        let aud = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "aud_mon_http".into(),
+                email: "aud_mon@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Auditor Mon".into(),
+                role_slugs: vec!["auditor".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("aud");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-25-monitoring".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        async fn login_mon(state: &AppState, username: &str) -> String {
+            let resp = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/v1/auth/login")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "identifier": username,
+                                "password": "MonPass#2026"
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            let tok: TokenResponse =
+                serde_json::from_slice(&resp.into_body().collect().await.expect("b").to_bytes())
+                    .expect("tok");
+            format!("Bearer {}", tok.access_token)
+        }
+
+        let noc_bearer = login_mon(&state, &noc.username).await;
+        let aud_bearer = login_mon(&state, &aud.username).await;
+
+        // 1. Zabbix PON port alert webhook creates Parent Incident + 2 impacted customers
+        let zbx_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/monitoring/zabbix")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "event_id": "ZBX-HTTP-200",
+                            "status": "PROBLEM",
+                            "severity": "disaster",
+                            "trigger_name": "OLT-MONH-01 GPON 2/5 LOS",
+                            "olt_code": "OLT-MONH-01",
+                            "pon_interface": "2/5",
+                            "message": "PON port 2/5 optical signal lost"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(zbx_resp.status(), StatusCode::ACCEPTED);
+        let zbx_json: serde_json::Value =
+            serde_json::from_slice(&zbx_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(zbx_json["impact"]["affected_count"], 2);
+        let parent_id = zbx_json["alert"]["incident_ticket_id"]
+            .as_str()
+            .expect("parent id")
+            .to_string();
+
+        // 2. Prometheus Alertmanager webhook for ODP outage
+        let prom_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/webhooks/monitoring/prometheus")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "version": "4",
+                            "alerts": [{
+                                "status": "firing",
+                                "fingerprint": "prom-odp-mh-1",
+                                "labels": {
+                                    "alertname": "OdpDown",
+                                    "severity": "critical",
+                                    "odp_code": "ODP-MONH-1"
+                                },
+                                "annotations": {
+                                    "summary": "ODP-MONH-1 Down"
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(prom_resp.status(), StatusCode::ACCEPTED);
+
+        // 3. Auditor can read alerts (200) but cannot close parent incident (403)
+        let aud_list = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/v1/monitoring/alerts")
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_list.status(), StatusCode::OK);
+
+        let aud_close = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/ticketing/tickets/{parent_id}/close-parent"
+                    ))
+                    .header(header::AUTHORIZATION, &aud_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "resolution_note": "Blocked" }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_close.status(), StatusCode::FORBIDDEN);
+
+        // 4. NOC links child tickets and closes Parent Incident -> cascades children + dispatches to real NATS JetStream
+        let link_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/ticketing/tickets/{parent_id}/children"))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "child_ticket_ids": child_ids }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(link_resp.status(), StatusCode::OK);
+
+        let close_resp = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/ticketing/tickets/{parent_id}/close-parent"
+                    ))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "resolution_note": "Kabel distribusi PON 2/5 telah diperbaiki"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(close_resp.status(), StatusCode::OK);
+        let close_json: serde_json::Value = serde_json::from_slice(
+            &close_resp
+                .into_body()
+                .collect()
+                .await
+                .expect("b")
+                .to_bytes(),
+        )
+        .expect("json");
+        assert_eq!(close_json["notifications_queued"], 2);
+
+        // 5. Dispatch outbox to real NATS JetStream and confirm publication
+        let nats_url =
+            std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+        let bus = JetStreamBus::connect(&nats_url).await.expect("nats");
+        bus.ensure_stream("TELCORE_PLATFORM", vec!["telcore.platform.>".to_string()])
+            .await
+            .expect("stream");
+        let dispatcher = outbox_dispatcher::OutboxDispatcher::new(
+            pool.clone(),
+            telcore_core::OutboxRetryPolicy::default(),
+        );
+        let report = dispatcher
+            .dispatch_once(&bus, Utc::now(), 50)
+            .await
+            .expect("dispatch");
+        assert!(report.published >= 1);
     }
 }
