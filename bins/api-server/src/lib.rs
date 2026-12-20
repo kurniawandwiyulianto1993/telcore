@@ -4,6 +4,7 @@ mod dunning;
 mod field_service;
 mod inventory;
 mod network;
+mod olt;
 pub mod outbox_dispatcher;
 mod procurement;
 mod provisioning;
@@ -593,6 +594,34 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/analytics/executive-kpis",
             get(analytics::get_executive_kpis_handler),
         )
+        .route(
+            "/api/v1/olt/unconfigured-onts/discover",
+            post(olt::discover_unconfigured_onts_handler),
+        )
+        .route(
+            "/api/v1/olt/unconfigured-onts",
+            get(olt::list_unconfigured_onts_handler),
+        )
+        .route(
+            "/api/v1/olt/auto-provision",
+            post(olt::auto_provision_ont_handler),
+        )
+        .route(
+            "/api/v1/olt/provisioning-logs",
+            get(olt::list_olt_provisioning_logs_handler),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics",
+            get(olt::get_subscription_diagnostics_handler),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics/optical",
+            post(olt::record_optical_telemetry_handler),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics/traffic",
+            post(olt::record_traffic_sample_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac_authorization_middleware,
@@ -798,6 +827,13 @@ fn required_permission_for_route(
         | ("POST", "/api/v1/ticketing/tickets/{id}/attachments") => Some("ticketing:write"),
         ("GET", "/api/v1/field-service/work-orders") => Some("field_service:read"),
         ("GET", "/api/v1/analytics/executive-kpis") => Some("analytics:read"),
+        ("GET", "/api/v1/olt/unconfigured-onts")
+        | ("GET", "/api/v1/olt/provisioning-logs")
+        | ("GET", "/api/v1/subscriptions/{id}/diagnostics") => Some("diagnostics:read"),
+        ("POST", "/api/v1/olt/unconfigured-onts/discover")
+        | ("POST", "/api/v1/olt/auto-provision")
+        | ("POST", "/api/v1/subscriptions/{id}/diagnostics/optical")
+        | ("POST", "/api/v1/subscriptions/{id}/diagnostics/traffic") => Some("olt:provision"),
         ("POST", "/api/v1/field-service/work-orders")
         | ("POST", "/api/v1/field-service/work-orders/{id}/accept")
         | ("POST", "/api/v1/field-service/work-orders/{id}/checkin")
@@ -8178,5 +8214,326 @@ mod tests {
         assert_eq!(kpi["currency"], "IDR");
         assert_eq!(kpi["branch_breakdown"].as_array().expect("arr").len(), 1);
         assert!(kpi["query_duration_ms"].as_i64().unwrap_or(999) < 200);
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn olt_autoprovisioning_from_wo_and_one_click_diagnostics_http(pool: PgPool) {
+        let bid_a = Uuid::new_v4();
+        let bid_b = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO branches (id, code, name, is_active) VALUES ($1, 'OLA1', 'Cabang A', true), ($2, 'OLB1', 'Cabang B', true)",
+        )
+        .bind(bid_a)
+        .bind(bid_b)
+        .execute(&pool)
+        .await
+        .expect("branches");
+
+        let pop_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO network_pops (id, branch_id, code, name) VALUES ($1, $2, 'POP-HW1', 'POP Huawei')",
+        )
+        .bind(pop_id)
+        .bind(bid_a)
+        .execute(&pool)
+        .await
+        .expect("pop");
+
+        let olt_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO network_devices (id, pop_id, code, name, role, vendor, management_ip) VALUES ($1, $2, 'OLT-HW-01', 'Huawei MA5800', 'olt', 'Huawei', '10.88.1.10'::inet)",
+        )
+        .bind(olt_id)
+        .bind(pop_id)
+        .execute(&pool)
+        .await
+        .expect("olt");
+
+        let cust_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO customers (id, customer_code, customer_type, full_name, nik, phone, email, billing_address) VALUES ($1, 'CUST-DIAG-1', 'residential', 'Rina Optical', '3201010101010099', '081200001111', 'rina@example.id', 'Jl. Sudirman 88')",
+        )
+        .bind(cust_id)
+        .execute(&pool)
+        .await
+        .expect("cust");
+
+        let loc_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO customer_service_locations (id, customer_id, branch_id, site_label, installation_address) VALUES ($1, $2, $3, 'Rumah', 'Jl. Sudirman 88')",
+        )
+        .bind(loc_id)
+        .bind(cust_id)
+        .bind(bid_a)
+        .execute(&pool)
+        .await
+        .expect("loc");
+
+        let pkg_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO service_packages (id, code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile) VALUES ($1, 'PKG-200', 'Fiber 200Mbps', 200, 100, 'IDR', 200000.0000, 500000.0000, 'gold', 'prof-200m')",
+        )
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("pkg");
+
+        let sub_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO subscriptions (id, subscription_code, customer_id, service_location_id, package_id, status, billing_cycle_type, billing_model) VALUES ($1, 'SUB-DIAG-1', $2, $3, $4, 'active', 'calendar_first', 'prepaid')",
+        )
+        .bind(sub_id)
+        .bind(cust_id)
+        .bind(loc_id)
+        .bind(pkg_id)
+        .execute(&pool)
+        .await
+        .expect("sub");
+
+        sqlx::query(
+            "INSERT INTO subscription_radius_accounts (subscription_id, username, access_method, sync_status) VALUES ($1, 'rina.pppoe@telcore.id', 'pppoe', 'synced')",
+        )
+        .bind(sub_id)
+        .execute(&pool)
+        .await
+        .expect("radius acc");
+
+        let pw_hash =
+            telcore_core::hash_password(&SecretString::new("OltPass#2026".to_string()).unwrap())
+                .expect("hash");
+
+        let noc = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "noc_olt_http".into(),
+                email: "noc_olt@telcore.local".into(),
+                password_hash: pw_hash.clone(),
+                full_name: "NOC OLT".into(),
+                role_slugs: vec!["noc_engineer".into()],
+                branch_ids: vec![],
+                all_branches: true,
+            },
+        )
+        .await
+        .expect("noc");
+
+        let cs = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "cs_diag_http".into(),
+                email: "cs_diag@telcore.local".into(),
+                password_hash: pw_hash.clone(),
+                full_name: "CS Diag".into(),
+                role_slugs: vec!["sales_cs".into()],
+                branch_ids: vec![bid_a],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("cs");
+
+        let auditor_b = AuthRepo::create_user(
+            &pool,
+            telcore_db::auth::CreateUserInput {
+                username: "aud_olt_b".into(),
+                email: "aud_olt_b@telcore.local".into(),
+                password_hash: pw_hash,
+                full_name: "Auditor B".into(),
+                role_slugs: vec!["auditor".into()],
+                branch_ids: vec![bid_b],
+                all_branches: false,
+            },
+        )
+        .await
+        .expect("auditor");
+
+        let jwt = JwtService::new(
+            SecretString::new("super-long-test-jwt-secret-for-issue-24-olt-diag".to_string())
+                .unwrap(),
+            900,
+        )
+        .expect("jwt");
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+
+        async fn login_bearer(state: &AppState, username: &str) -> String {
+            let resp = build_router(state.clone())
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/v1/auth/login")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "identifier": username,
+                                "password": "OltPass#2026"
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(resp.status(), StatusCode::OK);
+            let tok: TokenResponse =
+                serde_json::from_slice(&resp.into_body().collect().await.expect("b").to_bytes())
+                    .expect("tok");
+            format!("Bearer {}", tok.access_token)
+        }
+
+        let noc_bearer = login_bearer(&state, &noc.username).await;
+        let cs_bearer = login_bearer(&state, &cs.username).await;
+        let aud_b_bearer = login_bearer(&state, &auditor_b.username).await;
+
+        // 1. Auditor cannot run OLT auto-provisioning (403)
+        let aud_prov = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/olt/unconfigured-onts/discover")
+                    .header(header::AUTHORIZATION, &aud_b_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "olt_device_id": olt_id,
+                            "raw_olt_output": "F/S/P: 0/2/4  ONT-SN: HWTC11223344  Model: HG8245H5"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_prov.status(), StatusCode::FORBIDDEN);
+
+        // 2. NOC discovers unconfigured Huawei ONT
+        let disc_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/olt/unconfigured-onts/discover")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "olt_device_id": olt_id,
+                            "raw_olt_output": "F/S/P: 0/2/4  ONT-SN: HWTC11223344  Model: HG8245H5"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(disc_resp.status(), StatusCode::OK);
+
+        // 3. NOC executes multi-vendor OLT auto-provisioning with initial optical reading
+        let prov_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/olt/auto-provision")
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "olt_device_id": olt_id,
+                            "subscription_id": sub_id,
+                            "pon_slot": 2,
+                            "pon_port": 4,
+                            "onu_id": 7,
+                            "onu_serial": "HWTC11223344",
+                            "vlan_id": 310,
+                            "tcont_id": 1,
+                            "gem_port_id": 1,
+                            "line_profile": "LP-200M",
+                            "service_profile": "SP-FTTH-GOLD",
+                            "description": "Rina Optical",
+                            "initial_optical_raw": "status=online rx_dbm=-20.15 tx_dbm=2.30 temp_c=40.2 volt_v=3.30"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(prov_resp.status(), StatusCode::CREATED);
+        let prov_json: serde_json::Value =
+            serde_json::from_slice(&prov_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(prov_json["vendor"], "huawei");
+        assert_eq!(prov_json["status"], "succeeded");
+
+        // 4. Record traffic sample
+        let traf_resp = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!(
+                        "/api/v1/subscriptions/{sub_id}/diagnostics/traffic"
+                    ))
+                    .header(header::AUTHORIZATION, &noc_bearer)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "rx_mbps": "85.50", "tx_mbps": "24.10" }).to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(traf_resp.status(), StatusCode::CREATED);
+
+        // 5. CS in branch A opens One-Click Service Diagnostics panel -> 200 OK with optical + PPPoE + traffic
+        let cs_diag = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/subscriptions/{sub_id}/diagnostics"))
+                    .header(header::AUTHORIZATION, &cs_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(cs_diag.status(), StatusCode::OK);
+        let diag_json: serde_json::Value =
+            serde_json::from_slice(&cs_diag.into_body().collect().await.expect("b").to_bytes())
+                .expect("diag");
+        assert_eq!(diag_json["customer_name"], "Rina Optical");
+        assert_eq!(diag_json["optical"]["health"], "optimal");
+        assert_eq!(diag_json["optical"]["rx_power_dbm"], "-20.15");
+        assert_eq!(
+            diag_json["pppoe_session"]["username"],
+            "rina.pppoe@telcore.id"
+        );
+        assert_eq!(
+            diag_json["traffic_samples"].as_array().expect("arr").len(),
+            1
+        );
+        assert_eq!(
+            diag_json["recent_provisioning_logs"]
+                .as_array()
+                .expect("logs")
+                .len(),
+            1
+        );
+
+        // 6. Auditor scoped only to branch B gets 403 on branch A subscription diagnostics
+        let aud_b_diag = build_router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/v1/subscriptions/{sub_id}/diagnostics"))
+                    .header(header::AUTHORIZATION, &aud_b_bearer)
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_b_diag.status(), StatusCode::FORBIDDEN);
     }
 }

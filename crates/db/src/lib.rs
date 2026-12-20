@@ -51,6 +51,7 @@ pub use inventory::{
     WarehouseRecord,
 };
 pub mod network;
+pub mod olt;
 pub mod outbox;
 pub mod payments;
 pub mod procurement;
