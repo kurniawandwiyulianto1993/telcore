@@ -788,4 +788,153 @@ mod tests {
             "500000.0000"
         );
     }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn journal_reference_types_lookup_enforces_fk_and_supports_extensibility(pool: PgPool) {
+        // 1. All 17 active reference types must be seeded in journal_reference_types
+        let expected_codes = [
+            "invoice_issued",
+            "payment_received",
+            "deposit_applied",
+            "credit_note_approved",
+            "debit_note_approved",
+            "deferred_revenue_recognition",
+            "inventory_inbound",
+            "inventory_consumed",
+            "inventory_scrap",
+            "inventory_returned",
+            "cpe_replacement_penalty",
+            "inventory_opname_adjustment",
+            "manual_journal",
+            "ap_bill_recorded",
+            "ap_bill_paid",
+            "fixed_asset_acquired",
+            "fixed_asset_depreciation",
+        ];
+
+        let seeded_codes: Vec<String> =
+            sqlx::query_scalar("SELECT code FROM journal_reference_types ORDER BY code")
+                .fetch_all(&pool)
+                .await
+                .expect("query journal_reference_types");
+        for code in expected_codes {
+            assert!(
+                seeded_codes.iter().any(|c| c == code),
+                "missing seeded journal_reference_types code: {code}"
+            );
+        }
+
+        // 2. Old CHECK constraint must be dropped and FK constraint must exist
+        let check_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conname = 'journal_entries_reference_type_check')",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("check constraint lookup");
+        assert!(
+            !check_exists,
+            "journal_entries_reference_type_check must be replaced by FK"
+        );
+
+        let fk_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conname = 'journal_entries_reference_type_fkey' AND contype = 'f')",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("fk constraint lookup");
+        assert!(fk_exists, "journal_entries_reference_type_fkey must exist");
+
+        // 3. Valid registered reference_type succeeds
+        let mut ok_tx = pool.begin().await.expect("begin ok_tx");
+        let ok_je_id = Uuid::new_v4();
+        sqlx::query(
+            r#"
+            INSERT INTO journal_entries (
+                id, entry_number, entry_date, reference_type, reference_id,
+                currency, description, total_debit, total_credit, idempotency_key
+            )
+            VALUES ($1, 'JE-FK-OK-1', '2026-03-01', 'invoice_issued', $2, 'IDR', 'Valid ref type', 100.0000, 100.0000, 'fk-ok-1')
+            "#,
+        )
+        .bind(ok_je_id)
+        .bind(Uuid::new_v4())
+        .execute(&mut *ok_tx)
+        .await
+        .expect("valid reference_type must be accepted");
+        sqlx::query(
+            "INSERT INTO journal_entry_lines (journal_entry_id, account_code, debit, credit, memo) VALUES ($1, '1120', 100.0000, 0, 'dr'), ($1, '4110', 0, 100.0000, 'cr')",
+        )
+        .bind(ok_je_id)
+        .execute(&mut *ok_tx)
+        .await
+        .expect("lines");
+        ok_tx.commit().await.expect("commit valid je");
+
+        // 4. Unregistered reference_type is rejected by FK constraint
+        let bad_insert = sqlx::query(
+            r#"
+            INSERT INTO journal_entries (
+                id, entry_number, entry_date, reference_type, reference_id,
+                currency, description, total_debit, total_credit, idempotency_key
+            )
+            VALUES ($1, 'JE-FK-BAD-1', '2026-03-01', 'unregistered_future_type', $2, 'IDR', 'Invalid ref type', 100.0000, 100.0000, 'fk-bad-1')
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await;
+        assert!(
+            bad_insert.is_err(),
+            "unregistered reference_type must be rejected by FK"
+        );
+
+        // 5. Adding a new domain reference_type via INSERT ON CONFLICT DO NOTHING works without ALTER TABLE
+        sqlx::query(
+            r#"
+            INSERT INTO journal_reference_types (code, description)
+            VALUES ('partner_commission_settled', 'Settlement of reseller/partner commission')
+            ON CONFLICT (code) DO NOTHING
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .expect("insert new reference type");
+
+        let mut ext_tx = pool.begin().await.expect("begin ext_tx");
+        let ext_je_id = Uuid::new_v4();
+        sqlx::query(
+            r#"
+            INSERT INTO journal_entries (
+                id, entry_number, entry_date, reference_type, reference_id,
+                currency, description, total_debit, total_credit, idempotency_key
+            )
+            VALUES ($1, 'JE-FK-EXT-1', '2026-03-02', 'partner_commission_settled', $2, 'IDR', 'New ref type', 50.0000, 50.0000, 'fk-ext-1')
+            "#,
+        )
+        .bind(ext_je_id)
+        .bind(Uuid::new_v4())
+        .execute(&mut *ext_tx)
+        .await
+        .expect("newly inserted reference_type must be accepted");
+        sqlx::query(
+            "INSERT INTO journal_entry_lines (journal_entry_id, account_code, debit, credit, memo) VALUES ($1, '5220', 50.0000, 0, 'dr'), ($1, '2150', 0, 50.0000, 'cr')",
+        )
+        .bind(ext_je_id)
+        .execute(&mut *ext_tx)
+        .await
+        .expect("ext lines");
+        ext_tx.commit().await.expect("commit ext je");
+
+        // 6. ON DELETE RESTRICT prevents deleting referenced lookup row
+        let delete_referenced = sqlx::query(
+            "DELETE FROM journal_reference_types WHERE code = 'partner_commission_settled'",
+        )
+        .execute(&pool)
+        .await;
+        assert!(
+            delete_referenced.is_err(),
+            "ON DELETE RESTRICT must block deleting a referenced journal_reference_types row"
+        );
+    }
 }
