@@ -1,6 +1,7 @@
 pub mod accounting;
 pub mod analytics;
 pub mod auth;
+pub mod b2b_billing;
 pub mod billing;
 pub mod branch;
 pub mod catalog;
@@ -156,4 +157,14 @@ pub use platform_enterprise::{
     hash_public_api_key, normalize_entity_code, normalize_entity_npwp, sign_outbound_webhook,
     verify_outbound_webhook_signature, ApprovalEvaluation, ApprovalRequestStatus,
     ApprovalResourceType, ApprovalRuleStep, EntityKind, GeneratedApiKey, PlatformEnterpriseError,
+};
+
+pub use b2b_billing::{
+    apply_time_bounded_promo, calculate_partner_commission, calculate_quotation_totals,
+    convert_multi_currency_invoice, evaluate_churn_risk, match_bank_transactions_to_invoices,
+    parse_bank_statement_csv, parse_bank_statement_mt940, render_quotation_pdf,
+    split_bill_across_cost_centers, B2bBillingError, BankMatchSuggestion, ChurnRiskEvaluation,
+    ChurnRiskLevel, MultiCurrencyConversion, OpenInvoiceCandidate, ParsedBankTransaction,
+    PromoApplication, PromoRule, QuotationLineItem, QuotationPdfInput, QuotationTotals,
+    SplitAllocationResult, SplitAllocationSpec,
 };
