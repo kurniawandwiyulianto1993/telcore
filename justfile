@@ -73,6 +73,10 @@ check-no-float-money:
         exit 1; \
     fi
 
+# Jalankan E2E browser tests menggunakan Playwright melawan api-server + PostgreSQL riil
+test-e2e:
+    cd web && npm run test:e2e
+
 # Gerbang verifikasi penuh (wajib hijau sebelum PR / selesai issue)
 verify: fmt-check lint audit check-no-ignored-tests check-no-float-money check-sqlx-offline test test-web
     @echo "ALL CHECKS PASSED"
