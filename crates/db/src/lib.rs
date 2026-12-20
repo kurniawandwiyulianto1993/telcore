@@ -50,6 +50,7 @@ pub use inventory::{
     StockBalanceRecord, StockLedgerRecord, TransferStockInput, TransitionSerializedDeviceInput,
     WarehouseRecord,
 };
+pub mod monitoring_outage;
 pub mod network;
 pub mod olt;
 pub mod outbox;
