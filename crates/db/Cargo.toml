@@ -6,6 +6,10 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+test-util = []
+
 [dependencies]
 chrono.workspace = true
 rust_decimal.workspace = true
@@ -18,4 +22,5 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+telcore-db = { path = ".", features = ["test-util"] }
 tokio.workspace = true

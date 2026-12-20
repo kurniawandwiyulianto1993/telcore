@@ -9,8 +9,8 @@ pub mod oss;
 pub mod platform;
 pub mod ticketing;
 
-#[cfg(test)]
-pub(crate) mod test_fixtures;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_fixtures;
 
 // Backward-compatible module paths for downstream crates
 pub use billing::{adjustments_tax, catalog, dunning, payments};
