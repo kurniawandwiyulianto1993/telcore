@@ -1,3 +1,6 @@
+pub mod gl_ap_assets;
+pub use gl_ap_assets::*;
+
 use crate::BillingModel;
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};

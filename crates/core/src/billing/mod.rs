@@ -1,3 +1,7 @@
+pub mod b2b_finance;
+pub mod catalog;
+pub use b2b_finance::*;
+
 pub mod adjustment_tax;
 pub mod dunning;
 pub mod payment;
