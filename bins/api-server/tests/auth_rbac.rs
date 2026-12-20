@@ -844,3 +844,134 @@ async fn totp_2fa_login_challenge_recovery_oidc_sso_and_session_revocation_http(
         );
     }
 }
+
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn login_refresh_and_logout_manage_httponly_samesite_refresh_cookie(pool: PgPool) {
+    let pw = SecretString::new("StrongPass!2026").expect("secret");
+    let pw_hash = hash_password(&pw).expect("hash");
+    let _user = AuthRepo::create_user(
+        &pool,
+        CreateUserInput {
+            username: "cookie_user".to_string(),
+            email: "cookie_user@telcore.id".to_string(),
+            password_hash: pw_hash,
+            full_name: "Cookie Test User".to_string(),
+            role_slugs: vec!["auditor".to_string()],
+            branch_ids: vec![],
+            all_branches: true,
+        },
+    )
+    .await
+    .expect("create user");
+
+    let state = AppState::with_default_limiter(
+        Some(pool),
+        None,
+        test_metrics_handle(),
+        Some(test_jwt_service()),
+    )
+    .with_security(api_server::HttpSecurityConfig {
+        is_production: true,
+        ..Default::default()
+    });
+
+    // 1. Login returns HttpOnly; SameSite=Strict; Secure refresh cookie
+    let login_resp = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "identifier": "cookie_user",
+                        "password": "StrongPass!2026"
+                    })
+                    .to_string(),
+                ))
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(login_resp.status(), StatusCode::OK);
+    let set_cookie = login_resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .expect("Set-Cookie header on login")
+        .to_string();
+    assert!(set_cookie.starts_with("telcore_refresh_token="));
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Strict"));
+    assert!(set_cookie.contains("Secure"));
+    assert!(set_cookie.contains("Path=/api/v1/auth"));
+    let cookie_pair = set_cookie
+        .split(';')
+        .next()
+        .expect("cookie key=val")
+        .to_string();
+
+    // 2. Refresh succeeds with Cookie header and empty body, rotating Set-Cookie
+    let refresh_resp = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/refresh")
+                .header(header::COOKIE, &cookie_pair)
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(refresh_resp.status(), StatusCode::OK);
+    let rotated_cookie = refresh_resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .expect("rotated Set-Cookie header on refresh")
+        .to_string();
+    assert!(rotated_cookie.contains("HttpOnly"));
+    assert!(rotated_cookie.contains("SameSite=Strict"));
+    let rotated_pair = rotated_cookie
+        .split(';')
+        .next()
+        .expect("rotated cookie key=val")
+        .to_string();
+    assert_ne!(rotated_pair, cookie_pair);
+
+    let refreshed_tokens: TokenResponse = serde_json::from_slice(
+        &refresh_resp
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes(),
+    )
+    .expect("tokens");
+
+    // 3. Logout clears refresh cookie with Max-Age=0
+    let logout_resp = build_router(state)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/logout")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", refreshed_tokens.access_token),
+                )
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(logout_resp.status(), StatusCode::NO_CONTENT);
+    let clear_cookie = logout_resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .expect("clear Set-Cookie header on logout");
+    assert!(clear_cookie.starts_with("telcore_refresh_token="));
+    assert!(clear_cookie.contains("Max-Age=0"));
+    assert!(clear_cookie.contains("HttpOnly"));
+    assert!(clear_cookie.contains("SameSite=Strict"));
+}

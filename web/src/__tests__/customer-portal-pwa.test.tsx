@@ -7,8 +7,6 @@ import { App } from '../App';
 describe('Customer Self-Service Portal PWA (Issue #26)', () => {
   it('isolates customer navigation and supports connection status, VA/QRIS payment, ticketing, and package upgrade', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('telcore_access_token', 'portal-cust-token');
-    window.localStorage.setItem('telcore_refresh_token', 'portal-cust-refresh');
 
     const profile = {
       user_id: 'u-cust-alice',
@@ -151,7 +149,10 @@ describe('Customer Self-Service Portal PWA (Issue #26)', () => {
 
     render(
       <MemoryRouter initialEntries={['/']}>
-        <App fetchImpl={fetchMock as unknown as typeof fetch} />
+        <App
+          fetchImpl={fetchMock as unknown as typeof fetch}
+          initialAccessToken="portal-cust-token"
+        />
       </MemoryRouter>,
     );
 

@@ -19,6 +19,7 @@ import { TechnicianPwaPage } from './pages/TechnicianPwaPage';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
+  initialAccessToken?: string | null;
 }
 
 function HomeRedirect(): React.ReactElement {
@@ -40,9 +41,9 @@ function ProtectedShell(): React.ReactElement {
   return <Layout />;
 }
 
-export function App({ fetchImpl }: AppProps): React.ReactElement {
+export function App({ fetchImpl, initialAccessToken }: AppProps): React.ReactElement {
   return (
-    <AuthProvider fetchImpl={fetchImpl}>
+    <AuthProvider fetchImpl={fetchImpl} initialAccessToken={initialAccessToken}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<ProtectedShell />}>

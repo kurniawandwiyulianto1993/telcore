@@ -6,9 +6,6 @@ import { App } from '../App';
 
 describe('Auth refresh-token handler & Auditor RBAC conditional UI', () => {
   it('automatically refreshes expired access token on 401 and retries the original request', async () => {
-    window.localStorage.setItem('telcore_access_token', 'expired-access-token');
-    window.localStorage.setItem('telcore_refresh_token', 'valid-refresh-token');
-
     const fetchMock = vi
       .fn<typeof fetch>()
       // 1st call: protected endpoint rejects expired token with 401
@@ -41,20 +38,20 @@ describe('Auth refresh-token handler & Auditor RBAC conditional UI', () => {
         ),
       );
 
-    const client = new TelcoreApiClient({ fetchImpl: fetchMock });
+    const client = new TelcoreApiClient({
+      fetchImpl: fetchMock,
+      initialAccessToken: 'expired-access-token',
+    });
     const branches = await client.request<Array<{ code: string }>>('/api/v1/branches');
 
     expect(branches).toHaveLength(1);
     expect(branches[0].code).toBe('JKT');
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(window.localStorage.getItem('telcore_access_token')).toBe('fresh-access-token');
-    expect(window.localStorage.getItem('telcore_refresh_token')).toBe('rotated-refresh-token');
+    expect(client.getAccessToken()).toBe('fresh-access-token');
+    expect(window.localStorage.length).toBe(0);
   });
 
   it('renders strictly read-only UI for Auditor with zero mutation buttons across operational routes', async () => {
-    window.localStorage.setItem('telcore_access_token', 'auditor-token');
-    window.localStorage.setItem('telcore_refresh_token', 'auditor-refresh');
-
     const auditorProfile = {
       user_id: 'u-auditor',
       username: 'auditor_read',
@@ -172,7 +169,7 @@ describe('Auth refresh-token handler & Auditor RBAC conditional UI', () => {
     for (const route of routesToAudit) {
       const { unmount } = render(
         <MemoryRouter initialEntries={[route]}>
-          <App fetchImpl={fetchMock} />
+          <App fetchImpl={fetchMock} initialAccessToken="auditor-token" />
         </MemoryRouter>,
       );
 

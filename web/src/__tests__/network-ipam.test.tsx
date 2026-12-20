@@ -7,8 +7,6 @@ import { App } from '../App';
 describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
   it('allows NOC engineer to manage IPAM prefixes/allocations and POP -> OLT -> ODC -> ODP hierarchy', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('telcore_access_token', 'noc-token');
-    window.localStorage.setItem('telcore_refresh_token', 'noc-refresh');
 
     const state = {
       branches: [{ id: 'br-1', code: 'JKT', name: 'Jakarta Pusat', is_active: true }],
@@ -165,7 +163,7 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
 
     render(
       <MemoryRouter initialEntries={['/network']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="noc-token" />
       </MemoryRouter>,
     );
 
@@ -190,9 +188,6 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
   });
 
   it('renders read-only Network & IPAM page with zero mutation buttons for Auditor', async () => {
-    window.localStorage.setItem('telcore_access_token', 'auditor-token');
-    window.localStorage.setItem('telcore_refresh_token', 'auditor-refresh');
-
     const auditorProfile = {
       user_id: 'u-auditor',
       username: 'auditor_net',
@@ -218,7 +213,7 @@ describe('OSS Topology (POP -> OLT -> ODC -> ODP) & IPAM UI', () => {
 
     render(
       <MemoryRouter initialEntries={['/network']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="auditor-token" />
       </MemoryRouter>,
     );
 

@@ -1,6 +1,7 @@
 use axum::{
+    body::Bytes,
     extract::{Path, Query, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Extension, Json, Router,
@@ -71,6 +72,42 @@ pub struct TokenResponse {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RefreshRequest {
     pub refresh_token: String,
+}
+
+pub const REFRESH_TOKEN_COOKIE_NAME: &str = "telcore_refresh_token";
+
+fn build_refresh_cookie(value: &str, max_age_secs: i64, is_production: bool) -> String {
+    let secure = if is_production { "; Secure" } else { "" };
+    format!(
+        "{REFRESH_TOKEN_COOKIE_NAME}={value}; HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age={max_age_secs}{secure}"
+    )
+}
+
+fn build_clear_refresh_cookie(is_production: bool) -> String {
+    build_refresh_cookie("", 0, is_production)
+}
+
+fn attach_set_cookie(resp: &mut Response, cookie: String) {
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().append(header::SET_COOKIE, val);
+    }
+}
+
+fn extract_refresh_cookie(headers: &HeaderMap) -> Option<String> {
+    for raw in headers.get_all(header::COOKIE).iter() {
+        let Ok(cookie_header) = raw.to_str() else {
+            continue;
+        };
+        for pair in cookie_header.split(';') {
+            let trimmed = pair.trim();
+            if let Some(val) = trimmed.strip_prefix(&format!("{REFRESH_TOKEN_COOKIE_NAME}=")) {
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -226,7 +263,7 @@ pub(crate) async fn login_handler(
     };
 
     let mfa_enrollment_required = requires_mandatory_2fa(&auth_ctx.roles);
-    (
+    let mut resp = (
         StatusCode::OK,
         Json(TokenResponse {
             token_type: "Bearer".to_string(),
@@ -236,7 +273,16 @@ pub(crate) async fn login_handler(
             mfa_enrollment_required,
         }),
     )
-        .into_response()
+        .into_response();
+    attach_set_cookie(
+        &mut resp,
+        build_refresh_cookie(
+            refresh_raw.expose_secret(),
+            REFRESH_TOKEN_TTL_DAYS * 86_400,
+            state.security.is_production,
+        ),
+    );
+    resp
 }
 
 #[utoipa::path(
@@ -251,7 +297,8 @@ pub(crate) async fn login_handler(
 )]
 pub(crate) async fn refresh_handler(
     State(state): State<AppState>,
-    Json(payload): Json<RefreshRequest>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -262,7 +309,20 @@ pub(crate) async fn refresh_handler(
         Err(resp) => return resp,
     };
 
-    let old_secret = match SecretString::new(payload.refresh_token) {
+    let raw_refresh = match extract_refresh_cookie(&headers) {
+        Some(cookie_token) => cookie_token,
+        None => {
+            if body.is_empty() {
+                return error_response(StatusCode::UNAUTHORIZED, "missing refresh token");
+            }
+            match serde_json::from_slice::<RefreshRequest>(&body) {
+                Ok(payload) => payload.refresh_token,
+                Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid refresh token"),
+            }
+        }
+    };
+
+    let old_secret = match SecretString::new(raw_refresh) {
         Ok(s) => s,
         Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid refresh token"),
     };
@@ -293,7 +353,7 @@ pub(crate) async fn refresh_handler(
                     )
                 }
             };
-            (
+            let mut resp = (
                 StatusCode::OK,
                 Json(TokenResponse {
                     token_type: "Bearer".to_string(),
@@ -303,7 +363,16 @@ pub(crate) async fn refresh_handler(
                     mfa_enrollment_required: false,
                 }),
             )
-                .into_response()
+                .into_response();
+            attach_set_cookie(
+                &mut resp,
+                build_refresh_cookie(
+                    new_raw.expose_secret(),
+                    REFRESH_TOKEN_TTL_DAYS * 86_400,
+                    state.security.is_production,
+                ),
+            );
+            resp
         }
         Ok(RefreshRotationOutcome::TokenReuseDetected { family_id, user_id }) => {
             tracing::warn!(
@@ -311,13 +380,24 @@ pub(crate) async fn refresh_handler(
                 %user_id,
                 "refresh token reuse detected; revoked entire session chain"
             );
-            error_response(
+            let mut resp = error_response(
                 StatusCode::UNAUTHORIZED,
                 "refresh token reuse detected; session revoked",
-            )
+            );
+            attach_set_cookie(
+                &mut resp,
+                build_clear_refresh_cookie(state.security.is_production),
+            );
+            resp
         }
         Ok(RefreshRotationOutcome::InvalidOrExpired) => {
-            error_response(StatusCode::UNAUTHORIZED, "invalid or expired refresh token")
+            let mut resp =
+                error_response(StatusCode::UNAUTHORIZED, "invalid or expired refresh token");
+            attach_set_cookie(
+                &mut resp,
+                build_clear_refresh_cookie(state.security.is_production),
+            );
+            resp
         }
         Err(err) => map_db_error(err),
     }
@@ -375,7 +455,14 @@ pub(crate) async fn logout_handler(
     };
 
     match AuthRepo::revoke_session(pool, auth_ctx.session_id, "user_logout").await {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => {
+            let mut resp = StatusCode::NO_CONTENT.into_response();
+            attach_set_cookie(
+                &mut resp,
+                build_clear_refresh_cookie(state.security.is_production),
+            );
+            resp
+        }
         Err(err) => map_db_error(err),
     }
 }
