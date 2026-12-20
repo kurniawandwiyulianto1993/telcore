@@ -11,6 +11,7 @@ pub mod field_service;
 pub mod inventory;
 pub mod money;
 pub mod network;
+pub mod olt;
 pub mod outbox;
 pub mod procurement;
 pub mod radius;
@@ -110,3 +111,9 @@ pub use ticketing::{
     UrgencyLevel,
 };
 pub use trace::{IdempotencyKey, TraceError, TraceId, TRACE_ID_HEADER};
+
+pub use olt::{
+    adapter_for_vendor, classify_optical_health, CDataOltAdapter, HuaweiOltAdapter, OltError,
+    OltVendor, OltVendorAdapter, OntOperStatus, OntOpticalHealth, OntOpticalStatus,
+    OntProvisionCommandPlan, OntProvisionRequest, UnconfiguredOnt, ZteOltAdapter,
+};
