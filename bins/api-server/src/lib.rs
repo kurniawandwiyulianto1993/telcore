@@ -1,5 +1,6 @@
 mod accounting;
 mod accounting_hr;
+pub mod admin_cli;
 mod analytics;
 mod auth;
 mod b2b_billing;
@@ -489,6 +490,10 @@ mod tests {
             "deploy/systemd/telcore-api-server.service",
             "deploy/systemd/telcore-billing-worker.service",
             "deploy/systemd/telcore-network-worker.service",
+            "deploy/observability/prometheus.yml",
+            "deploy/observability/alerts.yml",
+            "deploy/observability/grafana-telcore-dashboard.json",
+            "docs/RUNBOOK.md",
         ];
 
         for rel in required_files {
