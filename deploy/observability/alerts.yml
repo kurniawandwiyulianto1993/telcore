@@ -1,0 +1,60 @@
+groups:
+  - name: telcore_http_and_slo
+    rules:
+      - alert: TelcoreHighHttp5xxRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          service: api-server
+        annotations:
+          summary: "Tingkat error HTTP 5xx Telcore tinggi (> 5%)"
+          description: "Rasio response 5xx pada api-server melebihi 5% selama 5 menit terakhir."
+
+      - alert: TelcoreHighHttpP95Latency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          service: api-server
+        annotations:
+          summary: "Latensi p95 API Telcore tinggi (> 500ms)"
+          description: "Latensi p95 HTTP request pada api-server melebihi 500ms selama 10 menit."
+
+  - name: telcore_outbox_and_radius
+    rules:
+      - alert: TelcoreOutboxBacklogHigh
+        expr: telcore_outbox_pending_events > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: api-server
+        annotations:
+          summary: "Backlog Transactional Outbox menumpuk (> 100 event)"
+          description: "Periksa konektivitas NATS JetStream dan log outbox_dispatcher."
+
+      - alert: TelcoreOutboxDeadLetterDetected
+        expr: increase(telcore_outbox_dead_letter_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: api-server
+        annotations:
+          summary: "Event Outbox masuk Dead-Letter Queue (DLQ)"
+          description: "Ada event outbox yang gagal dikirim setelah retry habis. Periksa /api/v1/admin/outbox/dlq."
+
+      - alert: TelcoreRadiusSyncFailures
+        expr: increase(telcore_radius_sync_errors_total[5m]) > 3
+        for: 2m
+        labels:
+          severity: critical
+          service: network-worker
+        annotations:
+          summary: "Kegagalan sinkronisasi FreeRADIUS terdeteksi"
+          description: "network-worker mengalami lebih dari 3 kegagalan sinkronisasi ke database FreeRADIUS dalam 5 menit."

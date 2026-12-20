@@ -1,0 +1,70 @@
+{
+  "title": "Telcore ISP BSS/OSS/ERP Overview",
+  "uid": "telcore-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "tags": ["telcore", "isp", "bss", "oss"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP Request Rate by Status",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(http_requests_total[5m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP p95 Latency (s)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Transactional Outbox Pending Events",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "telcore_outbox_pending_events",
+          "legendFormat": "pending"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Outbox Dead-Letter Events (15m)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        {
+          "expr": "increase(telcore_outbox_dead_letter_total[15m])",
+          "legendFormat": "dlq"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "FreeRADIUS Sync Errors (5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 8 },
+      "targets": [
+        {
+          "expr": "increase(telcore_radius_sync_errors_total[5m])",
+          "legendFormat": "sync_errors"
+        }
+      ]
+    }
+  ]
+}
