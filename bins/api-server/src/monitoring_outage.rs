@@ -233,3 +233,46 @@ pub(crate) async fn close_parent_incident_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn public_router() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route(
+            "/api/v1/webhooks/monitoring/zabbix",
+            post(zabbix_webhook_handler),
+        )
+        .route(
+            "/api/v1/webhooks/monitoring/prometheus",
+            post(prometheus_webhook_handler),
+        )
+}
+
+pub(crate) fn protected_router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/monitoring/alerts",
+            require_permission(
+                get(list_monitoring_alerts_handler),
+                state,
+                "monitoring:read",
+            ),
+        )
+        .route(
+            "/api/v1/monitoring/impact",
+            require_permission(get(get_topology_impact_handler), state, "monitoring:read"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/children",
+            require_permission(post(link_child_tickets_handler), state, "ticketing:write"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/close-parent",
+            require_permission(
+                post(close_parent_incident_handler),
+                state,
+                "ticketing:write",
+            ),
+        )
+}

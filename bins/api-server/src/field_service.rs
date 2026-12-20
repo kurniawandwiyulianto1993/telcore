@@ -1,13 +1,13 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use telcore_core::{AuthContext, WorkOrderKind, TRACE_ID_HEADER};
+use telcore_core::{AuthContext, TraceId, WorkOrderKind};
 use telcore_db::field_service::{
     accept_work_order, checkin_work_order, complete_incident_ont_replacement,
     complete_psb_work_order, create_work_order, list_work_orders, CheckinWorkOrderInput,
@@ -62,16 +62,6 @@ pub(crate) struct CompleteReplacementBody {
     #[serde(default)]
     pub installation_photo_keys: Vec<String>,
     pub notes: Option<String>,
-}
-
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
 }
 
 fn is_field_technician_scoped(auth: &AuthContext) -> bool {
@@ -172,7 +162,7 @@ pub(crate) async fn checkin_work_order_handler(
 pub(crate) async fn complete_psb_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(wo_id): Path<Uuid>,
     Json(body): Json<CompletePsbBody>,
 ) -> Response {
@@ -191,7 +181,7 @@ pub(crate) async fn complete_psb_work_order_handler(
         baa_signature_data: body.baa_signature_data,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match complete_psb_work_order(pool, wo_id, input).await {
         Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
@@ -202,7 +192,7 @@ pub(crate) async fn complete_psb_work_order_handler(
 pub(crate) async fn complete_replacement_work_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(wo_id): Path<Uuid>,
     Json(body): Json<CompleteReplacementBody>,
 ) -> Response {
@@ -218,10 +208,58 @@ pub(crate) async fn complete_replacement_work_order_handler(
         installation_photo_keys: body.installation_photo_keys,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match complete_incident_ont_replacement(pool, wo_id, input).await {
         Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/field-service/work-orders",
+            require_permission(get(list_work_orders_handler), state, "field_service:read").merge(
+                require_permission(
+                    post(create_work_order_handler),
+                    state,
+                    "field_service:write",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/accept",
+            require_permission(
+                post(accept_work_order_handler),
+                state,
+                "field_service:write",
+            ),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/checkin",
+            require_permission(
+                post(checkin_work_order_handler),
+                state,
+                "field_service:write",
+            ),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/complete-psb",
+            require_permission(
+                post(complete_psb_work_order_handler),
+                state,
+                "field_service:write",
+            ),
+        )
+        .route(
+            "/api/v1/field-service/work-orders/{id}/complete-replacement",
+            require_permission(
+                post(complete_replacement_work_order_handler),
+                state,
+                "field_service:write",
+            ),
+        )
 }

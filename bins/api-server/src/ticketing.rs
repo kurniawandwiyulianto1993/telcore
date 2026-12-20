@@ -1,14 +1,13 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use telcore_core::{
-    AuthContext, CommentVisibility, ImpactLevel, TicketStatus, TicketType, UrgencyLevel,
-    TRACE_ID_HEADER,
+    AuthContext, CommentVisibility, ImpactLevel, TicketStatus, TicketType, TraceId, UrgencyLevel,
 };
 use telcore_db::ticketing::{
     add_ticket_attachment, add_ticket_comment, create_ticket, evaluate_and_record_ticket_sla,
@@ -80,16 +79,6 @@ pub(crate) struct AddAttachmentBody {
     pub content_type: String,
     pub storage_key: String,
     pub size_bytes: i64,
-}
-
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
 }
 
 pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> Response {
@@ -222,7 +211,7 @@ pub(crate) async fn transition_ticket_handler(
 
 pub(crate) async fn evaluate_ticket_sla_handler(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(ticket_id): Path<Uuid>,
     Query(q): Query<SlaEvalQuery>,
 ) -> Response {
@@ -230,7 +219,7 @@ pub(crate) async fn evaluate_ticket_sla_handler(
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let trace_id = extract_trace_id(&headers);
+    let trace_id = trace_id.as_str().to_string();
     match evaluate_and_record_ticket_sla(pool, ticket_id, q.as_of, &trace_id).await {
         Ok(eval) => (StatusCode::OK, Json(eval)).into_response(),
         Err(err) => map_db_error(err),
@@ -256,7 +245,7 @@ pub(crate) async fn list_ticket_comments_handler(
 pub(crate) async fn add_ticket_comment_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(ticket_id): Path<Uuid>,
     Json(body): Json<AddCommentBody>,
 ) -> Response {
@@ -268,7 +257,7 @@ pub(crate) async fn add_ticket_comment_handler(
         visibility: body.visibility,
         body: body.body,
         author_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match add_ticket_comment(pool, ticket_id, input).await {
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
@@ -312,4 +301,57 @@ pub(crate) async fn add_ticket_attachment_handler(
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/ticketing/sla-policies",
+            require_permission(get(list_sla_policies_handler), state, "ticketing:read").merge(
+                require_permission(post(upsert_sla_policy_handler), state, "ticketing:write"),
+            ),
+        )
+        .route(
+            "/api/v1/ticketing/sla-holidays",
+            require_permission(post(upsert_sla_holiday_handler), state, "ticketing:write"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets",
+            require_permission(get(list_tickets_handler), state, "ticketing:read").merge(
+                require_permission(post(create_ticket_handler), state, "ticketing:write"),
+            ),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}",
+            require_permission(get(get_ticket_handler), state, "ticketing:read"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/transition",
+            require_permission(post(transition_ticket_handler), state, "ticketing:write"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/sla",
+            require_permission(get(evaluate_ticket_sla_handler), state, "ticketing:read"),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/comments",
+            require_permission(get(list_ticket_comments_handler), state, "ticketing:read").merge(
+                require_permission(post(add_ticket_comment_handler), state, "ticketing:write"),
+            ),
+        )
+        .route(
+            "/api/v1/ticketing/tickets/{id}/attachments",
+            require_permission(
+                get(list_ticket_attachments_handler),
+                state,
+                "ticketing:read",
+            )
+            .merge(require_permission(
+                post(add_ticket_attachment_handler),
+                state,
+                "ticketing:write",
+            )),
+        )
 }

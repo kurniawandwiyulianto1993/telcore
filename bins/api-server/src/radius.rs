@@ -145,3 +145,27 @@ pub(crate) async fn get_radius_usage_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/radius/accounts",
+            require_permission(get(list_radius_accounts_handler), state, "radius:read").merge(
+                require_permission(post(upsert_radius_account_handler), state, "radius:write"),
+            ),
+        )
+        .route(
+            "/api/v1/radius/accounts/{subscription_id}/sync",
+            require_permission(post(sync_radius_account_handler), state, "radius:write"),
+        )
+        .route(
+            "/api/v1/radius/sessions",
+            require_permission(get(list_radius_sessions_handler), state, "radius:read"),
+        )
+        .route(
+            "/api/v1/radius/usage/{username}",
+            require_permission(get(get_radius_usage_handler), state, "radius:read"),
+        )
+}

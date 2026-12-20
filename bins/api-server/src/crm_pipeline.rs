@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
 use telcore_core::{
-    encode_base64, AuthContext, ServiceChangeEffectiveMode, ServiceChangeType, TRACE_ID_HEADER,
+    encode_base64, AuthContext, ServiceChangeEffectiveMode, ServiceChangeType, TraceId,
 };
 use telcore_db::crm_pipeline::{
     calculate_subscription_early_termination, check_odp_coverage, convert_lead_to_subscription,
@@ -82,16 +82,6 @@ pub(crate) struct GenerateBaaBody {
     pub lock_in_months: Option<i32>,
 }
 
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
-}
-
 pub(crate) async fn check_odp_coverage_handler(
     State(state): State<AppState>,
     Query(q): Query<OdpCoverageQuery>,
@@ -155,14 +145,14 @@ pub(crate) async fn convert_lead_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ConvertLeadBody>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let request_id = extract_trace_id(&headers);
+    let request_id = trace_id.as_str().to_string();
     match convert_lead_to_subscription(
         pool,
         id,
@@ -200,14 +190,14 @@ pub(crate) async fn list_service_changes_handler(
 pub(crate) async fn submit_service_change_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<SubmitServiceChangeBody>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let request_id = extract_trace_id(&headers);
+    let request_id = trace_id.as_str().to_string();
     match submit_service_change(
         pool,
         SubmitServiceChangeInput {
@@ -269,13 +259,14 @@ pub(crate) async fn generate_baa_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<GenerateBaaBody>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let request_id = extract_trace_id(&headers);
+    let request_id = trace_id.as_str().to_string();
     let wants_pdf = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -318,4 +309,52 @@ pub(crate) async fn generate_baa_handler(
         }
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/crm/coverage/odp",
+            require_permission(get(check_odp_coverage_handler), state, "crm_lead:read"),
+        )
+        .route(
+            "/api/v1/crm/leads",
+            require_permission(get(list_leads_handler), state, "crm_lead:read").merge(
+                require_permission(post(create_lead_handler), state, "crm_lead:write"),
+            ),
+        )
+        .route(
+            "/api/v1/crm/leads/{id}/transition",
+            require_permission(post(transition_lead_handler), state, "crm_lead:write"),
+        )
+        .route(
+            "/api/v1/crm/leads/{id}/convert",
+            require_permission(post(convert_lead_handler), state, "crm_lead:write"),
+        )
+        .route(
+            "/api/v1/crm/service-changes",
+            require_permission(get(list_service_changes_handler), state, "crm_lead:read").merge(
+                require_permission(
+                    post(submit_service_change_handler),
+                    state,
+                    "crm_service_change:write",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/crm/subscriptions/{subscription_id}/early-termination-penalty",
+            require_permission(
+                get(early_termination_penalty_handler),
+                state,
+                "crm_lead:read",
+            ),
+        )
+        .route(
+            "/api/v1/crm/baa",
+            require_permission(get(list_baa_handler), state, "crm_lead:read").merge(
+                require_permission(post(generate_baa_handler), state, "crm_baa:write"),
+            ),
+        )
 }

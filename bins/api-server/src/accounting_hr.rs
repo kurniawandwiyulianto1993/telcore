@@ -397,3 +397,69 @@ pub(crate) async fn get_payroll_recap_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/accounting/manual-journals",
+            require_permission(post(post_manual_journal_handler), state, "accounting:write"),
+        )
+        .route(
+            "/api/v1/accounting/periods/close",
+            require_permission(
+                post(close_accounting_period_handler),
+                state,
+                "accounting:write",
+            ),
+        )
+        .route(
+            "/api/v1/accounting/financial-statements",
+            require_permission(
+                get(get_financial_statements_handler),
+                state,
+                "accounting:read",
+            ),
+        )
+        .route(
+            "/api/v1/accounting/ap-bills",
+            require_permission(post(create_ap_bill_handler), state, "accounting:write"),
+        )
+        .route(
+            "/api/v1/accounting/ap-bills/{id}/pay",
+            require_permission(post(pay_ap_bill_handler), state, "accounting:write"),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets",
+            require_permission(
+                post(register_fixed_asset_handler),
+                state,
+                "accounting:write",
+            ),
+        )
+        .route(
+            "/api/v1/accounting/fixed-assets/depreciate",
+            require_permission(
+                post(run_monthly_depreciation_handler),
+                state,
+                "accounting:write",
+            ),
+        )
+        .route(
+            "/api/v1/hr/employees",
+            require_permission(post(create_employee_handler), state, "hr:write"),
+        )
+        .route(
+            "/api/v1/hr/shifts",
+            require_permission(post(schedule_employee_shift_handler), state, "hr:write"),
+        )
+        .route(
+            "/api/v1/hr/attendances",
+            require_permission(post(record_employee_attendance_handler), state, "hr:write"),
+        )
+        .route(
+            "/api/v1/hr/payroll-recap",
+            require_permission(get(get_payroll_recap_handler), state, "hr:read"),
+        )
+}

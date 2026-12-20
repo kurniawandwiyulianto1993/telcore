@@ -527,3 +527,109 @@ pub(crate) async fn public_api_status_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn public_router() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/public/v1/openapi.json", get(public_openapi_handler))
+        .route("/api/public/v1/status", get(public_api_status_handler))
+}
+
+pub(crate) fn protected_router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/platform/entities",
+            require_permission(get(list_legal_entities_handler), state, "platform:read").merge(
+                require_permission(post(create_legal_entity_handler), state, "platform:write"),
+            ),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/branches",
+            require_permission(
+                post(assign_branch_to_entity_handler),
+                state,
+                "platform:write",
+            ),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/invoice-number",
+            require_permission(
+                post(allocate_entity_invoice_number_handler),
+                state,
+                "platform:write",
+            ),
+        )
+        .route(
+            "/api/v1/platform/entities/{id}/tax-report",
+            require_permission(get(entity_tax_report_handler), state, "platform:read"),
+        )
+        .route(
+            "/api/v1/platform/approval-workflows",
+            require_permission(get(list_approval_workflows_handler), state, "platform:read").merge(
+                require_permission(
+                    post(create_approval_workflow_handler),
+                    state,
+                    "platform:write",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/platform/approval-requests",
+            require_permission(
+                post(submit_approval_request_handler),
+                state,
+                "platform:write",
+            ),
+        )
+        .route(
+            "/api/v1/platform/approval-requests/{id}/decide",
+            require_permission(
+                post(decide_approval_request_handler),
+                state,
+                "platform:write",
+            ),
+        )
+        .route(
+            "/api/v1/platform/api-keys",
+            require_permission(post(create_public_api_key_handler), state, "platform:write"),
+        )
+        .route(
+            "/api/v1/platform/api-keys/{id}/revoke",
+            require_permission(post(revoke_public_api_key_handler), state, "platform:write"),
+        )
+        .route(
+            "/api/v1/platform/webhooks",
+            require_permission(
+                get(list_webhook_subscriptions_handler),
+                state,
+                "platform:read",
+            )
+            .merge(require_permission(
+                post(create_webhook_subscription_handler),
+                state,
+                "platform:write",
+            )),
+        )
+        .route(
+            "/api/v1/platform/webhooks/dispatch-event",
+            require_permission(
+                post(dispatch_webhook_event_handler),
+                state,
+                "platform:write",
+            ),
+        )
+        .route(
+            "/api/v1/platform/webhooks/{id}/deliveries",
+            require_permission(get(list_webhook_deliveries_handler), state, "platform:read"),
+        )
+        .route(
+            "/api/v1/platform/webhooks/deliveries/{id}/attempt",
+            require_permission(
+                post(record_webhook_delivery_attempt_handler),
+                state,
+                "platform:write",
+            ),
+        )
+}

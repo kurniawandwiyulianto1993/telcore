@@ -1,0 +1,473 @@
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Extension, Json, Router,
+};
+use chrono::{Duration, Utc};
+use serde::{Deserialize, Serialize};
+use telcore_core::{
+    generate_refresh_token, hash_refresh_token, requires_mandatory_2fa, verify_password,
+    AuthContext, RateLimitDecision, SecretString, TraceId,
+};
+use telcore_db::{
+    audit::{AuditLogFilter, AuditRepo, NewAuditLog},
+    auth::{AuthRepo, RefreshRotationOutcome},
+    outbox::OutboxRepo,
+};
+use uuid::Uuid;
+
+use crate::{
+    error_response, map_db_error, mfa_sso, rbac::require_permission, require_db, require_jwt,
+    AppState, REFRESH_TOKEN_TTL_DAYS,
+};
+
+pub(crate) fn public_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/auth/login", post(login_handler))
+        .route("/api/v1/auth/refresh", post(refresh_handler))
+}
+
+pub(crate) fn protected_router(state: &AppState) -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/auth/me", get(me_handler))
+        .route("/api/v1/auth/logout", post(logout_handler))
+        .route(
+            "/api/v1/auth/users/{id}/force-logout",
+            require_permission(post(force_logout_handler), state, "session:revoke"),
+        )
+        .route(
+            "/api/v1/audit-logs",
+            require_permission(get(list_audit_logs_handler), state, "audit:read"),
+        )
+        .route(
+            "/api/v1/admin/outbox/dlq",
+            require_permission(get(list_outbox_dlq_handler), state, "outbox:read"),
+        )
+        .route(
+            "/api/v1/admin/outbox/dlq/{id}/requeue",
+            require_permission(post(requeue_outbox_dlq_handler), state, "outbox:requeue"),
+        )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub identifier: String,
+    pub password: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TokenResponse {
+    pub token_type: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: i64,
+    #[serde(default)]
+    pub mfa_enrollment_required: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ForceLogoutResponse {
+    revoked_sessions: u64,
+}
+
+async fn login_handler(
+    State(state): State<AppState>,
+    Extension(trace_id): Extension<TraceId>,
+    Json(payload): Json<LoginRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let jwt = match require_jwt(&state) {
+        Ok(j) => j,
+        Err(resp) => return resp,
+    };
+
+    let rate_key = payload.identifier.trim().to_ascii_lowercase();
+    let now = Utc::now();
+
+    {
+        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if let RateLimitDecision::Limited {
+            retry_after_seconds,
+        } = limiter.check(&rate_key, now)
+        {
+            let mut resp = error_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too many failed login attempts; try again later",
+            );
+            if let Ok(val) = HeaderValue::from_str(&retry_after_seconds.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+            return resp;
+        }
+    }
+
+    let password_secret = match SecretString::new(payload.password) {
+        Ok(s) => s,
+        Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid credentials"),
+    };
+
+    let user = match AuthRepo::find_by_identifier(pool, &payload.identifier).await {
+        Ok(Some(u)) if u.is_active => u,
+        Ok(_) => {
+            let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
+            limiter.record_failure(&rate_key, now);
+            return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+        }
+        Err(err) => return map_db_error(err),
+    };
+
+    let verified = verify_password(&password_secret, &user.password_hash).unwrap_or(false);
+    if !verified {
+        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
+        limiter.record_failure(&rate_key, now);
+        return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+    }
+
+    {
+        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
+        limiter.record_success(&rate_key);
+    }
+
+    let totp_enabled = match telcore_db::mfa_sso::is_totp_enabled(pool, user.id).await {
+        Ok(v) => v,
+        Err(err) => return map_db_error(err),
+    };
+    if totp_enabled {
+        let challenge_token = match jwt.issue_mfa_challenge_token(user.id, now) {
+            Ok(t) => t,
+            Err(_) => {
+                return error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "failed to issue mfa challenge token",
+                )
+            }
+        };
+        let _ = AuditRepo::append(
+            pool,
+            NewAuditLog {
+                actor_id: Some(user.id),
+                actor_username: Some(user.username.clone()),
+                branch_id: None,
+                action: "auth.login_mfa_challenge".to_string(),
+                resource_type: "user_mfa_totp".to_string(),
+                resource_id: user.id.to_string(),
+                ip_address: None,
+                request_id: trace_id.as_str().to_string(),
+                before_payload: None,
+                after_payload: Some(serde_json::json!({ "mfa_required": true })),
+            },
+        )
+        .await;
+        return (
+            StatusCode::OK,
+            Json(mfa_sso::MfaChallengeResponse {
+                mfa_required: true,
+                mfa_challenge_token: challenge_token,
+                expires_in: 300,
+            }),
+        )
+            .into_response();
+    }
+
+    let refresh_raw = generate_refresh_token();
+    let refresh_hash = hash_refresh_token(&refresh_raw);
+    let refresh_expires_at = now + Duration::days(REFRESH_TOKEN_TTL_DAYS);
+
+    let session = match AuthRepo::create_session(
+        pool,
+        user.id,
+        &refresh_hash,
+        refresh_expires_at,
+        None,
+        None,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(err) => return map_db_error(err),
+    };
+
+    let auth_ctx = match AuthRepo::load_auth_context(pool, user.id, session.session_id).await {
+        Ok(Some(ctx)) => ctx,
+        Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
+        Err(err) => return map_db_error(err),
+    };
+
+    let access_token = match jwt.issue_access_token(&auth_ctx, now) {
+        Ok(t) => t,
+        Err(_) => {
+            return error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to issue access token",
+            )
+        }
+    };
+
+    let mfa_enrollment_required = requires_mandatory_2fa(&auth_ctx.roles);
+    (
+        StatusCode::OK,
+        Json(TokenResponse {
+            token_type: "Bearer".to_string(),
+            access_token,
+            refresh_token: refresh_raw.expose_secret().to_string(),
+            expires_in: jwt.ttl_seconds(),
+            mfa_enrollment_required,
+        }),
+    )
+        .into_response()
+}
+
+async fn refresh_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<RefreshRequest>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    let jwt = match require_jwt(&state) {
+        Ok(j) => j,
+        Err(resp) => return resp,
+    };
+
+    let old_secret = match SecretString::new(payload.refresh_token) {
+        Ok(s) => s,
+        Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid refresh token"),
+    };
+
+    let now = Utc::now();
+    let old_hash = hash_refresh_token(&old_secret);
+    let new_raw = generate_refresh_token();
+    let new_hash = hash_refresh_token(&new_raw);
+    let new_expires_at = now + Duration::days(REFRESH_TOKEN_TTL_DAYS);
+
+    match AuthRepo::rotate_refresh_token(pool, &old_hash, &new_hash, new_expires_at).await {
+        Ok(RefreshRotationOutcome::Rotated {
+            session_id,
+            user_id,
+            ..
+        }) => {
+            let auth_ctx = match AuthRepo::load_auth_context(pool, user_id, session_id).await {
+                Ok(Some(ctx)) => ctx,
+                Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
+                Err(err) => return map_db_error(err),
+            };
+            let access_token = match jwt.issue_access_token(&auth_ctx, now) {
+                Ok(t) => t,
+                Err(_) => {
+                    return error_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "failed to issue access token",
+                    )
+                }
+            };
+            (
+                StatusCode::OK,
+                Json(TokenResponse {
+                    token_type: "Bearer".to_string(),
+                    access_token,
+                    refresh_token: new_raw.expose_secret().to_string(),
+                    expires_in: jwt.ttl_seconds(),
+                    mfa_enrollment_required: false,
+                }),
+            )
+                .into_response()
+        }
+        Ok(RefreshRotationOutcome::TokenReuseDetected { family_id, user_id }) => {
+            tracing::warn!(
+                %family_id,
+                %user_id,
+                "refresh token reuse detected; revoked entire session chain"
+            );
+            error_response(
+                StatusCode::UNAUTHORIZED,
+                "refresh token reuse detected; session revoked",
+            )
+        }
+        Ok(RefreshRotationOutcome::InvalidOrExpired) => {
+            error_response(StatusCode::UNAUTHORIZED, "invalid or expired refresh token")
+        }
+        Err(err) => map_db_error(err),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthProfileResponse {
+    pub user_id: Uuid,
+    pub username: String,
+    pub roles: Vec<String>,
+    pub permissions: Vec<String>,
+    pub branch_ids: Vec<Uuid>,
+    pub all_branches: bool,
+}
+
+async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl IntoResponse {
+    let profile = AuthProfileResponse {
+        user_id: auth.user_id,
+        username: auth.username,
+        roles: auth.roles,
+        permissions: auth.permissions.into_iter().collect(),
+        branch_ids: auth.branch_ids,
+        all_branches: auth.all_branches,
+    };
+    (StatusCode::OK, Json(profile))
+}
+
+async fn logout_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AuthRepo::revoke_session(pool, auth_ctx.session_id, "user_logout").await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn force_logout_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(user_id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AuthRepo::force_logout_user(pool, user_id, "admin_force_logout").await {
+        Ok(revoked_sessions) => {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: Some(auth_ctx.user_id),
+                    actor_username: Some(auth_ctx.username),
+                    branch_id: None,
+                    action: "auth.force_logout".to_string(),
+                    resource_type: "user_session".to_string(),
+                    resource_id: user_id.to_string(),
+                    ip_address: None,
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: None,
+                    after_payload: Some(serde_json::json!({
+                        "target_user_id": user_id,
+                        "revoked_sessions": revoked_sessions,
+                    })),
+                },
+            )
+            .await;
+
+            (
+                StatusCode::OK,
+                Json(ForceLogoutResponse { revoked_sessions }),
+            )
+                .into_response()
+        }
+        Err(err) => map_db_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditLogQuery {
+    pub request_id: Option<String>,
+    pub resource_type: Option<String>,
+    pub limit: Option<i64>,
+}
+
+async fn list_audit_logs_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Query(query): Query<AuditLogQuery>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match AuditRepo::list(
+        pool,
+        AuditLogFilter {
+            request_id: query.request_id,
+            resource_type: query.resource_type,
+            branch_id: None,
+            limit: query.limit.unwrap_or(50),
+        },
+    )
+    .await
+    {
+        Ok(mut rows) => {
+            if !auth_ctx.all_branches {
+                rows.retain(|row| {
+                    row.branch_id
+                        .map(|bid| auth_ctx.can_access_branch(bid))
+                        .unwrap_or(false)
+                });
+            }
+            (StatusCode::OK, Json(rows)).into_response()
+        }
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match OutboxRepo::list_dlq(pool, 100).await {
+        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
+        Err(err) => map_db_error(err),
+    }
+}
+
+async fn requeue_outbox_dlq_handler(
+    State(state): State<AppState>,
+    Extension(auth_ctx): Extension<AuthContext>,
+    Extension(trace_id): Extension<TraceId>,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match require_db(&state) {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+
+    match OutboxRepo::requeue_dlq(pool, id).await {
+        Ok(Some(event)) => {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: Some(auth_ctx.user_id),
+                    actor_username: Some(auth_ctx.username),
+                    branch_id: None,
+                    action: "outbox.dlq_requeued".to_string(),
+                    resource_type: "outbox_event".to_string(),
+                    resource_id: event.id.to_string(),
+                    ip_address: None,
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: Some(serde_json::json!({"status": "dlq"})),
+                    after_payload: Some(serde_json::json!({"status": event.status})),
+                },
+            )
+            .await;
+
+            (StatusCode::OK, Json(event)).into_response()
+        }
+        Ok(None) => error_response(StatusCode::NOT_FOUND, "dlq event not found"),
+        Err(err) => map_db_error(err),
+    }
+}

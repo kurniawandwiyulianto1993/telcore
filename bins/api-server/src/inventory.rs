@@ -1,13 +1,13 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use telcore_core::{
-    AuthContext, CpeOwnership, CpeStatus, InventoryItemKind, WarehouseKind, TRACE_ID_HEADER,
+    AuthContext, CpeOwnership, CpeStatus, InventoryItemKind, TraceId, WarehouseKind,
 };
 use telcore_db::inventory::{
     consume_consumable_stock, create_inventory_item, create_warehouse, list_inventory_items,
@@ -111,16 +111,6 @@ pub(crate) struct TransitionDeviceBody {
     pub notes: Option<String>,
 }
 
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
-}
-
 pub(crate) async fn list_warehouses_handler(
     State(state): State<AppState>,
     Query(q): Query<WarehousesQuery>,
@@ -220,7 +210,7 @@ pub(crate) async fn list_ledger_handler(
 pub(crate) async fn receive_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ReceiveStockBody>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -234,7 +224,7 @@ pub(crate) async fn receive_stock_handler(
         unit_cost: body.unit_cost,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match receive_consumable_stock(pool, input).await {
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
@@ -245,7 +235,7 @@ pub(crate) async fn receive_stock_handler(
 pub(crate) async fn transfer_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<TransferStockBody>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -259,7 +249,7 @@ pub(crate) async fn transfer_stock_handler(
         quantity: body.quantity,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match transfer_consumable_stock(pool, input).await {
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
@@ -270,7 +260,7 @@ pub(crate) async fn transfer_stock_handler(
 pub(crate) async fn consume_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ConsumeStockBody>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -284,7 +274,7 @@ pub(crate) async fn consume_stock_handler(
         subscription_id: body.subscription_id,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match consume_consumable_stock(pool, input).await {
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
@@ -311,7 +301,7 @@ pub(crate) async fn list_devices_handler(
 pub(crate) async fn register_device_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RegisterDeviceBody>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -327,7 +317,7 @@ pub(crate) async fn register_device_handler(
         unit_cost: body.unit_cost,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match register_serialized_device(pool, input).await {
         Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
@@ -338,7 +328,7 @@ pub(crate) async fn register_device_handler(
 pub(crate) async fn transition_device_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(device_id): Path<Uuid>,
     Json(body): Json<TransitionDeviceBody>,
 ) -> Response {
@@ -354,7 +344,7 @@ pub(crate) async fn transition_device_handler(
         ownership: body.ownership,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match transition_serialized_device(pool, device_id, input).await {
         Ok(record) => (StatusCode::OK, Json(record)).into_response(),
@@ -374,4 +364,56 @@ pub(crate) async fn list_device_history_handler(
         Ok(items) => (StatusCode::OK, Json(items)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/inventory/warehouses",
+            require_permission(get(list_warehouses_handler), state, "inventory:read").merge(
+                require_permission(post(create_warehouse_handler), state, "inventory:write"),
+            ),
+        )
+        .route(
+            "/api/v1/inventory/items",
+            require_permission(get(list_items_handler), state, "inventory:read").merge(
+                require_permission(post(create_item_handler), state, "inventory:write"),
+            ),
+        )
+        .route(
+            "/api/v1/inventory/balances",
+            require_permission(get(list_balances_handler), state, "inventory:read"),
+        )
+        .route(
+            "/api/v1/inventory/ledger",
+            require_permission(get(list_ledger_handler), state, "inventory:read"),
+        )
+        .route(
+            "/api/v1/inventory/stock/receive",
+            require_permission(post(receive_stock_handler), state, "inventory:write"),
+        )
+        .route(
+            "/api/v1/inventory/stock/transfer",
+            require_permission(post(transfer_stock_handler), state, "inventory:write"),
+        )
+        .route(
+            "/api/v1/inventory/stock/consume",
+            require_permission(post(consume_stock_handler), state, "inventory:write"),
+        )
+        .route(
+            "/api/v1/inventory/devices",
+            require_permission(get(list_devices_handler), state, "inventory:read").merge(
+                require_permission(post(register_device_handler), state, "inventory:write"),
+            ),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/transition",
+            require_permission(post(transition_device_handler), state, "inventory:write"),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/history",
+            require_permission(get(list_device_history_handler), state, "inventory:read"),
+        )
 }

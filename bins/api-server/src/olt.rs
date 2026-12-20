@@ -283,3 +283,57 @@ pub(crate) async fn get_subscription_diagnostics_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/olt/unconfigured-onts/discover",
+            require_permission(
+                post(discover_unconfigured_onts_handler),
+                state,
+                "olt:provision",
+            ),
+        )
+        .route(
+            "/api/v1/olt/unconfigured-onts",
+            require_permission(
+                get(list_unconfigured_onts_handler),
+                state,
+                "diagnostics:read",
+            ),
+        )
+        .route(
+            "/api/v1/olt/auto-provision",
+            require_permission(post(auto_provision_ont_handler), state, "olt:provision"),
+        )
+        .route(
+            "/api/v1/olt/provisioning-logs",
+            require_permission(
+                get(list_olt_provisioning_logs_handler),
+                state,
+                "diagnostics:read",
+            ),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics",
+            require_permission(
+                get(get_subscription_diagnostics_handler),
+                state,
+                "diagnostics:read",
+            ),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics/optical",
+            require_permission(
+                post(record_optical_telemetry_handler),
+                state,
+                "olt:provision",
+            ),
+        )
+        .route(
+            "/api/v1/subscriptions/{id}/diagnostics/traffic",
+            require_permission(post(record_traffic_sample_handler), state, "olt:provision"),
+        )
+}

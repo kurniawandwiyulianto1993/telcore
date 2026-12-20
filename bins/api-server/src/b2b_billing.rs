@@ -529,3 +529,77 @@ pub(crate) async fn confirm_bank_statement_line_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/b2b/quotations",
+            require_permission(post(create_quotation_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/quotations/{id}/pdf",
+            require_permission(get(get_quotation_pdf_handler), state, "b2b:read"),
+        )
+        .route(
+            "/api/v1/b2b/quotations/{id}/convert",
+            require_permission(post(convert_quotation_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/partners",
+            require_permission(post(create_partner_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/partners/{id}/commissions",
+            require_permission(post(accrue_partner_commission_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/customers/{id}/churn-risk",
+            require_permission(get(customer_churn_risk_handler), state, "b2b:read"),
+        )
+        .route(
+            "/api/v1/b2b/fx-rates",
+            require_permission(post(upsert_fx_rate_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/fx-rates/convert",
+            require_permission(post(convert_fx_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/billing-groups",
+            require_permission(post(create_billing_group_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/billing-groups/{id}/split",
+            require_permission(post(split_billing_group_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/promos",
+            require_permission(post(create_promo_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/subscriptions/{id}/promos",
+            require_permission(post(assign_promo_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/subscription-promos/{id}/apply-cycle",
+            require_permission(post(apply_promo_cycle_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/autodebit-mandates",
+            require_permission(post(create_autodebit_mandate_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/bank-statements/import",
+            require_permission(post(import_bank_statement_handler), state, "b2b:write"),
+        )
+        .route(
+            "/api/v1/b2b/bank-statements/lines/{id}/confirm",
+            require_permission(
+                post(confirm_bank_statement_line_handler),
+                state,
+                "b2b:write",
+            ),
+        )
+}
