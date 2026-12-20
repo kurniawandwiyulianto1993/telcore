@@ -4,6 +4,7 @@ mod customer_portal;
 mod dunning;
 mod field_service;
 mod inventory;
+mod inventory_advanced;
 mod monitoring_outage;
 mod network;
 mod olt;
@@ -538,6 +539,46 @@ pub fn build_router(state: AppState) -> Router {
             post(procurement::transition_dismantle_order_handler),
         )
         .route(
+            "/api/v1/procurement/vendor-bills",
+            post(inventory_advanced::submit_vendor_bill_handler),
+        )
+        .route(
+            "/api/v1/procurement/vendor-bills/{id}/review",
+            post(inventory_advanced::review_vendor_bill_handler),
+        )
+        .route(
+            "/api/v1/procurement/vendor-price-history",
+            get(inventory_advanced::list_vendor_price_history_handler),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/warranty",
+            post(inventory_advanced::register_device_warranty_handler),
+        )
+        .route(
+            "/api/v1/inventory/rma",
+            post(inventory_advanced::create_rma_ticket_handler),
+        )
+        .route(
+            "/api/v1/inventory/rma/{id}/transition",
+            post(inventory_advanced::transition_rma_ticket_handler),
+        )
+        .route(
+            "/api/v1/inventory/reorder-policies",
+            post(inventory_advanced::upsert_reorder_policy_handler),
+        )
+        .route(
+            "/api/v1/inventory/reorder-alerts/evaluate",
+            post(inventory_advanced::evaluate_reorder_alerts_handler),
+        )
+        .route(
+            "/api/v1/inventory/reorder-alerts",
+            get(inventory_advanced::list_reorder_alerts_handler),
+        )
+        .route(
+            "/api/v1/inventory/stock-opname",
+            post(inventory_advanced::finalize_stock_opname_handler),
+        )
+        .route(
             "/api/v1/ticketing/sla-policies",
             get(ticketing::list_sla_policies_handler).post(ticketing::upsert_sla_policy_handler),
         )
@@ -857,25 +898,33 @@ fn required_permission_for_route(
         | ("GET", "/api/v1/inventory/balances")
         | ("GET", "/api/v1/inventory/ledger")
         | ("GET", "/api/v1/inventory/devices")
-        | ("GET", "/api/v1/inventory/devices/{id}/history") => Some("inventory:read"),
+        | ("GET", "/api/v1/inventory/devices/{id}/history")
+        | ("GET", "/api/v1/inventory/reorder-alerts") => Some("inventory:read"),
         ("POST", "/api/v1/inventory/warehouses")
         | ("POST", "/api/v1/inventory/items")
         | ("POST", "/api/v1/inventory/stock/receive")
         | ("POST", "/api/v1/inventory/stock/transfer")
         | ("POST", "/api/v1/inventory/stock/consume")
         | ("POST", "/api/v1/inventory/devices")
-        | ("POST", "/api/v1/inventory/devices/{id}/transition") => Some("inventory:write"),
+        | ("POST", "/api/v1/inventory/devices/{id}/transition")
+        | ("POST", "/api/v1/inventory/devices/{id}/warranty")
+        | ("POST", "/api/v1/inventory/rma")
+        | ("POST", "/api/v1/inventory/rma/{id}/transition")
+        | ("POST", "/api/v1/inventory/reorder-policies")
+        | ("POST", "/api/v1/inventory/reorder-alerts/evaluate")
+        | ("POST", "/api/v1/inventory/stock-opname") => Some("inventory:write"),
         ("GET", "/api/v1/procurement/purchase-requests")
         | ("GET", "/api/v1/procurement/purchase-orders")
         | ("GET", "/api/v1/procurement/goods-receipts")
-        | ("GET", "/api/v1/inventory/dismantle-orders") => Some("procurement:read"),
+        | ("GET", "/api/v1/inventory/dismantle-orders")
+        | ("GET", "/api/v1/procurement/vendor-price-history") => Some("procurement:read"),
         ("POST", "/api/v1/procurement/purchase-requests")
         | ("POST", "/api/v1/procurement/purchase-requests/{id}/transition")
         | ("POST", "/api/v1/procurement/purchase-orders")
         | ("POST", "/api/v1/procurement/goods-receipts")
-        | ("POST", "/api/v1/inventory/dismantle-orders/{id}/transition") => {
-            Some("procurement:write")
-        }
+        | ("POST", "/api/v1/inventory/dismantle-orders/{id}/transition")
+        | ("POST", "/api/v1/procurement/vendor-bills")
+        | ("POST", "/api/v1/procurement/vendor-bills/{id}/review") => Some("procurement:write"),
         ("GET", "/api/v1/ticketing/sla-policies")
         | ("GET", "/api/v1/ticketing/tickets")
         | ("GET", "/api/v1/ticketing/tickets/{id}")
@@ -9363,5 +9412,521 @@ mod tests {
                 "customer_portal token leaked into staff route {staff_uri}"
             );
         }
+    }
+
+    #[sqlx::test(migrations = "../../crates/db/migrations")]
+    async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(pool: PgPool) {
+        use telcore_core::hash_password;
+
+        let jwt = test_jwt_service();
+        let state = AppState::with_default_limiter(
+            Some(pool.clone()),
+            None,
+            test_metrics_handle(),
+            Some(jwt),
+        );
+        let app = build_router(state.clone());
+
+        let wh_hash = hash_password(&SecretString::new("Secret123!").expect("pw")).expect("hash");
+        let aud_hash = hash_password(&SecretString::new("Secret123!").expect("pw")).expect("hash");
+
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "wh_adv_user".to_string(),
+                email: "wh_adv@telcore.local".to_string(),
+                password_hash: wh_hash,
+                full_name: "Warehouse Procurement Adv".to_string(),
+                all_branches: true,
+                role_slugs: vec!["warehouse_procurement".to_string()],
+                branch_ids: vec![],
+            },
+        )
+        .await
+        .expect("wh user");
+        AuthRepo::create_user(
+            &pool,
+            CreateUserInput {
+                username: "aud_adv_user".to_string(),
+                email: "aud_adv@telcore.local".to_string(),
+                password_hash: aud_hash,
+                full_name: "Auditor Adv".to_string(),
+                all_branches: true,
+                role_slugs: vec!["auditor".to_string()],
+                branch_ids: vec![],
+            },
+        )
+        .await
+        .expect("auditor");
+
+        let login = |identifier: &'static str, password: &'static str| {
+            let st = state.clone();
+            async move {
+                let resp = build_router(st)
+                    .oneshot(
+                        Request::builder()
+                            .method("POST")
+                            .uri("/api/v1/auth/login")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .body(Body::from(format!(
+                                r#"{{"identifier":"{identifier}","password":"{password}"}}"#
+                            )))
+                            .expect("req"),
+                    )
+                    .await
+                    .expect("resp");
+                assert_eq!(resp.status(), StatusCode::OK);
+                let body: serde_json::Value = serde_json::from_slice(
+                    &resp.into_body().collect().await.expect("b").to_bytes(),
+                )
+                .expect("json");
+                body["access_token"].as_str().expect("token").to_string()
+            }
+        };
+
+        let wh_token = login("wh_adv_user", "Secret123!").await;
+        let aud_token = login("aud_adv_user", "Secret123!").await;
+
+        // Seed warehouse, item, PR -> PO -> GR via HTTP
+        let wh_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/warehouses")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "code": "WH-ADV-01",
+                            "name": "Gudang Pusat Adv",
+                            "warehouse_kind": "central"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(wh_resp.status(), StatusCode::CREATED);
+        let wh_json: serde_json::Value =
+            serde_json::from_slice(&wh_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let wh_id = Uuid::parse_str(wh_json["id"].as_str().expect("id")).expect("uuid");
+
+        let item_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/items")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "sku": "ONT-ADV-ZTE",
+                            "name": "ONT ZTE F670L",
+                            "item_kind": "serialized",
+                            "category": "ont",
+                            "uom": "unit",
+                            "standard_unit_cost": "350000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(item_resp.status(), StatusCode::CREATED);
+        let item_json: serde_json::Value =
+            serde_json::from_slice(&item_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let item_id = Uuid::parse_str(item_json["id"].as_str().expect("id")).expect("uuid");
+
+        // Create PR -> approve -> PO -> GR (2 units)
+        let pr_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/purchase-requests")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "target_warehouse_id": wh_id,
+                            "item_id": item_id,
+                            "requested_qty": "2",
+                            "estimated_unit_cost": "350000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pr_resp.status(), StatusCode::CREATED);
+        let pr_json: serde_json::Value =
+            serde_json::from_slice(&pr_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let pr_id = Uuid::parse_str(pr_json["id"].as_str().expect("id")).expect("uuid");
+
+        for st in ["submitted", "approved"] {
+            let app_pr = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!(
+                            "/api/v1/procurement/purchase-requests/{pr_id}/transition"
+                        ))
+                        .header("authorization", format!("Bearer {wh_token}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({ "to_status": st }).to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(app_pr.status(), StatusCode::OK);
+        }
+
+        let po_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/purchase-orders")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "purchase_request_id": pr_id,
+                            "vendor_name": "PT Distribusi Fiber",
+                            "unit_cost": "350000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(po_resp.status(), StatusCode::CREATED);
+        let po_json: serde_json::Value =
+            serde_json::from_slice(&po_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let po_id = Uuid::parse_str(po_json["id"].as_str().expect("id")).expect("uuid");
+
+        let gr_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/goods-receipts")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "purchase_order_id": po_id,
+                            "received_qty": "2",
+                            "serials": [
+                                { "serial_number": "ZTE-HTTP-001", "mac_address": "AA:BB:CC:11:22:01" },
+                                { "serial_number": "ZTE-HTTP-002", "mac_address": "AA:BB:CC:11:22:02" }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(gr_resp.status(), StatusCode::CREATED);
+
+        // 1. RBAC: auditor forbidden on POST vendor-bills
+        let aud_forbid = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/vendor-bills")
+                    .header("authorization", format!("Bearer {aud_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "bill_number": "BILL-AUD-01",
+                            "purchase_order_id": po_id,
+                            "billed_qty": "2",
+                            "billed_unit_cost": "350000"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(aud_forbid.status(), StatusCode::FORBIDDEN);
+
+        // 2. 3-Way Matching: price mismatch -> needs_review, then review -> approved
+        let bill_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/procurement/vendor-bills")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "bill_number": "BILL-ADV-001",
+                            "purchase_order_id": po_id,
+                            "billed_qty": "2",
+                            "billed_unit_cost": "390000",
+                            "price_tolerance_percent": "2"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(bill_resp.status(), StatusCode::CREATED);
+        let bill_json: serde_json::Value =
+            serde_json::from_slice(&bill_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(bill_json["match_status"], "needs_review");
+        let bill_id = Uuid::parse_str(bill_json["id"].as_str().expect("id")).expect("uuid");
+
+        let rev_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/procurement/vendor-bills/{bill_id}/review"))
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "approve": true,
+                            "review_notes": "Disetujui Finance karena kurs"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rev_resp.status(), StatusCode::OK);
+        let rev_json: serde_json::Value =
+            serde_json::from_slice(&rev_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(rev_json["match_status"], "approved_for_payment");
+
+        // Auditor CAN read vendor price history
+        let hist_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/api/v1/procurement/vendor-price-history?item_id={item_id}"
+                    ))
+                    .header("authorization", format!("Bearer {aud_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(hist_resp.status(), StatusCode::OK);
+        let hist_json: serde_json::Value =
+            serde_json::from_slice(&hist_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(hist_json.as_array().expect("arr").len(), 1);
+
+        // 3. Warranty + RMA lifecycle
+        let device_id: Uuid = sqlx::query_scalar!(
+            "SELECT id FROM serialized_devices WHERE serial_number = 'ZTE-HTTP-001'"
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("dev");
+
+        let war_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/inventory/devices/{device_id}/warranty"))
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "warranty_start_date": "2026-01-01",
+                            "warranty_end_date": "2028-12-31",
+                            "manufacturer_name": "ZTE",
+                            "distributor_name": "PT Distribusi Fiber"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(war_resp.status(), StatusCode::OK);
+
+        let rma_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/rma")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "serialized_device_id": device_id,
+                            "fault_description": "PON LOS permanen"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(rma_resp.status(), StatusCode::CREATED);
+        let rma_json: serde_json::Value =
+            serde_json::from_slice(&rma_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        let rma_id = Uuid::parse_str(rma_json["id"].as_str().expect("id")).expect("uuid");
+
+        for (st, rep_sn) in [
+            ("shipped_to_distributor", None),
+            ("replacement_received", Some("ZTE-HTTP-REPL-001")),
+        ] {
+            let tr = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/api/v1/inventory/rma/{rma_id}/transition"))
+                        .header("authorization", format!("Bearer {wh_token}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "to_status": st,
+                                "replacement_serial_number": rep_sn
+                            })
+                            .to_string(),
+                        ))
+                        .expect("req"),
+                )
+                .await
+                .expect("resp");
+            assert_eq!(tr.status(), StatusCode::OK);
+        }
+
+        // 4. Reorder Policy + Alert Evaluation + NATS JetStream Outbox Dispatch
+        let pol_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/reorder-policies")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "warehouse_id": wh_id,
+                            "item_id": item_id,
+                            "min_stock_qty": "5",
+                            "reorder_qty": "20"
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(pol_resp.status(), StatusCode::OK);
+
+        let eval_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/reorder-alerts/evaluate")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(eval_resp.status(), StatusCode::OK);
+        let eval_json: serde_json::Value =
+            serde_json::from_slice(&eval_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert_eq!(eval_json.as_array().expect("arr").len(), 1);
+
+        let alerts_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/inventory/reorder-alerts?status=open")
+                    .header("authorization", format!("Bearer {aud_token}"))
+                    .body(Body::empty())
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(alerts_resp.status(), StatusCode::OK);
+
+        // Dispatch outbox to real NATS JetStream
+        let nats_url =
+            std::env::var("NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_string());
+        let bus = JetStreamBus::connect(&nats_url).await.expect("nats");
+        bus.ensure_stream("TELCORE_PLATFORM", vec!["telcore.platform.>".to_string()])
+            .await
+            .expect("stream");
+        let dispatcher = outbox_dispatcher::OutboxDispatcher::new(
+            pool.clone(),
+            telcore_core::OutboxRetryPolicy::default(),
+        );
+        let report = dispatcher
+            .dispatch_once(&bus, Utc::now(), 50)
+            .await
+            .expect("dispatch");
+        assert!(report.published >= 1);
+
+        // 5. Barcode Stock Opname with shortage -> balanced adjustment journal
+        let op_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/stock-opname")
+                    .header("authorization", format!("Bearer {wh_token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "warehouse_id": wh_id,
+                            "notes": "Opname bulanan gudang pusat",
+                            "lines": [
+                                {
+                                    "item_id": item_id,
+                                    "scanned_barcodes": ["ZTE-HTTP-002"],
+                                    "counted_qty": "1"
+                                }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .expect("req"),
+            )
+            .await
+            .expect("resp");
+        assert_eq!(op_resp.status(), StatusCode::CREATED);
+        let op_json: serde_json::Value =
+            serde_json::from_slice(&op_resp.into_body().collect().await.expect("b").to_bytes())
+                .expect("json");
+        assert!(op_json["journal_entry_id"].is_string());
     }
 }

@@ -30,6 +30,7 @@ pub enum JournalReferenceType {
     CreditNoteApproved,
     DebitNoteApproved,
     DeferredRevenueRecognition,
+    InventoryOpnameAdjustment,
 }
 
 impl JournalReferenceType {
@@ -41,6 +42,7 @@ impl JournalReferenceType {
             Self::CreditNoteApproved => "credit_note_approved",
             Self::DebitNoteApproved => "debit_note_approved",
             Self::DeferredRevenueRecognition => "deferred_revenue_recognition",
+            Self::InventoryOpnameAdjustment => "inventory_opname_adjustment",
         }
     }
 }
