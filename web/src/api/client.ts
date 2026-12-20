@@ -9,11 +9,9 @@ export type PublicApiStatusResponse = components['schemas']['PublicApiStatusResp
 export interface TelcoreApiClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  initialAccessToken?: string | null;
   onSessionExpired?: () => void;
 }
-
-export const ACCESS_TOKEN_KEY = 'telcore_access_token';
-export const REFRESH_TOKEN_KEY = 'telcore_refresh_token';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,30 +27,26 @@ export class TelcoreApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly onSessionExpired?: () => void;
+  private accessToken: string | null;
   private refreshInFlight: Promise<boolean> | null = null;
 
   constructor(options: TelcoreApiClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? '';
     this.fetchImpl = options.fetchImpl ?? window.fetch.bind(window);
     this.onSessionExpired = options.onSessionExpired;
+    this.accessToken = options.initialAccessToken ?? null;
   }
 
   getAccessToken(): string | null {
-    return window.localStorage.getItem(ACCESS_TOKEN_KEY);
+    return this.accessToken;
   }
 
-  getRefreshToken(): string | null {
-    return window.localStorage.getItem(REFRESH_TOKEN_KEY);
-  }
-
-  setTokens(accessToken: string, refreshToken: string): void {
-    window.localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-    window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  setAccessToken(accessToken: string | null): void {
+    this.accessToken = accessToken;
   }
 
   clearTokens(): void {
-    window.localStorage.removeItem(ACCESS_TOKEN_KEY);
-    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    this.accessToken = null;
   }
 
   async login(identifier: string, password: string): Promise<TokenPairResponse> {
@@ -60,7 +54,7 @@ export class TelcoreApiClient {
       method: 'POST',
       body: JSON.stringify({ identifier, password }),
     });
-    this.setTokens(tokens.access_token, tokens.refresh_token);
+    this.setAccessToken(tokens.access_token);
     return tokens;
   }
 
@@ -74,21 +68,26 @@ export class TelcoreApiClient {
     }
   }
 
+  /**
+   * Attempts a silent refresh using the browser-managed HttpOnly refresh cookie.
+   * Refresh tokens are never stored in JavaScript memory or localStorage.
+   */
+  async silentRefresh(): Promise<boolean> {
+    return this.tryRefreshTokens();
+  }
+
   private async tryRefreshTokens(): Promise<boolean> {
     if (this.refreshInFlight) {
       return this.refreshInFlight;
-    }
-    const refreshToken = this.getRefreshToken();
-    if (!refreshToken) {
-      return false;
     }
 
     this.refreshInFlight = (async () => {
       try {
         const res = await this.fetchImpl(`${this.baseUrl}/api/v1/auth/refresh`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: refreshToken }),
+          body: JSON.stringify({}),
         });
         if (!res.ok) {
           this.clearTokens();
@@ -96,7 +95,7 @@ export class TelcoreApiClient {
           return false;
         }
         const rotated = (await res.json()) as TokenPairResponse;
-        this.setTokens(rotated.access_token, rotated.refresh_token);
+        this.setAccessToken(rotated.access_token);
         return true;
       } catch {
         this.clearTokens();
@@ -129,6 +128,7 @@ export class TelcoreApiClient {
 
     const res = await this.fetchImpl(url, {
       ...init,
+      credentials: init?.credentials ?? 'include',
       headers: this.buildHeaders(init),
     });
 
@@ -137,6 +137,7 @@ export class TelcoreApiClient {
       if (refreshed) {
         return this.fetchImpl(url, {
           ...init,
+          credentials: init?.credentials ?? 'include',
           headers: this.buildHeaders(init),
         });
       }

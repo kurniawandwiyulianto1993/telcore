@@ -18,13 +18,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 interface AuthProviderProps {
   children: React.ReactNode;
   fetchImpl?: typeof fetch;
+  initialAccessToken?: string | null;
 }
 
-export function AuthProvider({ children, fetchImpl }: AuthProviderProps) {
+export function AuthProvider({ children, fetchImpl, initialAccessToken }: AuthProviderProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState<boolean>(() =>
-    Boolean(window.localStorage.getItem('telcore_access_token')),
-  );
+  const [loading, setLoading] = useState<boolean>(true);
 
   const handleExpired = useCallback(() => {
     setProfile(null);
@@ -34,19 +33,22 @@ export function AuthProvider({ children, fetchImpl }: AuthProviderProps) {
     () =>
       new TelcoreApiClient({
         fetchImpl,
+        initialAccessToken,
         onSessionExpired: handleExpired,
       }),
-    [fetchImpl, handleExpired],
+    [fetchImpl, initialAccessToken, handleExpired],
   );
 
   const refreshProfile = useCallback(async () => {
-    if (!client.getAccessToken()) {
-      setProfile(null);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
+      if (!client.getAccessToken()) {
+        const refreshed = await client.silentRefresh();
+        if (!refreshed) {
+          setProfile(null);
+          return;
+        }
+      }
       const me = await client.request<UserProfile>('/api/v1/auth/me');
       setProfile(me);
     } catch {

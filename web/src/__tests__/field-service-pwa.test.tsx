@@ -7,8 +7,6 @@ import { App } from '../App';
 describe('Field Service Mobile PWA Technician UI', () => {
   it('supports PSB accept, GPS check-in, and Order-to-Activate completion with BAA signature', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('telcore_access_token', 'tech-token');
-    window.localStorage.setItem('telcore_refresh_token', 'tech-refresh');
 
     const workOrders = [
       {
@@ -97,7 +95,7 @@ describe('Field Service Mobile PWA Technician UI', () => {
 
     render(
       <MemoryRouter initialEntries={['/field-service']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="tech-token" />
       </MemoryRouter>,
     );
 
@@ -122,9 +120,6 @@ describe('Field Service Mobile PWA Technician UI', () => {
   });
 
   it('enforces read-only view for auditor without field_service:write', async () => {
-    window.localStorage.setItem('telcore_access_token', 'aud-token');
-    window.localStorage.setItem('telcore_refresh_token', 'aud-refresh');
-
     const auditorProfile = {
       user_id: 'u-aud',
       username: 'auditor.one',
@@ -167,7 +162,7 @@ describe('Field Service Mobile PWA Technician UI', () => {
 
     render(
       <MemoryRouter initialEntries={['/field-service']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="aud-token" />
       </MemoryRouter>,
     );
 

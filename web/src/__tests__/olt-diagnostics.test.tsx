@@ -7,8 +7,6 @@ import { App } from '../App';
 describe('One-Click Customer Service Diagnostics Panel (OLT Optical & PPPoE)', () => {
   it('displays ONT optical Rx/Tx dBm, PPPoE session uptime, traffic samples, and OLT logs in one panel for CS/NOC', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('telcore_access_token', 'cs-diag-token');
-    window.localStorage.setItem('telcore_refresh_token', 'cs-diag-refresh');
 
     const profile = {
       user_id: 'u-cs',
@@ -94,7 +92,7 @@ describe('One-Click Customer Service Diagnostics Panel (OLT Optical & PPPoE)', (
 
     render(
       <MemoryRouter initialEntries={['/diagnostics']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="cs-diag-token" />
       </MemoryRouter>,
     );
 

@@ -7,8 +7,6 @@ import { App } from '../App';
 describe('Executive Analytics & ISP KPI Dashboard UI', () => {
   it('renders MRR, ARPU, growth vs churn, collection ratio, SLA compliance, and supports segment filtering', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('telcore_access_token', 'exec-token');
-    window.localStorage.setItem('telcore_refresh_token', 'exec-refresh');
 
     const profile = {
       user_id: 'u-fin',
@@ -120,7 +118,7 @@ describe('Executive Analytics & ISP KPI Dashboard UI', () => {
 
     render(
       <MemoryRouter initialEntries={['/analytics']}>
-        <App fetchImpl={fetchMock} />
+        <App fetchImpl={fetchMock} initialAccessToken="exec-token" />
       </MemoryRouter>,
     );
 
