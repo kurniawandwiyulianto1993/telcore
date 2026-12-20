@@ -1,12 +1,12 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use telcore_core::{AuthContext, CpeOwnership, DismantleStatus, PrStatus, TRACE_ID_HEADER};
+use telcore_core::{AuthContext, CpeOwnership, DismantleStatus, PrStatus, TraceId};
 use telcore_db::procurement::{
     create_purchase_order_from_pr, create_purchase_request, list_dismantle_orders,
     list_goods_receipts, list_purchase_orders, list_purchase_requests, record_goods_receipt,
@@ -75,16 +75,6 @@ pub(crate) struct TransitionDismantleBody {
     pub return_warehouse_id: Option<Uuid>,
     pub replacement_penalty_amount: Option<Decimal>,
     pub notes: Option<String>,
-}
-
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
 }
 
 pub(crate) async fn list_purchase_requests_handler(
@@ -199,7 +189,7 @@ pub(crate) async fn list_goods_receipts_handler(
 pub(crate) async fn record_goods_receipt_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RecordGrBody>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -213,7 +203,7 @@ pub(crate) async fn record_goods_receipt_handler(
         serials: body.serials,
         notes: body.notes,
         received_by: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match record_goods_receipt(pool, input).await {
         Ok(outcome) => (StatusCode::CREATED, Json(outcome)).into_response(),
@@ -238,7 +228,7 @@ pub(crate) async fn list_dismantle_orders_handler(
 pub(crate) async fn transition_dismantle_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Path(order_id): Path<Uuid>,
     Json(body): Json<TransitionDismantleBody>,
 ) -> Response {
@@ -253,10 +243,73 @@ pub(crate) async fn transition_dismantle_order_handler(
         replacement_penalty_amount: body.replacement_penalty_amount,
         notes: body.notes,
         actor_id: Some(auth.user_id),
-        trace_id: extract_trace_id(&headers),
+        trace_id: trace_id.as_str().to_string(),
     };
     match transition_dismantle_order(pool, order_id, input).await {
         Ok(record) => (StatusCode::OK, Json(record)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/procurement/purchase-requests",
+            require_permission(
+                get(list_purchase_requests_handler),
+                state,
+                "procurement:read",
+            )
+            .merge(require_permission(
+                post(create_purchase_request_handler),
+                state,
+                "procurement:write",
+            )),
+        )
+        .route(
+            "/api/v1/procurement/purchase-requests/{id}/transition",
+            require_permission(
+                post(transition_purchase_request_handler),
+                state,
+                "procurement:write",
+            ),
+        )
+        .route(
+            "/api/v1/procurement/purchase-orders",
+            require_permission(get(list_purchase_orders_handler), state, "procurement:read").merge(
+                require_permission(
+                    post(create_purchase_order_handler),
+                    state,
+                    "procurement:write",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/procurement/goods-receipts",
+            require_permission(get(list_goods_receipts_handler), state, "procurement:read").merge(
+                require_permission(
+                    post(record_goods_receipt_handler),
+                    state,
+                    "procurement:write",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/inventory/dismantle-orders",
+            require_permission(
+                get(list_dismantle_orders_handler),
+                state,
+                "procurement:read",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/dismantle-orders/{id}/transition",
+            require_permission(
+                post(transition_dismantle_order_handler),
+                state,
+                "procurement:write",
+            ),
+        )
 }

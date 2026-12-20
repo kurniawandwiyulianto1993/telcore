@@ -1,12 +1,12 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
-use telcore_core::{AuthContext, TRACE_ID_HEADER};
+use telcore_core::{AuthContext, TraceId};
 use telcore_db::dunning::{
     create_promise_to_pay, list_dunning_executions, list_dunning_policies, list_promise_to_pay,
     run_dunning_cycle, trigger_auto_resume_on_payment_settled, upsert_dunning_policy,
@@ -46,16 +46,6 @@ pub(crate) struct DunningExecutionsQuery {
     pub subscription_id: Option<Uuid>,
     pub action: Option<String>,
     pub limit: Option<i64>,
-}
-
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
 }
 
 pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>) -> Response {
@@ -100,14 +90,14 @@ pub(crate) async fn list_promise_to_pay_handler(
 pub(crate) async fn create_promise_to_pay_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<CreatePromiseToPayBody>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let request_id = extract_trace_id(&headers);
+    let request_id = trace_id.as_str().to_string();
     match create_promise_to_pay(
         pool,
         CreatePromiseToPayInput {
@@ -129,14 +119,14 @@ pub(crate) async fn create_promise_to_pay_handler(
 
 pub(crate) async fn run_dunning_cycle_handler(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RunDunningBody>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let trace_id = extract_trace_id(&headers);
+    let trace_id = trace_id.as_str().to_string();
     match run_dunning_cycle(
         pool,
         RunDunningCycleInput {
@@ -155,14 +145,14 @@ pub(crate) async fn run_dunning_cycle_handler(
 pub(crate) async fn auto_resume_subscription_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
     body: Option<Json<AutoResumeBody>>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let trace_id = extract_trace_id(&headers);
+    let trace_id = trace_id.as_str().to_string();
     let reason = body
         .and_then(|Json(b)| b.reason)
         .filter(|r| !r.trim().is_empty())
@@ -187,4 +177,38 @@ pub(crate) async fn list_dunning_executions_handler(
         Ok(items) => (StatusCode::OK, Json(items)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/dunning/policies",
+            require_permission(get(list_dunning_policies_handler), state, "dunning:read").merge(
+                require_permission(post(upsert_dunning_policy_handler), state, "dunning:write"),
+            ),
+        )
+        .route(
+            "/api/v1/dunning/promise-to-pay",
+            require_permission(get(list_promise_to_pay_handler), state, "dunning:read").merge(
+                require_permission(post(create_promise_to_pay_handler), state, "dunning:write"),
+            ),
+        )
+        .route(
+            "/api/v1/dunning/run",
+            require_permission(post(run_dunning_cycle_handler), state, "dunning:write"),
+        )
+        .route(
+            "/api/v1/dunning/auto-resume/{subscription_id}",
+            require_permission(
+                post(auto_resume_subscription_handler),
+                state,
+                "dunning:write",
+            ),
+        )
+        .route(
+            "/api/v1/dunning/executions",
+            require_permission(get(list_dunning_executions_handler), state, "dunning:read"),
+        )
 }

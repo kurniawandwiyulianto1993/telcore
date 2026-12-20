@@ -1,6 +1,6 @@
 use axum::{
     extract::{Extension, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
-use telcore_core::{AuthContext, TRACE_ID_HEADER};
+use telcore_core::{AuthContext, TraceId};
 use telcore_db::inventory_advanced::{
     create_rma_ticket, evaluate_and_dispatch_reorder_alerts, finalize_barcode_stock_opname,
     list_reorder_alerts, list_vendor_price_history, register_device_warranty, review_vendor_bill,
@@ -82,16 +82,6 @@ pub(crate) struct FinalizeStockOpnameBody {
     pub warehouse_id: Uuid,
     pub notes: Option<String>,
     pub lines: Vec<StockOpnameScanLineInput>,
-}
-
-fn extract_trace_id(headers: &HeaderMap) -> String {
-    headers
-        .get(TRACE_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("req-{}", Uuid::new_v4()))
 }
 
 pub(crate) async fn submit_vendor_bill_handler(
@@ -240,13 +230,13 @@ pub(crate) async fn upsert_reorder_policy_handler(
 
 pub(crate) async fn evaluate_reorder_alerts_handler(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Extension(trace_id): Extension<TraceId>,
 ) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
-    let trace_id = extract_trace_id(&headers);
+    let trace_id = trace_id.as_str().to_string();
     match evaluate_and_dispatch_reorder_alerts(pool, &trace_id).await {
         Ok(alerts) => (StatusCode::OK, Json(alerts)).into_response(),
         Err(err) => map_db_error(err),
@@ -286,4 +276,74 @@ pub(crate) async fn finalize_stock_opname_handler(
         Ok(session) => (StatusCode::CREATED, Json(session)).into_response(),
         Err(err) => map_db_error(err),
     }
+}
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/procurement/vendor-bills",
+            require_permission(post(submit_vendor_bill_handler), state, "procurement:write"),
+        )
+        .route(
+            "/api/v1/procurement/vendor-bills/{id}/review",
+            require_permission(post(review_vendor_bill_handler), state, "procurement:write"),
+        )
+        .route(
+            "/api/v1/procurement/vendor-price-history",
+            require_permission(
+                get(list_vendor_price_history_handler),
+                state,
+                "procurement:read",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/devices/{id}/warranty",
+            require_permission(
+                post(register_device_warranty_handler),
+                state,
+                "inventory:write",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/rma",
+            require_permission(post(create_rma_ticket_handler), state, "inventory:write"),
+        )
+        .route(
+            "/api/v1/inventory/rma/{id}/transition",
+            require_permission(
+                post(transition_rma_ticket_handler),
+                state,
+                "inventory:write",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/reorder-policies",
+            require_permission(
+                post(upsert_reorder_policy_handler),
+                state,
+                "inventory:write",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/reorder-alerts/evaluate",
+            require_permission(
+                post(evaluate_reorder_alerts_handler),
+                state,
+                "inventory:write",
+            ),
+        )
+        .route(
+            "/api/v1/inventory/reorder-alerts",
+            require_permission(get(list_reorder_alerts_handler), state, "inventory:read"),
+        )
+        .route(
+            "/api/v1/inventory/stock-opname",
+            require_permission(
+                post(finalize_stock_opname_handler),
+                state,
+                "inventory:write",
+            ),
+        )
 }

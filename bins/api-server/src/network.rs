@@ -243,3 +243,65 @@ pub(crate) async fn release_ipam_allocation_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/network/pops",
+            require_permission(get(list_pops_handler), state, "network:read").merge(
+                require_permission(post(create_pop_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/devices",
+            require_permission(get(list_devices_handler), state, "network:read").merge(
+                require_permission(post(create_device_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/pon-ports",
+            require_permission(get(list_pon_ports_handler), state, "network:read").merge(
+                require_permission(post(create_pon_port_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/odcs",
+            require_permission(get(list_odcs_handler), state, "network:read").merge(
+                require_permission(post(create_odc_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/odps",
+            require_permission(get(list_odps_handler), state, "network:read").merge(
+                require_permission(post(create_odp_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/odp-assignments",
+            require_permission(get(list_odp_assignments_handler), state, "network:read").merge(
+                require_permission(post(assign_odp_port_handler), state, "network:write"),
+            ),
+        )
+        .route(
+            "/api/v1/network/odp-assignments/{id}/release",
+            require_permission(post(release_odp_assignment_handler), state, "network:write"),
+        )
+        .route(
+            "/api/v1/ipam/prefixes",
+            require_permission(get(list_ipam_prefixes_handler), state, "ipam:read").merge(
+                require_permission(post(create_ipam_prefix_handler), state, "ipam:write"),
+            ),
+        )
+        .route(
+            "/api/v1/ipam/allocations",
+            require_permission(get(list_ipam_allocations_handler), state, "ipam:read").merge(
+                require_permission(post(allocate_ipam_handler), state, "ipam:write"),
+            ),
+        )
+        .route(
+            "/api/v1/ipam/allocations/{id}/release",
+            require_permission(post(release_ipam_allocation_handler), state, "ipam:write"),
+        )
+}

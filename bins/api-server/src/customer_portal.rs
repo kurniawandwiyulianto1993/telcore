@@ -308,3 +308,82 @@ pub(crate) async fn portal_submit_upgrade_handler(
         Err(err) => map_portal_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/portal/overview",
+            require_permission(get(portal_overview_handler), state, "portal:self_service"),
+        )
+        .route(
+            "/api/v1/portal/invoices",
+            require_permission(
+                get(portal_list_invoices_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/invoices/{id}/pdf",
+            require_permission(
+                get(portal_invoice_pdf_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/invoices/{id}/pay",
+            require_permission(
+                post(portal_initiate_payment_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/tickets",
+            require_permission(
+                get(portal_list_tickets_handler),
+                state,
+                "portal:self_service",
+            )
+            .merge(require_permission(
+                post(portal_create_ticket_handler),
+                state,
+                "portal:self_service",
+            )),
+        )
+        .route(
+            "/api/v1/portal/tickets/{id}",
+            require_permission(
+                get(portal_ticket_detail_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/tickets/{id}/comments",
+            require_permission(
+                post(portal_add_ticket_comment_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/subscriptions/{id}/upgrade-options",
+            require_permission(
+                get(portal_list_upgrade_options_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+        .route(
+            "/api/v1/portal/subscriptions/{id}/upgrade",
+            require_permission(
+                post(portal_submit_upgrade_handler),
+                state,
+                "portal:self_service",
+            ),
+        )
+}

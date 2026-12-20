@@ -630,3 +630,32 @@ pub(crate) async fn oidc_callback_handler(
     )
         .into_response()
 }
+
+pub(crate) fn public_router() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/auth/2fa/verify", post(verify_mfa_handler))
+        .route(
+            "/api/v1/auth/sso/oidc/callback",
+            post(oidc_callback_handler),
+        )
+}
+
+pub(crate) fn protected_router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/auth/2fa/enroll", post(enroll_totp_handler))
+        .route("/api/v1/auth/2fa/confirm", post(confirm_totp_handler))
+        .route("/api/v1/auth/2fa/disable", post(disable_totp_handler))
+        .route(
+            "/api/v1/auth/sso/providers",
+            require_permission(get(list_oidc_providers_handler), state, "auth:sso_manage").merge(
+                require_permission(post(create_oidc_provider_handler), state, "auth:sso_manage"),
+            ),
+        )
+        .route(
+            "/api/v1/auth/sso/mappings",
+            require_permission(post(create_oidc_mapping_handler), state, "auth:sso_manage"),
+        )
+}

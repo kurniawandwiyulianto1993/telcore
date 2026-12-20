@@ -80,3 +80,12 @@ pub(crate) async fn get_executive_kpis_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::get;
+    axum::Router::new().route(
+        "/api/v1/analytics/executive-kpis",
+        require_permission(get(get_executive_kpis_handler), state, "analytics:read"),
+    )
+}

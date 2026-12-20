@@ -85,3 +85,37 @@ pub(crate) async fn manual_retry_provisioning_job_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/network/nas-coa-configs",
+            require_permission(get(list_nas_coa_configs_handler), state, "network:read").merge(
+                require_permission(
+                    post(upsert_nas_coa_config_handler),
+                    state,
+                    "network:coa_execute",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/network/provisioning-jobs",
+            require_permission(get(list_provisioning_jobs_handler), state, "network:read").merge(
+                require_permission(
+                    post(enqueue_provisioning_job_handler),
+                    state,
+                    "network:coa_execute",
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/network/provisioning-jobs/{id}/retry",
+            require_permission(
+                post(manual_retry_provisioning_job_handler),
+                state,
+                "network:coa_execute",
+            ),
+        )
+}

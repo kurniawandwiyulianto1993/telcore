@@ -316,3 +316,41 @@ pub(crate) async fn csat_nps_analytics_handler(
         Err(err) => map_db_error(err),
     }
 }
+
+pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
+    use crate::rbac::require_permission;
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route(
+            "/api/v1/ops/carrier-services",
+            require_permission(post(create_carrier_service_handler), state, "ops:write"),
+        )
+        .route(
+            "/api/v1/ops/technicians/profile",
+            require_permission(post(upsert_technician_profile_handler), state, "ops:write"),
+        )
+        .route(
+            "/api/v1/ops/auto-dispatch",
+            require_permission(get(recommend_auto_dispatch_handler), state, "ops:read"),
+        )
+        .route(
+            "/api/v1/ops/kb/articles",
+            require_permission(post(create_kb_article_handler), state, "ops:write"),
+        )
+        .route(
+            "/api/v1/ops/kb/suggest",
+            require_permission(get(suggest_kb_handler), state, "ops:read"),
+        )
+        .route(
+            "/api/v1/ops/offline-sync",
+            require_permission(post(offline_wo_sync_handler), state, "ops:write"),
+        )
+        .route(
+            "/api/v1/ops/csat-nps",
+            require_permission(post(submit_csat_nps_handler), state, "ops:write"),
+        )
+        .route(
+            "/api/v1/ops/csat-nps/analytics",
+            require_permission(get(csat_nps_analytics_handler), state, "ops:read"),
+        )
+}
