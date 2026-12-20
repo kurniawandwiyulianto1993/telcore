@@ -48,11 +48,12 @@ pub(crate) struct AllocateInvoiceNumberRequest {
     pub period_ym: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct CreateApprovalWorkflowRequest {
     pub legal_entity_id: Option<Uuid>,
     pub name: String,
     pub resource_type: String,
+    #[schema(value_type = Vec<Object>)]
     pub steps: Vec<ApprovalRuleStep>,
 }
 
@@ -102,6 +103,15 @@ pub(crate) struct RecordWebhookAttemptPayload {
     pub error_message: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/legal-entities",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List legal entities")
+    )
+)]
 pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -113,6 +123,15 @@ pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/legal-entities",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Create legal entity")
+    )
+)]
 pub(crate) async fn create_legal_entity_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -216,6 +235,15 @@ pub(crate) async fn entity_tax_report_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/approvals/workflows",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List approval workflows")
+    )
+)]
 pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -227,6 +255,15 @@ pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/approvals/workflows",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Create approval workflow")
+    )
+)]
 pub(crate) async fn create_approval_workflow_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -328,6 +365,15 @@ pub(crate) async fn decide_approval_request_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/public-api-keys",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Create public API key")
+    )
+)]
 pub(crate) async fn create_public_api_key_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -375,6 +421,16 @@ pub(crate) async fn create_public_api_key_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/public-api-keys/{id}/revoke",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "API key UUID")),
+    responses(
+        (status = 200, description = "Revoke public API key")
+    )
+)]
 pub(crate) async fn revoke_public_api_key_handler(
     State(state): State<AppState>,
     Path(key_id): Path<Uuid>,
@@ -393,6 +449,15 @@ pub(crate) async fn revoke_public_api_key_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/webhooks",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List webhook subscriptions")
+    )
+)]
 pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -404,6 +469,15 @@ pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppSt
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/webhooks",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Create webhook subscription")
+    )
+)]
 pub(crate) async fn create_webhook_subscription_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

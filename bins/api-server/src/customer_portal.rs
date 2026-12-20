@@ -17,12 +17,12 @@ use uuid::Uuid;
 
 use crate::{error_response, require_db, AppState};
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct InitiatePortalPaymentRequest {
     pub channel: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct CreatePortalTicketRequest {
     pub category: String,
     pub subject: String,
@@ -30,12 +30,12 @@ pub(crate) struct CreatePortalTicketRequest {
     pub subscription_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct AddPortalCommentRequest {
     pub body: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct SubmitPortalUpgradeRequest {
     pub target_package_id: Uuid,
     pub effective_mode: Option<String>,
@@ -69,6 +69,15 @@ async fn require_portal_customer_id(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/overview",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Customer portal overview", body = crate::openapi_schemas::PortalOverviewSchema)
+    )
+)]
 pub(crate) async fn portal_overview_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -88,6 +97,15 @@ pub(crate) async fn portal_overview_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/invoices",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List customer portal invoices", body = crate::openapi_schemas::PortalInvoiceListSchema)
+    )
+)]
 pub(crate) async fn portal_list_invoices_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -107,6 +125,16 @@ pub(crate) async fn portal_list_invoices_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/invoices/{id}/pdf",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Invoice UUID")),
+    responses(
+        (status = 200, description = "Download customer invoice PDF")
+    )
+)]
 pub(crate) async fn portal_invoice_pdf_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -139,6 +167,16 @@ pub(crate) async fn portal_invoice_pdf_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/portal/invoices/{id}/pay",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Invoice UUID")),
+    responses(
+        (status = 201, description = "Initiate portal invoice payment intent", body = crate::openapi_schemas::PortalPaymentIntentSchema)
+    )
+)]
 pub(crate) async fn portal_initiate_payment_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -169,6 +207,15 @@ pub(crate) async fn portal_initiate_payment_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/tickets",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List customer portal tickets", body = crate::openapi_schemas::PortalTicketListSchema)
+    )
+)]
 pub(crate) async fn portal_list_tickets_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -188,6 +235,15 @@ pub(crate) async fn portal_list_tickets_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/portal/tickets",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Create customer portal ticket", body = crate::openapi_schemas::PortalTicketSummarySchema)
+    )
+)]
 pub(crate) async fn portal_create_ticket_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -214,6 +270,16 @@ pub(crate) async fn portal_create_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/tickets/{id}",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Ticket UUID")),
+    responses(
+        (status = 200, description = "Get customer portal ticket detail", body = crate::openapi_schemas::PortalTicketSummarySchema)
+    )
+)]
 pub(crate) async fn portal_ticket_detail_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -234,6 +300,16 @@ pub(crate) async fn portal_ticket_detail_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/portal/tickets/{id}/comments",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Ticket UUID")),
+    responses(
+        (status = 201, description = "Add comment to customer portal ticket")
+    )
+)]
 pub(crate) async fn portal_add_ticket_comment_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -255,6 +331,16 @@ pub(crate) async fn portal_add_ticket_comment_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/portal/subscriptions/{id}/upgrade-options",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Subscription UUID")),
+    responses(
+        (status = 200, description = "List package upgrade options", body = crate::openapi_schemas::PortalUpgradeOptionListSchema)
+    )
+)]
 pub(crate) async fn portal_list_upgrade_options_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -275,6 +361,16 @@ pub(crate) async fn portal_list_upgrade_options_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/portal/subscriptions/{id}/upgrade",
+    tag = "Customer Portal",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Subscription UUID")),
+    responses(
+        (status = 201, description = "Submit package upgrade request")
+    )
+)]
 pub(crate) async fn portal_submit_upgrade_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

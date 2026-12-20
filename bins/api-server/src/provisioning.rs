@@ -44,6 +44,15 @@ pub(crate) async fn upsert_nas_coa_config_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/provisioning-jobs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List RADIUS/NAS provisioning jobs", body = Vec<crate::openapi_schemas::ProvisioningJobSchema>)
+    )
+)]
 pub(crate) async fn list_provisioning_jobs_handler(
     State(state): State<AppState>,
     Query(query): Query<ProvisioningJobsQuery>,
@@ -72,6 +81,16 @@ pub(crate) async fn enqueue_provisioning_job_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/provisioning-jobs/{id}/retry",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Provisioning job UUID")),
+    responses(
+        (status = 200, description = "Retry failed provisioning job")
+    )
+)]
 pub(crate) async fn manual_retry_provisioning_job_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,

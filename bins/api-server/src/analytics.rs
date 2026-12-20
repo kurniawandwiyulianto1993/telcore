@@ -21,6 +21,23 @@ pub(crate) struct ExecutiveKpiQueryParams {
     pub customer_segment: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/analytics/executive-kpis",
+    tag = "Analytics",
+    security(("BearerAuth" = [])),
+    params(
+        ("period_start" = Option<String>, Query, description = "Start date (YYYY-MM-DD)"),
+        ("period_end" = Option<String>, Query, description = "End date (YYYY-MM-DD)"),
+        ("branch_id" = Option<String>, Query, description = "Optional branch UUID filter"),
+        ("customer_segment" = Option<String>, Query, description = "Customer segment filter")
+    ),
+    responses(
+        (status = 200, description = "Executive KPI report", body = crate::openapi_schemas::ExecutiveKpiReportSchema),
+        (status = 400, description = "Invalid query parameters", body = crate::ErrorBody),
+        (status = 403, description = "Forbidden", body = crate::ErrorBody)
+    )
+)]
 pub(crate) async fn get_executive_kpis_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

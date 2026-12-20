@@ -19,6 +19,7 @@ mod monitoring_outage;
 mod network;
 mod olt;
 pub mod openapi;
+pub mod openapi_schemas;
 mod ops_advanced;
 pub mod outbox_dispatcher;
 mod payments;

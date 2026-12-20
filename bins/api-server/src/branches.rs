@@ -200,7 +200,20 @@ pub(crate) async fn list_branches_handler(
     }
 }
 
-async fn get_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/branches/{id}",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Branch UUID")),
+    responses(
+        (status = 200, description = "Get branch detail", body = crate::openapi_schemas::BranchSummarySchema)
+    )
+)]
+pub(crate) async fn get_branch_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -250,11 +263,34 @@ async fn update_branch_handler(
     }
 }
 
-async fn activate_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    post,
+    path = "/api/v1/branches/{id}/activate",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Branch UUID")),
+    responses(
+        (status = 200, description = "Activate branch", body = crate::openapi_schemas::BranchSummarySchema)
+    )
+)]
+pub(crate) async fn activate_branch_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     set_branch_active_handler(state, id, true).await
 }
 
-async fn deactivate_branch_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/branches/{id}/deactivate",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Branch UUID")),
+    responses(
+        (status = 200, description = "Deactivate branch", body = crate::openapi_schemas::BranchSummarySchema)
+    )
+)]
+pub(crate) async fn deactivate_branch_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Response {

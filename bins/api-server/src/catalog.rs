@@ -62,7 +62,7 @@ pub(crate) fn router(state: &AppState) -> Router<AppState> {
         )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct CreatePackageRequest {
     pub code: String,
     pub name: String,
@@ -77,7 +77,7 @@ pub struct CreatePackageRequest {
     pub radius_profile: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct UpdatePackageRequest {
     pub name: Option<String>,
     pub otc_amount: Option<Decimal>,
@@ -94,7 +94,7 @@ pub struct ListPackagesQuery {
     pub active: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct CreateAddonRequest {
     pub code: String,
     pub name: String,
@@ -104,13 +104,13 @@ pub struct CreateAddonRequest {
     pub mrc_amount: Decimal,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct SubscriptionAddonItem {
     pub addon_id: Uuid,
     pub quantity: i32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct CreateSubscriptionRequest {
     pub subscription_code: String,
     pub customer_id: Uuid,
@@ -121,14 +121,23 @@ pub struct CreateSubscriptionRequest {
     pub addons: Option<Vec<SubscriptionAddonItem>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub struct TransitionSubscriptionRequest {
     pub target_status: String,
     pub effective_date: Option<chrono::DateTime<Utc>>,
     pub reason: Option<String>,
 }
 
-async fn create_package_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/packages",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Service package created", body = crate::openapi_schemas::ServicePackageRecordSchema)
+    )
+)]
+pub(crate) async fn create_package_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -222,7 +231,16 @@ async fn create_package_handler(
     (StatusCode::CREATED, Json(pkg)).into_response()
 }
 
-async fn list_packages_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/packages",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List of service packages", body = Vec<crate::openapi_schemas::ServicePackageRecordSchema>)
+    )
+)]
+pub(crate) async fn list_packages_handler(
     State(state): State<AppState>,
     Query(query): Query<ListPackagesQuery>,
 ) -> Response {
@@ -237,7 +255,17 @@ async fn list_packages_handler(
     }
 }
 
-async fn update_package_handler(
+#[utoipa::path(
+    patch,
+    path = "/api/v1/packages/{id}",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Package UUID")),
+    responses(
+        (status = 200, description = "Service package updated", body = crate::openapi_schemas::ServicePackageRecordSchema)
+    )
+)]
+pub(crate) async fn update_package_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -339,7 +367,16 @@ async fn update_package_handler(
     (StatusCode::OK, Json(updated)).into_response()
 }
 
-async fn create_addon_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/addons",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Service addon created", body = crate::openapi_schemas::GenericRecordSchema)
+    )
+)]
+pub(crate) async fn create_addon_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -408,7 +445,16 @@ async fn create_addon_handler(
     (StatusCode::CREATED, Json(addon)).into_response()
 }
 
-async fn list_addons_handler(State(state): State<AppState>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/addons",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List of service addons")
+    )
+)]
+pub(crate) async fn list_addons_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -420,7 +466,16 @@ async fn list_addons_handler(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn create_subscription_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/subscriptions",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 201, description = "Subscription created", body = crate::openapi_schemas::GenericRecordSchema)
+    )
+)]
+pub(crate) async fn create_subscription_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -541,7 +596,21 @@ async fn create_subscription_handler(
     (StatusCode::CREATED, Json(sub)).into_response()
 }
 
-async fn get_subscription_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/subscriptions/{id}",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Subscription UUID")),
+    responses(
+        (status = 200, description = "Subscription detail"),
+        (status = 404, description = "Subscription not found", body = crate::ErrorBody)
+    )
+)]
+pub(crate) async fn get_subscription_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -554,7 +623,17 @@ async fn get_subscription_handler(State(state): State<AppState>, Path(id): Path<
     }
 }
 
-async fn transition_subscription_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/subscriptions/{id}/transitions",
+    tag = "Catalog",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "Subscription UUID")),
+    responses(
+        (status = 200, description = "Subscription state transitioned")
+    )
+)]
+pub(crate) async fn transition_subscription_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
