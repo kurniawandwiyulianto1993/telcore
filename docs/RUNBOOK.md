@@ -109,3 +109,22 @@ pg_dump --format=custom --no-owner "$RADIUS_DATABASE_URL" -f "telcore-radius-$(d
    - Periksa status migrasi FreeRADIUS dan ruang disk `radius-postgres`.
    - Restart `network-worker` (`docker compose -f deploy/docker-compose.prod.yml restart network-worker`).
 3. Karena event NATS JetStream memakai `Nats-Msg-Id` idempoten dan durable consumer, pesan sinkronisasi yang tertunda akan diproses ulang secara otomatis setelah `network-worker` pulih.
+
+---
+
+## 6. Konfigurasi Trusted Proxy & Public Rate Limit
+
+`api-server` menggunakan alamat peer TCP (`ConnectInfo<SocketAddr>`) sebagai sumber IP utama untuk rate limiting endpoint publik (`/api/public/v1/*`, `/api/v1/portal/*`, `/api/v1/webhooks/payments`). Header `X-Forwarded-For` / `X-Real-IP` hanya dipercaya jika koneksi berasal dari CIDR dalam `TRUSTED_PROXIES`.
+
+| Variabel Env | Default | Fungsi |
+|---|---|---|
+| `TRUSTED_PROXIES` | *(kosong)* | Daftar IP/CIDR reverse proxy tepercaya (dipisah koma, mis. `10.0.0.0/8,172.16.0.0/12,127.0.0.1/32`). |
+| `TRUSTED_PROXY_COUNT` | `0` | Jumlah hop proxy tepercaya (dihitung dari kanan pada `X-Forwarded-For`). Jika `0`, parser memilih IP pertama dari kanan yang tidak termasuk `TRUSTED_PROXIES`. |
+| `PUBLIC_RATE_LIMIT_MAX_REQUESTS` | `120` | Maksimum request per jendela waktu per IP klien. |
+| `PUBLIC_RATE_LIMIT_WINDOW_SECS` | `60` | Durasi jendela rate limit (detik). |
+| `PUBLIC_RATE_LIMIT_MAX_BUCKETS` | `10000` | Batas maksimum entri bucket di memori; entri kedaluwarsa otomatis dibersihkan (dan entri tertua di-evict jika kapasitas penuh). |
+
+### Rekomendasi Deployment Nginx
+- **Single edge Nginx (`deploy/nginx/default.conf`)**: gunakan `proxy_set_header X-Forwarded-For $remote_addr;` dan atur `TRUSTED_PROXIES` ke subnet/IP container Nginx dengan `TRUSTED_PROXY_COUNT=1`.
+- **Nginx di belakang CDN/Load Balancer tepercaya**: gunakan `$proxy_add_x_forwarded_for`, masukkan seluruh subnet LB/CDN dan Nginx ke `TRUSTED_PROXIES`, lalu set `TRUSTED_PROXY_COUNT` sesuai jumlah hop tepercaya.
+- Header `x-api-key` yang belum tervalidasi tidak membuat bucket terpisah agar penyerang tidak dapat melewati rate limit atau membanjiri memori dengan key acak.
