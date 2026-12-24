@@ -124,7 +124,22 @@ pg_dump --format=custom --no-owner "$RADIUS_DATABASE_URL" -f "telcore-radius-$(d
 | `PUBLIC_RATE_LIMIT_WINDOW_SECS` | `60` | Durasi jendela rate limit (detik). |
 | `PUBLIC_RATE_LIMIT_MAX_BUCKETS` | `10000` | Batas maksimum entri bucket di memori; entri kedaluwarsa otomatis dibersihkan (dan entri tertua di-evict jika kapasitas penuh). |
 
+### Catatan Upgrade (#115 / #116)
+`TRUSTED_PROXIES` **wajib diisi sebelum men-deploy versi yang memuat #115 di belakang Nginx**. Jika dibiarkan kosong, seluruh klien akan terlihat sebagai satu IP (proxy) dan berbagi satu bucket rate limit default (120 request/menit), sehingga pengguna sah dan payment gateway dapat menerima `429`.
+
 ### Rekomendasi Deployment Nginx
-- **Single edge Nginx (`deploy/nginx/default.conf`)**: gunakan `proxy_set_header X-Forwarded-For $remote_addr;` dan atur `TRUSTED_PROXIES` ke subnet/IP container Nginx dengan `TRUSTED_PROXY_COUNT=1`.
+- **Docker Compose (`deploy/docker-compose.prod.yml`)**: network `telcore_net` menggunakan subnet tetap `172.28.0.0/24`. Atur:
+  ```env
+  TRUSTED_PROXIES=172.28.0.0/24
+  TRUSTED_PROXY_COUNT=1
+  PUBLIC_RATE_LIMIT_MAX_BUCKETS=10000
+  ```
+- **systemd (`/etc/telcore/api-server.env`) dengan Nginx di host yang sama**:
+  ```env
+  TRUSTED_PROXIES=127.0.0.1/32,::1/128
+  TRUSTED_PROXY_COUNT=1
+  PUBLIC_RATE_LIMIT_MAX_BUCKETS=10000
+  ```
+- **Single edge Nginx (`deploy/nginx/default.conf`)**: gunakan `proxy_set_header X-Forwarded-For $remote_addr;` dan atur `TRUSTED_PROXIES` ke subnet/IP proxy dengan `TRUSTED_PROXY_COUNT=1`.
 - **Nginx di belakang CDN/Load Balancer tepercaya**: gunakan `$proxy_add_x_forwarded_for`, masukkan seluruh subnet LB/CDN dan Nginx ke `TRUSTED_PROXIES`, lalu set `TRUSTED_PROXY_COUNT` sesuai jumlah hop tepercaya.
 - Header `x-api-key` yang belum tervalidasi tidak membuat bucket terpisah agar penyerang tidak dapat melewati rate limit atau membanjiri memori dengan key acak.

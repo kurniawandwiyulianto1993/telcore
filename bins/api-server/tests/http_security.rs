@@ -337,3 +337,83 @@ fn api_config_parses_cors_allowed_origins_and_security_limits() {
     assert_eq!(cfg.security.trusted_proxy_count, 2);
     assert_eq!(cfg.security.public_rate_limit_max_buckets, 5000);
 }
+
+#[test]
+fn production_config_without_trusted_proxies_is_valid_and_flags_warning() {
+    let cfg = ApiConfig::from_lookup(|key| match key {
+        "TELCORE_ENV" => Some("production".to_string()),
+        "MASTER_KEY" => {
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string())
+        }
+        "JWT_SECRET" => Some("super-long-production-jwt-secret-key-at-least-32-bytes".to_string()),
+        _ => None,
+    })
+    .expect("production config without TRUSTED_PROXIES must remain valid");
+    assert!(cfg.security.is_production);
+    assert!(cfg.security.trusted_proxies.is_empty());
+    assert!(cfg.security.should_warn_empty_trusted_proxies());
+
+    let configured_cfg = ApiConfig::from_lookup(|key| match key {
+        "TELCORE_ENV" => Some("production".to_string()),
+        "MASTER_KEY" => {
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string())
+        }
+        "JWT_SECRET" => Some("super-long-production-jwt-secret-key-at-least-32-bytes".to_string()),
+        "TRUSTED_PROXIES" => Some("172.28.0.0/24".to_string()),
+        "TRUSTED_PROXY_COUNT" => Some("1".to_string()),
+        _ => None,
+    })
+    .expect("production config with TRUSTED_PROXIES");
+    assert!(!configured_cfg.security.should_warn_empty_trusted_proxies());
+
+    let dev_cfg = ApiConfig::from_lookup(|_| None).expect("dev config");
+    assert!(!dev_cfg.security.should_warn_empty_trusted_proxies());
+}
+
+#[tokio::test]
+async fn compose_subnet_proxy_isolates_rate_limit_buckets_by_forwarded_ip() {
+    let state = test_state(HttpSecurityConfig {
+        public_rate_limit_max_requests: 2,
+        public_rate_limit_window_secs: 60,
+        trusted_proxies: vec![IpCidr::parse("172.28.0.0/24").expect("compose subnet cidr")],
+        trusted_proxy_count: 1,
+        ..Default::default()
+    });
+
+    // Exhaust client A's bucket through the compose network Nginx peer.
+    for _ in 0..2 {
+        let resp = build_router(state.clone())
+            .oneshot(req_with_peer(
+                Method::GET,
+                "/api/public/v1/openapi.json",
+                "172.28.0.10:50001",
+                &[("x-forwarded-for", "198.51.100.10")],
+            ))
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    let throttled_a = build_router(state.clone())
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "172.28.0.10:50002",
+            &[("x-forwarded-for", "198.51.100.10")],
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(throttled_a.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Client B arriving via the same compose proxy peer gets its own bucket.
+    let allowed_b = build_router(state)
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "172.28.0.10:50003",
+            &[("x-forwarded-for", "198.51.100.11")],
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(allowed_b.status(), StatusCode::OK);
+}
