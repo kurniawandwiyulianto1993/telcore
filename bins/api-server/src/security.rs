@@ -119,6 +119,10 @@ impl HttpSecurityConfig {
     pub fn is_trusted_proxy(&self, ip: IpAddr) -> bool {
         self.trusted_proxies.iter().any(|cidr| cidr.contains(ip))
     }
+
+    pub fn should_warn_empty_trusted_proxies(&self) -> bool {
+        self.is_production && self.trusted_proxies.is_empty()
+    }
 }
 
 #[derive(Debug)]

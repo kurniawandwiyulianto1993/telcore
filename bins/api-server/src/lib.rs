@@ -239,6 +239,12 @@ impl ApiConfig {
             trusted_proxy_count,
         };
 
+        if security.should_warn_empty_trusted_proxies() {
+            tracing::warn!(
+                "TELCORE_ENV is production but TRUSTED_PROXIES is empty; X-Forwarded-For and X-Real-IP will be ignored and clients behind a reverse proxy will share one rate-limit bucket"
+            );
+        }
+
         Ok(Self {
             bind_addr,
             database_url,
