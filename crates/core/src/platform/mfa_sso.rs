@@ -1,9 +1,14 @@
 use crate::{MasterKey, SecretCipher, SecretString};
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use chrono::{DateTime, Utc};
+use hmac::{Hmac, KeyInit, Mac};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+type HmacSha1 = Hmac<Sha1>;
 use std::collections::BTreeSet;
 use thiserror::Error;
 use uuid::Uuid;
@@ -85,111 +90,6 @@ pub fn decode_base32(input: &str) -> Result<Vec<u8>, MfaSsoError> {
     Ok(out)
 }
 
-/// FIPS 180-4 SHA-1 implementation strictly for RFC 6238 TOTP / RFC 4226 HOTP compatibility.
-fn sha1_digest(data: &[u8]) -> [u8; 20] {
-    let mut h0: u32 = 0x6745_2301;
-    let mut h1: u32 = 0xEFCD_AB89;
-    let mut h2: u32 = 0x98BA_DCFE;
-    let mut h3: u32 = 0x1032_5476;
-    let mut h4: u32 = 0xC3D2_E1F0;
-
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0x00);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in msg.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for (i, word) in w.iter_mut().take(16).enumerate() {
-            let offset = i * 4;
-            *word = u32::from_be_bytes([
-                chunk[offset],
-                chunk[offset + 1],
-                chunk[offset + 2],
-                chunk[offset + 3],
-            ]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-
-        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h0 = h0.wrapping_add(a);
-        h1 = h1.wrapping_add(b);
-        h2 = h2.wrapping_add(c);
-        h3 = h3.wrapping_add(d);
-        h4 = h4.wrapping_add(e);
-    }
-
-    let mut out = [0u8; 20];
-    out[0..4].copy_from_slice(&h0.to_be_bytes());
-    out[4..8].copy_from_slice(&h1.to_be_bytes());
-    out[8..12].copy_from_slice(&h2.to_be_bytes());
-    out[12..16].copy_from_slice(&h3.to_be_bytes());
-    out[16..20].copy_from_slice(&h4.to_be_bytes());
-    out
-}
-
-fn hmac_sha1(key: &[u8], message: &[u8]) -> [u8; 20] {
-    let mut key_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = sha1_digest(key);
-        key_block[..20].copy_from_slice(&hashed);
-    } else {
-        key_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= key_block[i];
-        opad[i] ^= key_block[i];
-    }
-
-    let mut inner = Vec::with_capacity(64 + message.len());
-    inner.extend_from_slice(&ipad);
-    inner.extend_from_slice(message);
-    let inner_hash = sha1_digest(&inner);
-
-    let mut outer = Vec::with_capacity(64 + 20);
-    outer.extend_from_slice(&opad);
-    outer.extend_from_slice(&inner_hash);
-    sha1_digest(&outer)
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 pub fn generate_totp_secret() -> SecretString {
     let mut raw = [0u8; 20];
     OsRng.fill_bytes(&mut raw);
@@ -226,7 +126,10 @@ fn hotp_code_for_step(secret_bytes: &[u8], step: u64, digits: u32) -> Result<Str
         ));
     }
     let counter = step.to_be_bytes();
-    let digest = hmac_sha1(secret_bytes, &counter);
+    let mut mac = HmacSha1::new_from_slice(secret_bytes)
+        .map_err(|e| MfaSsoError::CryptoError(e.to_string()))?;
+    mac.update(&counter);
+    let digest = mac.finalize().into_bytes();
     let offset = (digest[19] & 0x0f) as usize;
     let bin_code = ((u32::from(digest[offset]) & 0x7f) << 24)
         | (u32::from(digest[offset + 1]) << 16)
@@ -274,7 +177,7 @@ pub fn verify_totp_code(
         }
         let expected =
             hotp_code_for_step(&secret_bytes, candidate_step as u64, DEFAULT_TOTP_DIGITS)?;
-        if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
+        if bool::from(trimmed.as_bytes().ct_eq(expected.as_bytes())) {
             return Ok(Some(candidate_step));
         }
     }
@@ -572,9 +475,17 @@ mod tests {
         assert_eq!(seed_b32, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
         let secret = SecretString::new(seed_b32).unwrap();
 
-        // RFC 6238 test vector for T=59s (SHA1 8-digit = 94287082 -> 6-digit = 287082)
-        let code_59 = generate_totp_code(&secret, 59, 30, 6).unwrap();
-        assert_eq!(code_59, "287082");
+        // RFC 6238 Appendix B SHA1 test vectors
+        for (ts, expected_8, expected_6) in [
+            (59, "94287082", "287082"),
+            (1_111_111_109, "07081804", "081804"),
+            (1_111_111_111, "14050471", "050471"),
+            (1_234_567_890, "89005924", "005924"),
+            (2_000_000_000, "69279037", "279037"),
+        ] {
+            assert_eq!(generate_totp_code(&secret, ts, 30, 8).unwrap(), expected_8);
+            assert_eq!(generate_totp_code(&secret, ts, 30, 6).unwrap(), expected_6);
+        }
 
         // Verify exact step and +/- 1 step skew
         assert_eq!(verify_totp_code(&secret, "287082", 59, 1).unwrap(), Some(1));

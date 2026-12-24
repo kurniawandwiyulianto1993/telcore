@@ -1,9 +1,12 @@
 use crate::billing::{BillingError, InvoiceStatus};
 use crate::money::Money;
 use crate::secret::SecretString;
+use hmac::{Hmac, KeyInit, Mac};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -183,53 +186,12 @@ pub fn generate_qris_payload(
     Ok(body)
 }
 
-fn hmac_sha256_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
-    const BLOCK_SIZE: usize = 64;
-    let mut k_block = [0u8; BLOCK_SIZE];
-    if key.len() > BLOCK_SIZE {
-        let hashed = Sha256::digest(key);
-        k_block[..32].copy_from_slice(&hashed);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; BLOCK_SIZE];
-    let mut opad = [0x5cu8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(data);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    let outer_hash = outer.finalize();
-
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&outer_hash);
-    out
-}
-
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 /// Computes lowercase hex HMAC-SHA256 signature over raw webhook payload bytes.
 pub fn compute_webhook_signature(secret: &SecretString, payload: &[u8]) -> String {
-    let mac = hmac_sha256_bytes(secret.expose_secret().as_bytes(), payload);
-    hex::encode(mac)
+    let mut mac = HmacSha256::new_from_slice(secret.expose_secret().as_bytes())
+        .expect("HMAC-SHA256 accepts keys of any length");
+    mac.update(payload);
+    hex::encode(mac.finalize().into_bytes())
 }
 
 /// Verifies a hex-encoded HMAC-SHA256 webhook signature in constant time.
@@ -245,8 +207,11 @@ pub fn verify_webhook_signature(
     let Ok(provided) = hex::decode(cleaned) else {
         return false;
     };
-    let expected = hmac_sha256_bytes(secret.expose_secret().as_bytes(), payload);
-    ct_eq(&expected, &provided)
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret.expose_secret().as_bytes()) else {
+        return false;
+    };
+    mac.update(payload);
+    mac.verify_slice(&provided).is_ok()
 }
 
 /// Calculates exact payment allocation against an invoice, supporting partial payments
@@ -355,6 +320,30 @@ mod tests {
 
         let other_secret = SecretString::new("wrong_secret").expect("wrong");
         assert!(!verify_webhook_signature(&other_secret, body, &sig));
+    }
+
+    #[test]
+    fn rfc4231_hmac_sha256_test_vectors() {
+        // Test Case 2
+        let key2 = SecretString::new("Jefe").expect("secret");
+        let sig2 = compute_webhook_signature(&key2, b"what do ya want for nothing?");
+        assert_eq!(
+            sig2,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert!(verify_webhook_signature(
+            &key2,
+            b"what do ya want for nothing?",
+            &sig2
+        ));
+
+        // Test Case 6: key longer than 64-byte block size
+        let mut mac = HmacSha256::new_from_slice(&[0xaa; 131]).expect("hmac");
+        mac.update(b"Test Using Larger Than Block-Size Key - Hash Key First");
+        assert_eq!(
+            hex::encode(mac.finalize().into_bytes()),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
     }
 
     #[test]
