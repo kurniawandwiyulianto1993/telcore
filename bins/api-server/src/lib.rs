@@ -32,7 +32,7 @@ pub mod security;
 mod ticketing;
 
 pub use auth::{AuthProfileResponse, LoginRequest, RefreshRequest, TokenResponse};
-pub use security::{HttpSecurityConfig, PublicRateLimiter};
+pub use security::{HttpSecurityConfig, IpCidr, PublicRateLimiter};
 
 use axum::{
     extract::{DefaultBodyLimit, MatchedPath, Request, State},
@@ -112,9 +112,10 @@ impl AppState {
     }
 
     pub fn with_security(mut self, security: HttpSecurityConfig) -> Self {
-        self.public_rate_limiter = Arc::new(Mutex::new(PublicRateLimiter::new(
+        self.public_rate_limiter = Arc::new(Mutex::new(PublicRateLimiter::with_max_buckets(
             security.public_rate_limit_max_requests.max(1),
             Duration::seconds(security.public_rate_limit_window_secs.max(1)),
+            security.public_rate_limit_max_buckets.max(1),
         )));
         self.security = security;
         self
@@ -210,6 +211,21 @@ impl ApiConfig {
             .and_then(|v| v.parse::<i64>().ok())
             .filter(|v| *v > 0)
             .unwrap_or(security::DEFAULT_PUBLIC_RATE_LIMIT_WINDOW_SECS);
+        let public_rate_limit_max_buckets = lookup("PUBLIC_RATE_LIMIT_MAX_BUCKETS")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(security::DEFAULT_PUBLIC_RATE_LIMIT_MAX_BUCKETS);
+        let trusted_proxies = security::parse_trusted_proxies(lookup("TRUSTED_PROXIES"))
+            .map_err(|err| anyhow::anyhow!("invalid TRUSTED_PROXIES: {err}"))?;
+        let trusted_proxy_count = match lookup("TRUSTED_PROXY_COUNT")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            Some(raw) => raw.parse::<usize>().map_err(|_| {
+                anyhow::anyhow!("TRUSTED_PROXY_COUNT must be a non-negative integer")
+            })?,
+            None => security::DEFAULT_TRUSTED_PROXY_COUNT,
+        };
 
         let security = HttpSecurityConfig {
             is_production,
@@ -218,6 +234,9 @@ impl ApiConfig {
             request_timeout_secs,
             public_rate_limit_max_requests,
             public_rate_limit_window_secs,
+            public_rate_limit_max_buckets,
+            trusted_proxies,
+            trusted_proxy_count,
         };
 
         Ok(Self {

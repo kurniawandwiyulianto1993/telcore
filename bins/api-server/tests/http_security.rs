@@ -1,14 +1,27 @@
-use api_server::{build_router, ApiConfig, AppState, HttpSecurityConfig};
+use api_server::{build_router, ApiConfig, AppState, HttpSecurityConfig, IpCidr};
 use axum::{
     body::Body,
+    extract::ConnectInfo,
     http::{header, Method, Request, StatusCode},
 };
 use metrics_exporter_prometheus::PrometheusBuilder;
+use std::net::SocketAddr;
 use tower::ServiceExt;
 
 fn test_state(security: HttpSecurityConfig) -> AppState {
     let metrics = PrometheusBuilder::new().build_recorder().handle();
     AppState::with_default_limiter(None, None, metrics, None).with_security(security)
+}
+
+fn req_with_peer(method: Method, uri: &str, peer: &str, headers: &[(&str, &str)]) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (k, v) in headers {
+        builder = builder.header(*k, *v);
+    }
+    let mut req = builder.body(Body::empty()).expect("req");
+    req.extensions_mut()
+        .insert(ConnectInfo(peer.parse::<SocketAddr>().expect("peer addr")));
+    req
 }
 
 #[tokio::test]
@@ -162,55 +175,129 @@ async fn payload_exceeding_body_limit_returns_413_payload_too_large() {
 }
 
 #[tokio::test]
-async fn burst_requests_to_public_endpoints_return_429_and_isolate_api_keys() {
+async fn untrusted_peer_cannot_bypass_rate_limit_with_spoofed_xff() {
     let state = test_state(HttpSecurityConfig {
         public_rate_limit_max_requests: 2,
         public_rate_limit_window_secs: 60,
         ..Default::default()
     });
 
-    for _ in 0..2 {
+    for spoofed in ["198.51.100.1", "198.51.100.2"] {
         let resp = build_router(state.clone())
-            .oneshot(
-                Request::builder()
-                    .method(Method::GET)
-                    .uri("/api/public/v1/openapi.json")
-                    .header("x-forwarded-for", "203.0.113.10")
-                    .body(Body::empty())
-                    .expect("req"),
-            )
+            .oneshot(req_with_peer(
+                Method::GET,
+                "/api/public/v1/openapi.json",
+                "203.0.113.10:40001",
+                &[("x-forwarded-for", spoofed)],
+            ))
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    let throttled = build_router(state)
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "203.0.113.10:40002",
+            &[("x-forwarded-for", "198.51.100.3")],
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(throttled.headers().get(header::RETRY_AFTER).is_some());
+}
+
+#[tokio::test]
+async fn trusted_proxy_extracts_real_client_ip_from_right_side_of_xff() {
+    let state = test_state(HttpSecurityConfig {
+        public_rate_limit_max_requests: 2,
+        public_rate_limit_window_secs: 60,
+        trusted_proxies: vec![IpCidr::parse("10.0.0.0/8").expect("cidr")],
+        trusted_proxy_count: 1,
+        ..Default::default()
+    });
+
+    // Real client A spoofs leftmost XFF values but still hits its own limit.
+    for spoofed in ["192.0.2.1", "192.0.2.2"] {
+        let xff = format!("{spoofed}, 203.0.113.20");
+        let resp = build_router(state.clone())
+            .oneshot(req_with_peer(
+                Method::GET,
+                "/api/public/v1/openapi.json",
+                "10.0.0.10:50000",
+                &[("x-forwarded-for", &xff)],
+            ))
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    let throttled_a = build_router(state.clone())
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "10.0.0.10:50000",
+            &[("x-forwarded-for", "192.0.2.3, 203.0.113.20")],
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(throttled_a.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Distinct real client B behind the same trusted proxy has its own bucket.
+    let allowed_b = build_router(state)
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "10.0.0.10:50000",
+            &[("x-forwarded-for", "203.0.113.21")],
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(allowed_b.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn random_api_keys_do_not_bypass_rate_limit_or_create_new_buckets() {
+    let state = test_state(HttpSecurityConfig {
+        public_rate_limit_max_requests: 2,
+        public_rate_limit_window_secs: 60,
+        ..Default::default()
+    });
+
+    for key in ["tk_random_1", "tk_random_2"] {
+        let resp = build_router(state.clone())
+            .oneshot(req_with_peer(
+                Method::GET,
+                "/api/public/v1/openapi.json",
+                "203.0.113.30:41000",
+                &[("x-api-key", key)],
+            ))
             .await
             .expect("resp");
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
     let throttled = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/api/public/v1/openapi.json")
-                .header("x-forwarded-for", "203.0.113.10")
-                .body(Body::empty())
-                .expect("req"),
-        )
+        .oneshot(req_with_peer(
+            Method::GET,
+            "/api/public/v1/openapi.json",
+            "203.0.113.30:41000",
+            &[("x-api-key", "tk_random_3")],
+        ))
         .await
         .expect("resp");
     assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert!(throttled.headers().get(header::RETRY_AFTER).is_some());
 
-    // Different API key / IP must have its own bucket
-    let other_resp = build_router(state)
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/api/public/v1/openapi.json")
-                .header("x-api-key", "tk_live_other_tenant")
-                .body(Body::empty())
-                .expect("req"),
-        )
-        .await
-        .expect("resp");
-    assert_eq!(other_resp.status(), StatusCode::OK);
+    let bucket_count = state
+        .public_rate_limiter
+        .lock()
+        .expect("limiter lock")
+        .len();
+    assert_eq!(
+        bucket_count, 1,
+        "random x-api-key headers must not allocate separate buckets"
+    );
 }
 
 #[test]
@@ -221,6 +308,9 @@ fn api_config_parses_cors_allowed_origins_and_security_limits() {
         }
         "HTTP_MAX_BODY_BYTES" => Some("1048576".to_string()),
         "HTTP_REQUEST_TIMEOUT_SECS" => Some("15".to_string()),
+        "TRUSTED_PROXIES" => Some(" 10.0.0.0/8 , 127.0.0.1 ".to_string()),
+        "TRUSTED_PROXY_COUNT" => Some("2".to_string()),
+        "PUBLIC_RATE_LIMIT_MAX_BUCKETS" => Some("5000".to_string()),
         _ => None,
     })
     .expect("valid security config");
@@ -234,4 +324,16 @@ fn api_config_parses_cors_allowed_origins_and_security_limits() {
     );
     assert_eq!(cfg.security.max_body_bytes, 1_048_576);
     assert_eq!(cfg.security.request_timeout_secs, 15);
+    assert_eq!(cfg.security.trusted_proxies.len(), 2);
+    assert!(cfg
+        .security
+        .is_trusted_proxy("10.1.2.3".parse().expect("ip")));
+    assert!(cfg
+        .security
+        .is_trusted_proxy("127.0.0.1".parse().expect("ip")));
+    assert!(!cfg
+        .security
+        .is_trusted_proxy("203.0.113.1".parse().expect("ip")));
+    assert_eq!(cfg.security.trusted_proxy_count, 2);
+    assert_eq!(cfg.security.public_rate_limit_max_buckets, 5000);
 }
