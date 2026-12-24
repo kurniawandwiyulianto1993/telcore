@@ -294,9 +294,9 @@ fn is_rate_limited_public_path(path: &str) -> bool {
         || path == "/api/v1/webhooks/payments"
 }
 
-fn extract_forwarded_for_ips(req: &Request) -> Vec<IpAddr> {
+fn extract_forwarded_for_ips(headers: &axum::http::HeaderMap) -> Vec<IpAddr> {
     let mut ips = Vec::new();
-    for val in req.headers().get_all("x-forwarded-for") {
+    for val in headers.get_all("x-forwarded-for") {
         if let Ok(raw) = val.to_str() {
             for part in raw.split(',') {
                 if let Ok(ip) = part.trim().parse::<IpAddr>() {
@@ -308,19 +308,18 @@ fn extract_forwarded_for_ips(req: &Request) -> Vec<IpAddr> {
     ips
 }
 
-pub fn extract_client_ip(req: &Request, security: &HttpSecurityConfig) -> Option<IpAddr> {
-    let peer_ip = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ci| ci.0.ip());
-
+pub fn extract_client_ip_from_parts(
+    peer_ip: Option<IpAddr>,
+    headers: &axum::http::HeaderMap,
+    security: &HttpSecurityConfig,
+) -> Option<IpAddr> {
     let peer = peer_ip?;
 
     if !security.is_trusted_proxy(peer) {
         return Some(peer);
     }
 
-    let xff_ips = extract_forwarded_for_ips(req);
+    let xff_ips = extract_forwarded_for_ips(headers);
     if !xff_ips.is_empty() {
         if security.trusted_proxy_count > 0 {
             let skip_from_right = security.trusted_proxy_count.saturating_sub(1);
@@ -339,8 +338,7 @@ pub fn extract_client_ip(req: &Request, security: &HttpSecurityConfig) -> Option
         return xff_ips.first().copied();
     }
 
-    if let Some(real_ip) = req
-        .headers()
+    if let Some(real_ip) = headers
         .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<IpAddr>().ok())
@@ -349,6 +347,14 @@ pub fn extract_client_ip(req: &Request, security: &HttpSecurityConfig) -> Option
     }
 
     Some(peer)
+}
+
+pub fn extract_client_ip(req: &Request, security: &HttpSecurityConfig) -> Option<IpAddr> {
+    let peer_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.ip());
+    extract_client_ip_from_parts(peer_ip, req.headers(), security)
 }
 
 fn extract_rate_limit_key(req: &Request, security: &HttpSecurityConfig) -> String {

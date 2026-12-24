@@ -40,6 +40,27 @@ async fn main() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let dispatcher = OutboxDispatcher::new(db.clone(), OutboxRetryPolicy::default());
     let dispatcher_bus = events.clone();
+    let cleanup_pool = db.clone();
+    let mut cleanup_shutdown_rx = shutdown_rx.clone();
+    let cleanup_handle = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {
+                    if let Err(err) = telcore_db::auth::AuthRepo::purge_expired_login_rate_limits(
+                        &cleanup_pool,
+                        chrono::Utc::now(),
+                    ).await {
+                        tracing::warn!(error = %err, "failed to purge expired login rate limits");
+                    }
+                }
+                _ = cleanup_shutdown_rx.changed() => {
+                    break;
+                }
+            }
+        }
+    });
+
     let dispatcher_handle = tokio::spawn(async move {
         dispatcher
             .run_until_shutdown(&dispatcher_bus, Duration::from_secs(2), 50, shutdown_rx)
@@ -74,6 +95,9 @@ async fn main() -> anyhow::Result<()> {
     })
     .await?;
 
+    if let Err(err) = cleanup_handle.await {
+        tracing::error!(error = %err, "login rate limit cleanup task join error during shutdown");
+    }
     if let Err(err) = dispatcher_handle.await {
         tracing::error!(error = %err, "outbox dispatcher task join error during shutdown");
     }

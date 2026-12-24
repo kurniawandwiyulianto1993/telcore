@@ -147,8 +147,9 @@ pub use platform::analytics::{
     CustomerSegmentFilter, MAX_ANALYTICS_RANGE_DAYS,
 };
 pub use platform::auth::{
-    generate_refresh_token, hash_password, hash_refresh_token, verify_password, AccessTokenClaims,
-    AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
+    generate_refresh_token, hash_password, hash_refresh_token, login_backoff_seconds,
+    verify_password, AccessTokenClaims, AuthError, JwtService, LoginRateLimiter, RateLimitDecision,
+    LOGIN_IP_MAX_FAILURES, LOGIN_PAIR_MAX_FAILURES, LOGIN_RATE_LIMIT_WINDOW_SECS,
 };
 pub use platform::branch::{validate_branch_name, BranchCode, BranchError};
 pub use platform::enterprise::{

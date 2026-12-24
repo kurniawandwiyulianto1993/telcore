@@ -204,6 +204,23 @@ impl JwtService {
     }
 }
 
+pub const LOGIN_PAIR_MAX_FAILURES: i32 = 5;
+pub const LOGIN_IP_MAX_FAILURES: i32 = 15;
+pub const LOGIN_RATE_LIMIT_WINDOW_SECS: i64 = 15 * 60;
+
+/// Computes progressive lockout backoff in seconds once failures reach `max_failures`.
+/// Returns `0` when the attempt count is still below the lockout threshold.
+pub fn login_backoff_seconds(failure_count: i32, max_failures: i32, max_window_secs: i64) -> i64 {
+    if failure_count < max_failures.max(1) {
+        return 0;
+    }
+    let excess = (failure_count - max_failures.max(1)).clamp(0, 5) as u32;
+    let base_secs: i64 = 30;
+    base_secs
+        .saturating_mul(1_i64 << excess)
+        .min(max_window_secs.max(1))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateLimitDecision {
     Allowed,
@@ -264,6 +281,16 @@ impl LoginRateLimiter {
 
     pub fn record_success(&mut self, key: &str) {
         self.failures.remove(key);
+    }
+
+    pub fn evict_expired(&mut self, now: DateTime<Utc>) -> usize {
+        let cutoff = now - self.window;
+        let before = self.failures.len();
+        self.failures.retain(|_, entries| {
+            Self::prune_entries(entries, cutoff);
+            !entries.is_empty()
+        });
+        before.saturating_sub(self.failures.len())
     }
 }
 
@@ -342,6 +369,29 @@ mod tests {
             limiter.check("127.0.0.1:admin", t0 + Duration::minutes(16)),
             RateLimitDecision::Allowed
         );
+    }
+
+    #[test]
+    fn login_backoff_escalates_exponentially_and_caps_at_window() {
+        assert_eq!(login_backoff_seconds(1, 5, 900), 0);
+        assert_eq!(login_backoff_seconds(4, 5, 900), 0);
+        assert_eq!(login_backoff_seconds(5, 5, 900), 30);
+        assert_eq!(login_backoff_seconds(6, 5, 900), 60);
+        assert_eq!(login_backoff_seconds(7, 5, 900), 120);
+        assert_eq!(login_backoff_seconds(8, 5, 900), 240);
+        assert_eq!(login_backoff_seconds(9, 5, 900), 480);
+        assert_eq!(login_backoff_seconds(10, 5, 900), 900);
+        assert_eq!(login_backoff_seconds(50, 5, 900), 900);
+    }
+
+    #[test]
+    fn login_rate_limiter_evicts_expired_keys() {
+        let mut limiter = LoginRateLimiter::new(5, Duration::minutes(15));
+        let t0 = Utc::now();
+        limiter.record_failure("ip:1|alice", t0);
+        limiter.record_failure("ip:2|bob", t0 + Duration::minutes(10));
+        assert_eq!(limiter.evict_expired(t0 + Duration::minutes(16)), 1);
+        assert_eq!(limiter.evict_expired(t0 + Duration::minutes(30)), 1);
     }
 
     #[test]

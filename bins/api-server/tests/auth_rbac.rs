@@ -975,3 +975,146 @@ async fn login_refresh_and_logout_manage_httponly_samesite_refresh_cookie(pool: 
     assert!(clear_cookie.contains("HttpOnly"));
     assert!(clear_cookie.contains("SameSite=Strict"));
 }
+
+fn login_req_from_peer(identifier: &str, password: &str, peer: &str) -> Request<Body> {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "identifier": identifier,
+                "password": password
+            })
+            .to_string(),
+        ))
+        .expect("req");
+    req.extensions_mut().insert(axum::extract::ConnectInfo(
+        peer.parse::<std::net::SocketAddr>().expect("peer addr"),
+    ));
+    req
+}
+
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn login_failures_from_one_ip_do_not_lock_other_ip_and_are_shared_across_states(
+    pool: PgPool,
+) {
+    let pw = SecretString::new("StrongPass!2026".to_string()).expect("pw");
+    let pw_hash = hash_password(&pw).expect("hash");
+    AuthRepo::create_user(
+        &pool,
+        CreateUserInput {
+            username: "lockout_target".to_string(),
+            email: "lockout_target@telcore.id".to_string(),
+            password_hash: pw_hash,
+            full_name: "Lockout Target".to_string(),
+            role_slugs: vec!["auditor".to_string()],
+            branch_ids: vec![],
+            all_branches: true,
+        },
+    )
+    .await
+    .expect("create user");
+
+    let state_a = AppState::with_default_limiter(
+        Some(pool.clone()),
+        None,
+        test_metrics_handle(),
+        Some(test_jwt_service()),
+    );
+    let state_b = AppState::with_default_limiter(
+        Some(pool.clone()),
+        None,
+        test_metrics_handle(),
+        Some(test_jwt_service()),
+    );
+
+    // 5 failed attempts from IP A via state_a trigger lockout on (user, IP A).
+    for _ in 0..telcore_core::LOGIN_PAIR_MAX_FAILURES {
+        let resp = build_router(state_a.clone())
+            .oneshot(login_req_from_peer(
+                "lockout_target",
+                "WrongPassword!",
+                "203.0.113.10:40001",
+            ))
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // Second AppState replica sharing the same DB enforces the lockout for IP A.
+    let locked_resp = build_router(state_b.clone())
+        .oneshot(login_req_from_peer(
+            "lockout_target",
+            "StrongPass!2026",
+            "203.0.113.10:40002",
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(locked_resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(locked_resp.headers().get(header::RETRY_AFTER).is_some());
+
+    // Valid login for the same user from IP B succeeds without being locked out.
+    let other_ip_resp = build_router(state_b)
+        .oneshot(login_req_from_peer(
+            "lockout_target",
+            "StrongPass!2026",
+            "203.0.113.20:40003",
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(other_ip_resp.status(), StatusCode::OK);
+
+    // Lockout event must be recorded in audit_logs.
+    let lockout_audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'auth.login_lockout' AND resource_id = 'pair'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit count");
+    assert!(lockout_audits >= 1, "expected lockout event in audit_logs");
+}
+
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn login_failures_across_many_identifiers_hit_per_ip_limit(pool: PgPool) {
+    let state = AppState::with_default_limiter(
+        Some(pool.clone()),
+        None,
+        test_metrics_handle(),
+        Some(test_jwt_service()),
+    );
+
+    for i in 0..telcore_core::LOGIN_IP_MAX_FAILURES {
+        let resp = build_router(state.clone())
+            .oneshot(login_req_from_peer(
+                &format!("spray_user_{i}"),
+                "WrongPassword!",
+                "198.51.100.77:51000",
+            ))
+            .await
+            .expect("resp");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    let throttled = build_router(state)
+        .oneshot(login_req_from_peer(
+            "spray_user_fresh",
+            "WrongPassword!",
+            "198.51.100.77:51001",
+        ))
+        .await
+        .expect("resp");
+    assert_eq!(throttled.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(throttled.headers().get(header::RETRY_AFTER).is_some());
+
+    let ip_lockout_audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'auth.login_lockout' AND resource_id = 'ip'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("ip audit count");
+    assert!(
+        ip_lockout_audits >= 1,
+        "expected per-IP lockout event in audit_logs"
+    );
+}
