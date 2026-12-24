@@ -1,0 +1,85 @@
+name: Monthly Major Dependency Review
+
+on:
+  schedule:
+    # Run on the 1st day of every month at 02:00 UTC (09:00 WIB)
+    - cron: "0 2 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  outdated-report:
+    name: Report outdated major dependencies (cargo & npm)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-outdated
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-outdated
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Collect cargo and npm outdated reports
+        id: report
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "### Ringkasan Update Dependensi Major (cargo & npm)" > /tmp/deps_report.md
+          echo "" >> /tmp/deps_report.md
+          echo "Laporan otomatis bulanan (diperbarui oleh workflow \`dependency-review.yml\`)." >> /tmp/deps_report.md
+          echo "Minor & patch dikelola oleh Dependabot mingguan; versi **major** ditinjau melalui issue ini." >> /tmp/deps_report.md
+          echo "" >> /tmp/deps_report.md
+          echo "#### Cargo (root dependencies)" >> /tmp/deps_report.md
+          echo '```text' >> /tmp/deps_report.md
+          cargo outdated --workspace --root-deps-only >> /tmp/deps_report.md 2>&1 || true
+          echo '```' >> /tmp/deps_report.md
+          echo "" >> /tmp/deps_report.md
+          echo "#### Web npm (\`web/\`)" >> /tmp/deps_report.md
+          echo '```text' >> /tmp/deps_report.md
+          (cd web && npm outdated --long) >> /tmp/deps_report.md 2>&1 || true
+          echo '```' >> /tmp/deps_report.md
+          echo "" >> /tmp/deps_report.md
+          echo "---" >> /tmp/deps_report.md
+          echo "_Catatan: \`cargo audit\` dan \`cargo deny check\` tetap berjalan pada setiap PR dan push ke \`main\`._" >> /tmp/deps_report.md
+
+      - name: Create or update single summary issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TITLE="[DEPS] Ringkasan update dependensi major (cargo & npm)"
+          EXISTING=$(gh issue list \
+            --repo "$REPO" \
+            --state open \
+            --search "in:title \"$TITLE\"" \
+            --json number,title \
+            --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
+
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --repo "$REPO" --body-file /tmp/deps_report.md
+            echo "Updated existing tracking issue #$EXISTING"
+          else
+            gh issue create \
+              --repo "$REPO" \
+              --title "$TITLE" \
+              --label "dependencies" \
+              --body-file /tmp/deps_report.md
+            echo "Created new tracking issue"
+          fi
