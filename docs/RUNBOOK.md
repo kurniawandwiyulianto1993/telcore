@@ -143,3 +143,18 @@ pg_dump --format=custom --no-owner "$RADIUS_DATABASE_URL" -f "telcore-radius-$(d
 - **Single edge Nginx (`deploy/nginx/default.conf`)**: gunakan `proxy_set_header X-Forwarded-For $remote_addr;` dan atur `TRUSTED_PROXIES` ke subnet/IP proxy dengan `TRUSTED_PROXY_COUNT=1`.
 - **Nginx di belakang CDN/Load Balancer tepercaya**: gunakan `$proxy_add_x_forwarded_for`, masukkan seluruh subnet LB/CDN dan Nginx ke `TRUSTED_PROXIES`, lalu set `TRUSTED_PROXY_COUNT` sesuai jumlah hop tepercaya.
 - Header `x-api-key` yang belum tervalidasi tidak membuat bucket terpisah agar penyerang tidak dapat melewati rate limit atau membanjiri memori dengan key acak.
+
+---
+
+## 7. Kebijakan Update Dependensi
+
+| Jalur | Frekuensi | Cakupan | Mekanisme |
+|---|---|---|---|
+| Minor & patch (`cargo`, `npm`, `github-actions`) | Mingguan | Dependensi Rust, frontend `web/`, dan GitHub Actions | Dependabot PR terkelompok (`.github/dependabot.yml`) |
+| Major (`cargo`, `npm`) | Bulanan (tanggal 1, 02:00 UTC) | Versi major baru yang di-ignore Dependabot | Workflow terjadwal `.github/workflows/dependency-review.yml` membuat/memperbarui satu issue `[DEPS] Ringkasan update dependensi major (cargo & npm)` |
+| Audit keamanan & lisensi | Setiap PR & push ke `main` | RustSec advisory, lisensi, sumber crate | `cargo audit` dan `cargo deny check` pada `.github/workflows/ci.yml` |
+
+### Alur Tinjauan Update Major
+1. Tinjau issue `[DEPS] Ringkasan update dependensi major (cargo & npm)` setiap awal bulan (atau picu manual lewat *Actions → Monthly Major Dependency Review → Run workflow*).
+2. Prioritaskan paket yang memiliki catatan keamanan, maintenance, atau memengaruhi keamanan/runtime inti (mis. `jsonwebtoken`, `axum`, `sqlx`, `react`, `vite`, `vitest`).
+3. Kerjakan upgrade major dalam PR terpisah per paket/keluarga paket dan pastikan seluruh gerbang CI (`ci.yml`) serta `just verify` hijau sebelum merge.
