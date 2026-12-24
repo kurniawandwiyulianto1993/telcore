@@ -41,9 +41,10 @@ check-sqlx-offline:
 sqlx-prepare:
     cargo sqlx prepare --workspace -- --all-targets
 
-# Jalankan pure unit tests (cepat, tanpa DB/NATS)
+# Jalankan pure unit tests (cepat, tanpa DB/NATS).
+# Seluruh test di crates/db adalah #[sqlx::test] berbasis PostgreSQL dan dijalankan via `just test`.
 test-unit:
-    cargo test --workspace --lib
+    cargo test --lib -p telcore-core -p telcore-events -p api-server -p billing-worker -p network-worker
 
 # Jalankan seluruh Rust tests (unit + integration)
 test:

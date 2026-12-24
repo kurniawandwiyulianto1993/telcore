@@ -584,8 +584,17 @@ async fn procurement_pr_po_gr_dismantle_and_auditor_rbac(pool: PgPool) {
     assert_eq!(devs.len(), 2);
 }
 
-#[sqlx::test(migrations = "../../crates/db/migrations")]
-async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(pool: PgPool) {
+struct InventoryAdvFixture {
+    app: axum::Router,
+    wh_token: String,
+    aud_token: String,
+    wh_id: Uuid,
+    item_id: Uuid,
+    po_id: Uuid,
+}
+
+async fn setup_inventory_adv_fixture(pool: &PgPool) -> InventoryAdvFixture {
+    let pool = pool.clone();
     use telcore_core::hash_password;
 
     let jwt = test_jwt_service();
@@ -808,6 +817,22 @@ async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(poo
         .expect("resp");
     assert_eq!(gr_resp.status(), StatusCode::CREATED);
 
+    InventoryAdvFixture {
+        app,
+        wh_token,
+        aud_token,
+        wh_id,
+        item_id,
+        po_id,
+    }
+}
+
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn inventory_vendor_bill_rbac_forbids_auditor(pool: PgPool) {
+    let fx = setup_inventory_adv_fixture(&pool).await;
+    let app = fx.app;
+    let aud_token = fx.aud_token;
+    let po_id = fx.po_id;
     // 1. RBAC: auditor forbidden on POST vendor-bills
     let aud_forbid = app
         .clone()
@@ -831,7 +856,16 @@ async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(poo
         .await
         .expect("resp");
     assert_eq!(aud_forbid.status(), StatusCode::FORBIDDEN);
+}
 
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn inventory_3way_matching_flags_mismatch_and_approves_after_review(pool: PgPool) {
+    let fx = setup_inventory_adv_fixture(&pool).await;
+    let app = fx.app;
+    let wh_token = fx.wh_token;
+    let aud_token = fx.aud_token;
+    let item_id = fx.item_id;
+    let po_id = fx.po_id;
     // 2. 3-Way Matching: price mismatch -> needs_review, then review -> approved
     let bill_resp = app
         .clone()
@@ -906,7 +940,13 @@ async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(poo
         serde_json::from_slice(&hist_resp.into_body().collect().await.expect("b").to_bytes())
             .expect("json");
     assert_eq!(hist_json.as_array().expect("arr").len(), 1);
+}
 
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn inventory_warranty_and_rma_lifecycle_http(pool: PgPool) {
+    let fx = setup_inventory_adv_fixture(&pool).await;
+    let app = fx.app;
+    let wh_token = fx.wh_token;
     // 3. Warranty + RMA lifecycle
     let device_id: Uuid = sqlx::query_scalar!(
         "SELECT id FROM serialized_devices WHERE serial_number = 'ZTE-HTTP-001'"
@@ -988,7 +1028,16 @@ async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(poo
             .expect("resp");
         assert_eq!(tr.status(), StatusCode::OK);
     }
+}
 
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn inventory_reorder_policy_alerts_and_outbox_dispatch_http(pool: PgPool) {
+    let fx = setup_inventory_adv_fixture(&pool).await;
+    let app = fx.app;
+    let wh_token = fx.wh_token;
+    let aud_token = fx.aud_token;
+    let wh_id = fx.wh_id;
+    let item_id = fx.item_id;
     // 4. Reorder Policy + Alert Evaluation + NATS JetStream Outbox Dispatch
     let pol_resp = app
         .clone()
@@ -1060,7 +1109,15 @@ async fn inventory_3way_matching_rma_reorder_alerts_opname_and_rbac_http_e2e(poo
         .await
         .expect("dispatch");
     assert!(report.published >= 1);
+}
 
+#[sqlx::test(migrations = "../../crates/db/migrations")]
+async fn inventory_barcode_stock_opname_creates_adjustment_journal(pool: PgPool) {
+    let fx = setup_inventory_adv_fixture(&pool).await;
+    let app = fx.app;
+    let wh_token = fx.wh_token;
+    let wh_id = fx.wh_id;
+    let item_id = fx.item_id;
     // 5. Barcode Stock Opname with shortage -> balanced adjustment journal
     let op_resp = app
         .clone()
