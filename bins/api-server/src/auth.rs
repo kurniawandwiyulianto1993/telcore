@@ -1,6 +1,6 @@
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -8,9 +8,11 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use telcore_core::{
     generate_refresh_token, hash_refresh_token, requires_mandatory_2fa, verify_password,
-    AuthContext, RateLimitDecision, SecretString, TraceId,
+    AuthContext, SecretString, TraceId, LOGIN_IP_MAX_FAILURES, LOGIN_PAIR_MAX_FAILURES,
+    LOGIN_RATE_LIMIT_WINDOW_SECS,
 };
 use telcore_db::{
     audit::{AuditLogFilter, AuditRepo, NewAuditLog},
@@ -115,6 +117,85 @@ pub(crate) struct ForceLogoutResponse {
     revoked_sessions: u64,
 }
 
+async fn record_failed_login(
+    pool: &sqlx::PgPool,
+    identifier: &str,
+    client_ip: &str,
+    pair_key: &str,
+    ip_key: &str,
+    now: chrono::DateTime<Utc>,
+    trace_id: &TraceId,
+) {
+    if let Ok(pair_status) = AuthRepo::record_login_failure(
+        pool,
+        pair_key,
+        "pair",
+        LOGIN_PAIR_MAX_FAILURES,
+        LOGIN_RATE_LIMIT_WINDOW_SECS,
+        now,
+    )
+    .await
+    {
+        if let Some(locked_until) = pair_status.locked_until {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: None,
+                    actor_username: Some(identifier.to_string()),
+                    branch_id: None,
+                    action: "auth.login_lockout".to_string(),
+                    resource_type: "login_rate_limit".to_string(),
+                    resource_id: "pair".to_string(),
+                    ip_address: Some(client_ip.to_string()),
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: None,
+                    after_payload: Some(serde_json::json!({
+                        "scope": "pair",
+                        "identifier": identifier,
+                        "failure_count": pair_status.failure_count,
+                        "locked_until": locked_until,
+                    })),
+                },
+            )
+            .await;
+        }
+    }
+
+    if let Ok(ip_status) = AuthRepo::record_login_failure(
+        pool,
+        ip_key,
+        "ip",
+        LOGIN_IP_MAX_FAILURES,
+        LOGIN_RATE_LIMIT_WINDOW_SECS,
+        now,
+    )
+    .await
+    {
+        if let Some(locked_until) = ip_status.locked_until {
+            let _ = AuditRepo::append(
+                pool,
+                NewAuditLog {
+                    actor_id: None,
+                    actor_username: None,
+                    branch_id: None,
+                    action: "auth.login_lockout".to_string(),
+                    resource_type: "login_rate_limit".to_string(),
+                    resource_id: "ip".to_string(),
+                    ip_address: Some(client_ip.to_string()),
+                    request_id: trace_id.as_str().to_string(),
+                    before_payload: None,
+                    after_payload: Some(serde_json::json!({
+                        "scope": "ip",
+                        "failure_count": ip_status.failure_count,
+                        "locked_until": locked_until,
+                    })),
+                },
+            )
+            .await;
+        }
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/api/v1/auth/login",
@@ -129,6 +210,8 @@ pub(crate) struct ForceLogoutResponse {
 pub(crate) async fn login_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(payload): Json<LoginRequest>,
 ) -> Response {
     let pool = match require_db(&state) {
@@ -140,36 +223,65 @@ pub(crate) async fn login_handler(
         Err(resp) => return resp,
     };
 
-    let rate_key = payload.identifier.trim().to_ascii_lowercase();
+    let normalized_identifier = payload.identifier.trim().to_ascii_lowercase();
+    let client_ip = crate::security::extract_client_ip_from_parts(
+        peer.map(|Extension(ci)| ci.0.ip()),
+        &headers,
+        &state.security,
+    )
+    .map(|ip| ip.to_string())
+    .unwrap_or_else(|| "unknown".to_string());
+    let pair_key = format!("pair:{normalized_identifier}@{client_ip}");
+    let ip_key = format!("ip:{client_ip}");
     let now = Utc::now();
 
-    {
-        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
-        if let RateLimitDecision::Limited {
-            retry_after_seconds,
-        } = limiter.check(&rate_key, now)
-        {
-            let mut resp = error_response(
-                StatusCode::TOO_MANY_REQUESTS,
-                "too many failed login attempts; try again later",
-            );
-            if let Ok(val) = HeaderValue::from_str(&retry_after_seconds.to_string()) {
-                resp.headers_mut().insert(header::RETRY_AFTER, val);
+    for key in [&pair_key, &ip_key] {
+        match AuthRepo::check_login_rate_limit(pool, key, now).await {
+            Ok(Some(retry_after_seconds)) => {
+                let mut resp = error_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "too many failed login attempts; try again later",
+                );
+                if let Ok(val) = HeaderValue::from_str(&retry_after_seconds.to_string()) {
+                    resp.headers_mut().insert(header::RETRY_AFTER, val);
+                }
+                return resp;
             }
-            return resp;
+            Ok(None) => {}
+            Err(err) => return map_db_error(err),
         }
     }
 
     let password_secret = match SecretString::new(payload.password) {
         Ok(s) => s,
-        Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid credentials"),
+        Err(_) => {
+            record_failed_login(
+                pool,
+                &normalized_identifier,
+                &client_ip,
+                &pair_key,
+                &ip_key,
+                now,
+                &trace_id,
+            )
+            .await;
+            return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+        }
     };
 
     let user = match AuthRepo::find_by_identifier(pool, &payload.identifier).await {
         Ok(Some(u)) if u.is_active => u,
         Ok(_) => {
-            let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
-            limiter.record_failure(&rate_key, now);
+            record_failed_login(
+                pool,
+                &normalized_identifier,
+                &client_ip,
+                &pair_key,
+                &ip_key,
+                now,
+                &trace_id,
+            )
+            .await;
             return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
         }
         Err(err) => return map_db_error(err),
@@ -177,15 +289,22 @@ pub(crate) async fn login_handler(
 
     let verified = verify_password(&password_secret, &user.password_hash).unwrap_or(false);
     if !verified {
-        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
-        limiter.record_failure(&rate_key, now);
+        record_failed_login(
+            pool,
+            &normalized_identifier,
+            &client_ip,
+            &pair_key,
+            &ip_key,
+            now,
+            &trace_id,
+        )
+        .await;
         return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
     }
 
-    {
-        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
-        limiter.record_success(&rate_key);
-    }
+    // Only clear the (identifier, IP) pair bucket on success so a valid login
+    // cannot reset an attacker's per-IP spray counter.
+    let _ = AuthRepo::clear_login_rate_limit(pool, &pair_key).await;
 
     let totp_enabled = match telcore_db::mfa_sso::is_totp_enabled(pool, user.id).await {
         Ok(v) => v,

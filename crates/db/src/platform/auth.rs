@@ -630,3 +630,136 @@ mod tests {
             .expect("sess2 revoked"));
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginRateLimitStatus {
+    pub failure_count: i32,
+    pub locked_until: Option<DateTime<Utc>>,
+}
+
+impl AuthRepo {
+    /// Returns remaining lockout seconds if `bucket_key` is currently locked.
+    pub async fn check_login_rate_limit(
+        pool: &PgPool,
+        bucket_key: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<i64>, DbError> {
+        let locked_until: Option<DateTime<Utc>> = sqlx::query_scalar(
+            r#"
+            SELECT locked_until
+            FROM login_rate_limits
+            WHERE bucket_key = $1
+              AND expires_at > $2
+              AND locked_until IS NOT NULL
+              AND locked_until > $2
+            "#,
+        )
+        .bind(bucket_key)
+        .bind(now)
+        .fetch_optional(pool)
+        .await?
+        .flatten();
+
+        Ok(locked_until.map(|until| (until - now).num_seconds().max(1)))
+    }
+
+    /// Atomically increments failed login count in PostgreSQL and applies progressive backoff.
+    pub async fn record_login_failure(
+        pool: &PgPool,
+        bucket_key: &str,
+        scope: &str,
+        max_failures: i32,
+        window_secs: i64,
+        now: DateTime<Utc>,
+    ) -> Result<LoginRateLimitStatus, DbError> {
+        let window_expires = now + chrono::Duration::seconds(window_secs.max(1));
+
+        let failure_count: i32 = sqlx::query_scalar(
+            r#"
+            INSERT INTO login_rate_limits (
+                bucket_key, scope, failure_count, window_start, expires_at, locked_until, updated_at
+            )
+            VALUES ($1, $2, 1, $3, $4, NULL, $3)
+            ON CONFLICT (bucket_key) DO UPDATE SET
+                scope = EXCLUDED.scope,
+                failure_count = CASE
+                    WHEN login_rate_limits.expires_at <= $3 THEN 1
+                    ELSE login_rate_limits.failure_count + 1
+                END,
+                window_start = CASE
+                    WHEN login_rate_limits.expires_at <= $3 THEN $3
+                    ELSE login_rate_limits.window_start
+                END,
+                expires_at = CASE
+                    WHEN login_rate_limits.expires_at <= $3 THEN $4
+                    ELSE GREATEST(login_rate_limits.expires_at, $4)
+                END,
+                locked_until = CASE
+                    WHEN login_rate_limits.expires_at <= $3 THEN NULL
+                    ELSE login_rate_limits.locked_until
+                END,
+                updated_at = $3
+            RETURNING failure_count
+            "#,
+        )
+        .bind(bucket_key)
+        .bind(scope)
+        .bind(now)
+        .bind(window_expires)
+        .fetch_one(pool)
+        .await?;
+
+        let backoff_secs =
+            telcore_core::login_backoff_seconds(failure_count, max_failures, window_secs);
+        let locked_until = if backoff_secs > 0 {
+            let until = now + chrono::Duration::seconds(backoff_secs);
+            let final_expires = if until > window_expires {
+                until
+            } else {
+                window_expires
+            };
+            sqlx::query(
+                r#"
+                UPDATE login_rate_limits
+                SET locked_until = $2,
+                    expires_at = GREATEST(expires_at, $3),
+                    updated_at = $4
+                WHERE bucket_key = $1
+                "#,
+            )
+            .bind(bucket_key)
+            .bind(until)
+            .bind(final_expires)
+            .bind(now)
+            .execute(pool)
+            .await?;
+            Some(until)
+        } else {
+            None
+        };
+
+        Ok(LoginRateLimitStatus {
+            failure_count,
+            locked_until,
+        })
+    }
+
+    pub async fn clear_login_rate_limit(pool: &PgPool, bucket_key: &str) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM login_rate_limits WHERE bucket_key = $1")
+            .bind(bucket_key)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn purge_expired_login_rate_limits(
+        pool: &PgPool,
+        now: DateTime<Utc>,
+    ) -> Result<u64, DbError> {
+        let res = sqlx::query("DELETE FROM login_rate_limits WHERE expires_at <= $1")
+            .bind(now)
+            .execute(pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
+}
