@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            COUNT(*) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE)::bigint AS \"late_count!\",\n            COALESCE(MAX(GREATEST((CURRENT_DATE - due_date)::int, 0)) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE), 0) AS \"max_overdue_days!\"\n        FROM invoices\n        WHERE customer_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "late_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "max_overdue_days!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4a2957b7faf2176cf75feb569c69467afac4f7571c48d47d5be6bda215b5fda3"
+}

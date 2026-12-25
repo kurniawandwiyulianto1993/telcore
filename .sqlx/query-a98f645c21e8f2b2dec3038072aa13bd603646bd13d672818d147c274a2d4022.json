@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE ap_bills\n        SET status = 'paid', payment_journal_entry_id = $2, paid_at = NOW()\n        WHERE id = $1\n        RETURNING id, bill_number, vendor_name, expense_account_code, bill_date, due_date, amount, status, accrual_journal_entry_id, payment_journal_entry_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "bill_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "vendor_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "expense_account_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "bill_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "accrual_journal_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "payment_journal_entry_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a98f645c21e8f2b2dec3038072aa13bd603646bd13d672818d147c274a2d4022"
+}

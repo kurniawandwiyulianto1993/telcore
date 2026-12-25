@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT c.code, c.name, c.category, c.normal_side,\n                   COALESCE(SUM(l.debit), 0) AS \"total_debit!\",\n                   COALESCE(SUM(l.credit), 0) AS \"total_credit!\"\n            FROM chart_of_accounts c\n            LEFT JOIN journal_entry_lines l ON l.account_code = c.code\n            GROUP BY c.code, c.name, c.category, c.normal_side\n            ORDER BY c.code ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "category",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "normal_side",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_debit!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_credit!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "12b0c47ead1808e49f2217ee129f13a85ca89c60f97f5245ba7beaa74f405646"
+}

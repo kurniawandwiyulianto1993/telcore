@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH segments AS (\n            SELECT unnest(ARRAY['residential', 'corporate']) AS segment\n        ),\n        sub_agg AS (\n            SELECT\n                c.customer_type AS segment,\n                COUNT(DISTINCT s.customer_id)::bigint AS active_customers,\n                COUNT(*)::bigint AS active_subscriptions,\n                COALESCE(SUM(GREATEST(sp.mrc_amount - s.discount_amount, 0) + COALESCE(ad.addons_mrc, 0)), 0)::numeric(18,4) AS mrr\n            FROM subscriptions s\n            JOIN service_packages sp ON sp.id = s.package_id\n            JOIN customer_service_locations csl ON csl.id = s.service_location_id\n            JOIN customers c ON c.id = s.customer_id\n            LEFT JOIN (\n                SELECT sa.subscription_id, SUM(a.mrc_amount * sa.quantity) AS addons_mrc\n                FROM subscription_addons sa\n                JOIN service_addons a ON a.id = sa.addon_id\n                GROUP BY sa.subscription_id\n            ) ad ON ad.subscription_id = s.id\n            WHERE s.status = 'active'\n              AND ($3::uuid IS NULL OR csl.branch_id = $3)\n              AND ($4::uuid[] IS NULL OR csl.branch_id = ANY($4))\n              AND ($5::text IS NULL OR c.customer_type = $5)\n            GROUP BY c.customer_type\n        ),\n        inv_agg AS (\n            SELECT\n                c.customer_type AS segment,\n                COALESCE(SUM(i.total_amount), 0)::numeric(18,4) AS total_invoiced,\n                COALESCE(SUM(i.paid_amount + i.deposit_applied_amount), 0)::numeric(18,4) AS total_collected\n            FROM invoices i\n            JOIN customers c ON c.id = i.customer_id\n            WHERE i.status <> 'void'\n              AND i.issue_date >= $1\n              AND i.issue_date <= $2\n              AND ($3::uuid IS NULL OR i.branch_id = $3)\n              AND ($4::uuid[] IS NULL OR i.branch_id = ANY($4))\n              AND ($5::text IS NULL OR c.customer_type = $5)\n            GROUP BY c.customer_type\n        )\n        SELECT\n            seg.segment AS \"segment!\",\n            COALESCE(sa.active_customers, 0)::bigint AS \"active_customers!\",\n            COALESCE(sa.active_subscriptions, 0)::bigint AS \"active_subscriptions!\",\n            COALESCE(sa.mrr, 0)::numeric(18,4) AS \"mrr!\",\n            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS \"total_invoiced!\",\n            COALESCE(ia.total_collected, 0)::numeric(18,4) AS \"total_collected!\"\n        FROM segments seg\n        LEFT JOIN sub_agg sa ON sa.segment = seg.segment\n        LEFT JOIN inv_agg ia ON ia.segment = seg.segment\n        WHERE ($5::text IS NULL OR seg.segment = $5)\n        ORDER BY seg.segment ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "segment!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "active_customers!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "active_subscriptions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "mrr!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_invoiced!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_collected!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date",
+        "Uuid",
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2403c688a99ab1e1cb7dd3627e9be1dc1990f504eea0869b6fc1dbd934302aaf"
+}

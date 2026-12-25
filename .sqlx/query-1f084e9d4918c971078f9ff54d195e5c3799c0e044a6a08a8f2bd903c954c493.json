@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO accounting_periods (period_ym, start_date, end_date, status, closed_by, closed_at)\n        VALUES ($1, $2, $3, 'closed', $4, NOW())\n        ON CONFLICT (period_ym)\n        DO UPDATE SET status = 'closed', closed_by = EXCLUDED.closed_by, closed_at = NOW()\n        RETURNING id, period_ym, start_date, end_date, status, closed_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "period_ym",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "start_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "end_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "closed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Date",
+        "Date",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1f084e9d4918c971078f9ff54d195e5c3799c0e044a6a08a8f2bd903c954c493"
+}

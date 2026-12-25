@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO fixed_asset_depreciations (asset_id, period_ym, depreciation_date, depreciation_amount, journal_entry_id)\n            VALUES ($1, $2, $3, $4, $5)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Date",
+        "Numeric",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e77a46b92f0219a42d937f21cecef226cfa7e383d2b9546c5d188abd58e7ff1"
+}

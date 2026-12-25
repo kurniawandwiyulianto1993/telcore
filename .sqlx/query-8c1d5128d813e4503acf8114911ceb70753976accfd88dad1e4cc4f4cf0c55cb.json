@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE fixed_assets SET accumulated_depreciation = $2, net_book_value = $3, status = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Numeric",
+        "Numeric",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c1d5128d813e4503acf8114911ceb70753976accfd88dad1e4cc4f4cf0c55cb"
+}
