@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO offline_wo_sync_logs (client_sync_id, work_order_id, technician_id, notes, photos_json)\n        VALUES ($1, $2, $3, $4, $5)\n        ON CONFLICT (client_sync_id) DO NOTHING\n        RETURNING synced_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "synced_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f6075655afb191ea076fb1feb64e13d086f429c66d4a310353b06ced56402f4a"
+}
