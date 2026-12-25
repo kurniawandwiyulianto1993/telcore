@@ -12,11 +12,11 @@ use telcore_core::{
     TraceId,
 };
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    monitoring_outage::{
+    oss::monitoring_outage::{
         analyze_topology_impact, close_parent_incident_and_cascade, ingest_monitoring_alert,
         link_child_tickets_to_parent, list_monitoring_alerts,
     },
+    platform::audit::{AuditRepo, NewAuditLog},
 };
 use uuid::Uuid;
 

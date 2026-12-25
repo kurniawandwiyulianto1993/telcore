@@ -734,7 +734,7 @@ mod tests {
         encode_oidc_hs256_token, generate_totp_code, OidcIdTokenClaims, SecretString,
     };
 
-    use crate::auth::{AuthRepo, CreateUserInput};
+    use crate::platform::auth::{AuthRepo, CreateUserInput};
 
     #[sqlx::test(migrations = "./migrations")]
     async fn totp_enrollment_replay_protection_encrypted_recovery_code_and_session_revocation(

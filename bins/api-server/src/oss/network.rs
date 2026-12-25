@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use telcore_db::network::{
+use telcore_db::oss::network::{
     allocate_ipam, assign_odp_port, create_device, create_ipam_prefix, create_odc, create_odp,
     create_olt_pon_port, create_pop, list_devices, list_ipam_allocations, list_ipam_prefixes,
     list_odcs, list_odp_assignments, list_odps, list_olt_pon_ports, list_pops,

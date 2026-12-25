@@ -475,9 +475,9 @@ impl AccountingRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adjustments_tax::{AdjustmentRepo, CreateAdjustmentInput};
+    use crate::billing::adjustments_tax::{AdjustmentRepo, CreateAdjustmentInput};
+    use crate::billing::payments::{GatewayWebhookSettlementInput, PaymentRepo};
     use crate::billing::BillingRepo;
-    use crate::payments::{GatewayWebhookSettlementInput, PaymentRepo};
     use crate::test_fixtures::{seed_branch, seed_package, seed_service_location};
     use std::str::FromStr;
     use telcore_core::{

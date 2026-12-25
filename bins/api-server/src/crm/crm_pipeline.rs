@@ -11,7 +11,7 @@ use serde_json::json;
 use telcore_core::{
     encode_base64, AuthContext, ServiceChangeEffectiveMode, ServiceChangeType, TraceId,
 };
-use telcore_db::crm_pipeline::{
+use telcore_db::crm::crm_pipeline::{
     calculate_subscription_early_termination, check_odp_coverage, convert_lead_to_subscription,
     create_lead, generate_baa_certificate, list_baa_certificates, list_leads, list_service_changes,
     submit_service_change, transition_lead, ConvertLeadInput, CreateLeadInput, GenerateBaaInput,

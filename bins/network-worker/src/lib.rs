@@ -7,11 +7,11 @@ use telcore_core::{
     NasStrategy, ProvisioningEventType, RadiusPacketCode, RadiusSyncPlan, Rfc5176Request, TraceId,
 };
 use telcore_db::{
-    provisioning::{
+    oss::provisioning::{
         enqueue_provisioning_job, mark_provisioning_job_failure, mark_provisioning_job_succeeded,
         EnqueueProvisioningJobInput, NetworkProvisioningJob,
     },
-    radius::sync_subscription_to_radius,
+    oss::radius::sync_subscription_to_radius,
 };
 use telcore_events::EventEnvelope;
 use uuid::Uuid;

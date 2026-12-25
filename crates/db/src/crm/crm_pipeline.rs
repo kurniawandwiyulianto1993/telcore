@@ -13,8 +13,8 @@ use telcore_core::{
 use uuid::Uuid;
 
 use crate::{
-    audit::{AuditRepo, NewAuditLog},
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 

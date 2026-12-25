@@ -7,7 +7,7 @@ use axum::{
 use chrono::NaiveDate;
 use serde::Deserialize;
 use telcore_core::{AuthContext, TraceId};
-use telcore_db::dunning::{
+use telcore_db::billing::dunning::{
     create_promise_to_pay, list_dunning_executions, list_dunning_policies, list_promise_to_pay,
     run_dunning_cycle, trigger_auto_resume_on_payment_settled, upsert_dunning_policy,
     CreatePromiseToPayInput, RunDunningCycleInput, UpsertDunningPolicyInput,

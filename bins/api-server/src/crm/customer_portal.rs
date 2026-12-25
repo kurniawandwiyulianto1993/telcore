@@ -8,7 +8,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use telcore_core::{AuthContext, TraceId};
-use telcore_db::customer_portal::{
+use telcore_db::crm::customer_portal::{
     add_portal_ticket_reply, create_portal_ticket, get_portal_invoice_pdf, get_portal_overview,
     get_portal_ticket_detail, initiate_portal_payment, list_portal_invoices, list_portal_tickets,
     list_portal_upgrade_options, resolve_portal_customer_id, submit_portal_upgrade_request,

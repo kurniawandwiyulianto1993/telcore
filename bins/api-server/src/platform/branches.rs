@@ -8,9 +8,9 @@ use axum::{
 use serde::Deserialize;
 use telcore_core::{AuthContext, BranchCode, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::branches::{BranchRepo, CreateBranchInput, UpdateBranchInput},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 use utoipa::ToSchema;
@@ -79,7 +79,7 @@ pub struct ListBranchesQuery {
     security(("BearerAuth" = [])),
     request_body = CreateBranchRequest,
     responses(
-        (status = 201, description = "Branch created", body = telcore_db::branches::BranchRecord),
+        (status = 201, description = "Branch created", body = telcore_db::platform::branches::BranchRecord),
         (status = 400, description = "Invalid branch payload", body = crate::ErrorBody),
         (status = 401, description = "Unauthorized", body = crate::ErrorBody)
     )
@@ -168,7 +168,7 @@ pub(crate) async fn create_branch_handler(
     tag = "Branches",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List of branches visible to caller", body = Vec<telcore_db::branches::BranchRecord>),
+        (status = 200, description = "List of branches visible to caller", body = Vec<telcore_db::platform::branches::BranchRecord>),
         (status = 401, description = "Unauthorized", body = crate::ErrorBody)
     )
 )]
@@ -197,7 +197,7 @@ pub(crate) async fn list_branches_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Get branch detail", body = telcore_db::branches::BranchRecord)
+        (status = 200, description = "Get branch detail", body = telcore_db::platform::branches::BranchRecord)
     )
 )]
 pub(crate) async fn get_branch_handler(
@@ -260,7 +260,7 @@ pub(crate) async fn update_branch_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Activate branch", body = telcore_db::branches::BranchRecord)
+        (status = 200, description = "Activate branch", body = telcore_db::platform::branches::BranchRecord)
     )
 )]
 pub(crate) async fn activate_branch_handler(
@@ -277,7 +277,7 @@ pub(crate) async fn activate_branch_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Deactivate branch", body = telcore_db::branches::BranchRecord)
+        (status = 200, description = "Deactivate branch", body = telcore_db::platform::branches::BranchRecord)
     )
 )]
 pub(crate) async fn deactivate_branch_handler(

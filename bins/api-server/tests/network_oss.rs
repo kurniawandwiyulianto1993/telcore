@@ -13,9 +13,9 @@ use http_body_util::BodyExt;
 use sqlx::PgPool;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
-use telcore_db::radius::RadiusPools;
+use telcore_db::oss::radius::RadiusPools;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
 use telcore_events::JetStreamBus;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -324,7 +324,7 @@ async fn oss_topology_and_ipam_http_api_conflict_and_rbac(pool: PgPool) {
 async fn freeradius_http_sync_radacct_sessions_and_auditor_rbac(pool: PgPool) {
     use sqlx::postgres::PgPoolOptions;
     use telcore_core::hash_password;
-    use telcore_db::radius::{
+    use telcore_db::oss::radius::{
         record_radacct_session, run_radius_migrations, verify_pppoe_auth_against_radius_db,
         RecordRadacctInput,
     };
@@ -567,7 +567,9 @@ async fn freeradius_http_sync_radacct_sessions_and_auditor_rbac(pool: PgPool) {
 #[sqlx::test(migrations = "../../crates/db/migrations")]
 async fn provisioning_queue_http_manual_retry_and_auditor_rbac(pool: PgPool) {
     use telcore_core::hash_password;
-    use telcore_db::provisioning::{claim_due_provisioning_jobs, mark_provisioning_job_failure};
+    use telcore_db::oss::provisioning::{
+        claim_due_provisioning_jobs, mark_provisioning_job_failure,
+    };
 
     let jwt = test_jwt_service();
     let state =
@@ -843,7 +845,7 @@ async fn olt_autoprovisioning_from_wo_and_one_click_diagnostics_http(pool: PgPoo
 
     let noc = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "noc_olt_http".into(),
             email: "noc_olt@telcore.local".into(),
             password_hash: pw_hash.clone(),
@@ -858,7 +860,7 @@ async fn olt_autoprovisioning_from_wo_and_one_click_diagnostics_http(pool: PgPoo
 
     let cs = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "cs_diag_http".into(),
             email: "cs_diag@telcore.local".into(),
             password_hash: pw_hash.clone(),
@@ -873,7 +875,7 @@ async fn olt_autoprovisioning_from_wo_and_one_click_diagnostics_http(pool: PgPoo
 
     let auditor_b = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "aud_olt_b".into(),
             email: "aud_olt_b@telcore.local".into(),
             password_hash: pw_hash,
@@ -1208,7 +1210,7 @@ async fn monitoring_alert_bridge_impact_and_parent_child_nats_cascade_http(pool:
             .expect("hash");
     let noc = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "noc_mon_http".into(),
             email: "noc_mon@telcore.local".into(),
             password_hash: pw_hash.clone(),
@@ -1223,7 +1225,7 @@ async fn monitoring_alert_bridge_impact_and_parent_child_nats_cascade_http(pool:
 
     let aud = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "aud_mon_http".into(),
             email: "aud_mon@telcore.local".into(),
             password_hash: pw_hash,

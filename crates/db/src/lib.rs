@@ -12,34 +12,6 @@ pub mod ticketing;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_fixtures;
 
-// Backward-compatible module paths for downstream crates
-pub use billing::{adjustments_tax, catalog, dunning, payments};
-pub use crm::{crm_pipeline, customer_portal, customers};
-pub use inventory::{advanced as inventory_advanced, procurement};
-pub use oss::{monitoring_outage, network, olt, provisioning, radius};
-pub use platform::{
-    analytics, audit, auth, branches, enterprise as platform_enterprise, mfa_sso, outbox, secrets,
-};
-
-/// Backward-compatible re-export module combining GL/AP/Assets (`accounting::gl_ap_assets`) and HR (`hr`).
-pub mod accounting_hr {
-    pub use crate::accounting::gl_ap_assets::*;
-    pub use crate::hr::*;
-}
-
-/// Backward-compatible re-export module combining B2B CRM (`crm::b2b_crm`) and B2B Finance (`billing::b2b_finance`).
-pub mod b2b_billing {
-    pub use crate::billing::b2b_finance::*;
-    pub use crate::crm::b2b_crm::*;
-}
-
-/// Backward-compatible re-export module combining Carrier OSS (`oss::carrier`), Auto-Dispatch (`field_service::dispatch_offline`), and KB/CSAT (`ticketing::kb_csat`).
-pub mod ops_advanced {
-    pub use crate::field_service::dispatch_offline::*;
-    pub use crate::oss::carrier::*;
-    pub use crate::ticketing::kb_csat::*;
-}
-
 // Root-level convenience re-exports
 pub use billing::dunning::{
     auto_resume_subscription_in_tx, create_promise_to_pay, get_dunning_policy,

@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use telcore_db::provisioning::{
+use telcore_db::oss::provisioning::{
     enqueue_provisioning_job, list_nas_coa_configs, list_provisioning_jobs,
     manual_retry_provisioning_job, upsert_nas_coa_config, EnqueueProvisioningJobInput,
     UpsertNasCoaConfigInput,

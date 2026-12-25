@@ -776,7 +776,7 @@ pub async fn list_ipam_allocations(pool: &PgPool) -> Result<Vec<IpamAllocation>,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::EncryptedSecretStore;
+    use crate::platform::secrets::EncryptedSecretStore;
     use crate::test_fixtures::{
         seed_active_subscription, seed_branch, seed_customer, seed_package, seed_service_location,
     };

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use std::str::FromStr;
 use telcore_core::{CpeStatus, SubscriptionStatus, WarehouseKind};
-use telcore_db::catalog::{CatalogRepo, TransitionSubscriptionInput};
+use telcore_db::billing::catalog::{CatalogRepo, TransitionSubscriptionInput};
 use telcore_db::inventory::{
     create_inventory_item, create_warehouse, list_serialized_device_history,
     list_serialized_devices, list_stock_balances, register_serialized_device,

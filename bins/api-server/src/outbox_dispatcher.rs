@@ -3,7 +3,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use std::future::Future;
 use telcore_core::{IdempotencyKey, OutboxRetryPolicy, TraceId};
-use telcore_db::outbox::{OutboxEventRecord, OutboxRepo};
+use telcore_db::platform::outbox::{OutboxEventRecord, OutboxRepo};
 use telcore_events::{EventEnvelope, JetStreamBus};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

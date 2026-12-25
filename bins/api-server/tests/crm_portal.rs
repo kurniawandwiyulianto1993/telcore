@@ -14,10 +14,10 @@ use telcore_core::BranchCode;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
 use telcore_core::TRACE_ID_HEADER;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
-use telcore_db::branches::BranchRepo;
-use telcore_db::branches::CreateBranchInput;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
+use telcore_db::platform::branches::BranchRepo;
+use telcore_db::platform::branches::CreateBranchInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -514,7 +514,7 @@ async fn customer_portal_self_service_and_anti_idor_security_http(pool: PgPool) 
         .await
         .expect("customer");
 
-        telcore_db::customer_portal::bind_user_to_customer_portal(pool, user_id, customer_id)
+        telcore_db::crm::customer_portal::bind_user_to_customer_portal(pool, user_id, customer_id)
             .await
             .expect("bind");
 
@@ -818,7 +818,7 @@ async fn b2b_crm_quotation_promo_expiry_and_bank_reconciliation_http_e2e(pool: P
             .expect("hash");
     let _admin = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "b2b_admin".into(),
             email: "b2b_admin@telcore.local".into(),
             password_hash: pw_hash,

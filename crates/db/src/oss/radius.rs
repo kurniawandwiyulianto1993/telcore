@@ -611,7 +611,7 @@ pub async fn get_username_quota_usage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network::{
+    use crate::oss::network::{
         allocate_ipam, create_ipam_prefix, AllocateIpamInput, CreateIpamPrefixInput,
     };
     use telcore_core::{AllocationKind, IpamPurpose};

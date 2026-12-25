@@ -13,9 +13,9 @@ use telcore_core::{
     OidcSigningAlg, TraceId,
 };
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    auth::AuthRepo,
-    mfa_sso::{
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::auth::AuthRepo,
+    platform::mfa_sso::{
         add_oidc_role_mapping, authenticate_oidc_user, confirm_totp_enrollment,
         create_oidc_provider, disable_totp_and_revoke_sessions, enroll_totp, list_oidc_providers,
         verify_user_totp_or_recovery, CreateOidcProviderInput, CreateOidcRoleMappingInput,

@@ -14,9 +14,9 @@ use telcore_core::hash_password;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
 use telcore_db::accounting::AccountingRepo;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
 use telcore_db::billing::BillingRepo;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -382,7 +382,7 @@ async fn accounting_full_gl_closed_period_depreciation_and_hr_shift_http_e2e(poo
             .expect("hash");
     let _admin = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "acc_hr_admin_31".into(),
             email: "acc_hr_admin_31@telcore.local".into(),
             password_hash: pw_hash,

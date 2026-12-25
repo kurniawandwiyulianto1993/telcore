@@ -11,8 +11,8 @@ use serde::Serialize;
 use serde_json::json;
 use telcore_core::{ApprovalRuleStep, AuthContext, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    platform_enterprise::{
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::enterprise::{
         allocate_entity_invoice_number, assign_branch_to_entity, create_approval_workflow,
         create_legal_entity, create_public_api_key, create_webhook_subscription,
         decide_approval_request, enqueue_webhook_event, entity_tax_report_summary,

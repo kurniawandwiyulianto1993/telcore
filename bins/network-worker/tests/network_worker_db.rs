@@ -14,8 +14,8 @@ use telcore_core::{
     RadiusPacketCode, TraceId,
 };
 use telcore_db::{
-    provisioning::claim_due_provisioning_jobs,
-    radius::{
+    oss::provisioning::claim_due_provisioning_jobs,
+    oss::radius::{
         run_radius_migrations, sync_subscription_to_radius, upsert_subscription_radius_account,
         verify_pppoe_auth_against_radius_db, UpsertRadiusAccountInput,
     },
@@ -335,11 +335,11 @@ async fn e2e_va_payment_settlement_unisolates_freeradius_and_coa_under_60s(erp_p
     use std::time::Instant;
     use telcore_core::{NasVendorProfile, PaymentChannel};
     use telcore_db::{
-        dunning::{
+        billing::dunning::{
             create_promise_to_pay, run_dunning_cycle, CreatePromiseToPayInput, RunDunningCycleInput,
         },
-        payments::{GatewayWebhookSettlementInput, PaymentRepo},
-        provisioning::{upsert_nas_coa_config, UpsertNasCoaConfigInput},
+        billing::payments::{GatewayWebhookSettlementInput, PaymentRepo},
+        oss::provisioning::{upsert_nas_coa_config, UpsertNasCoaConfigInput},
     };
 
     // 1. Setup isolated FreeRADIUS PostgreSQL database

@@ -1,4 +1,4 @@
-use crate::outbox::{NewOutboxEvent, OutboxRepo};
+use crate::platform::outbox::{NewOutboxEvent, OutboxRepo};
 use crate::DbError;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;

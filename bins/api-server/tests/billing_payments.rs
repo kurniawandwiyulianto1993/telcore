@@ -14,10 +14,10 @@ use telcore_core::hash_password;
 use telcore_core::BranchCode;
 use telcore_core::SecretString;
 use telcore_core::TRACE_ID_HEADER;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
-use telcore_db::branches::BranchRepo;
-use telcore_db::branches::CreateBranchInput;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
+use telcore_db::platform::branches::BranchRepo;
+use telcore_db::platform::branches::CreateBranchInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 

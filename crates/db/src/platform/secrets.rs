@@ -181,7 +181,7 @@ impl EncryptedSecretStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::branches::{BranchRepo, CreateBranchInput};
+    use crate::platform::branches::{BranchRepo, CreateBranchInput};
     use telcore_core::{BranchCode, AES_GCM_NONCE_LEN};
 
     fn test_key() -> MasterKey {

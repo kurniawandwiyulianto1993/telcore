@@ -7,7 +7,7 @@ use axum::{
 use chrono::{Duration, NaiveDate, Utc};
 use serde::Deserialize;
 use telcore_core::{AuthContext, CustomerSegmentFilter};
-use telcore_db::analytics::{get_executive_kpis, ExecutiveKpiQuery};
+use telcore_db::platform::analytics::{get_executive_kpis, ExecutiveKpiQuery};
 use uuid::Uuid;
 
 use crate::{ApiError, AppState, Db};

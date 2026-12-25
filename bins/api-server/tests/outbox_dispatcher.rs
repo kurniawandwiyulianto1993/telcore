@@ -3,7 +3,7 @@ use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use telcore_core::OutboxRetryPolicy;
-use telcore_db::outbox::{NewOutboxEvent, OutboxRepo};
+use telcore_db::platform::outbox::{NewOutboxEvent, OutboxRepo};
 use telcore_events::{EventEnvelope, JetStreamBus};
 use uuid::Uuid;
 
