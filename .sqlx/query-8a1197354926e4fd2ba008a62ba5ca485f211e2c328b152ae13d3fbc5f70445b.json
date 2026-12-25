@@ -1,0 +1,152 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO olt_provisioning_logs (\n            olt_device_id, subscription_id, work_order_id, vendor,\n            pon_slot, pon_port, onu_id, onu_serial,\n            vlan_id, tcont_id, gem_port_id, line_profile, service_profile,\n            command_payload, vendor_response, status, error_message, executed_by, executed_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'succeeded', NULL, $16, $17)\n        RETURNING id, olt_device_id, subscription_id, work_order_id, vendor,\n                  pon_slot, pon_port, onu_id, onu_serial,\n                  vlan_id, tcont_id, gem_port_id, line_profile, service_profile,\n                  command_payload, vendor_response, status, error_message, executed_by, executed_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "work_order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "vendor",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "pon_slot",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "pon_port",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "onu_id",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 8,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "vlan_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "tcont_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "gem_port_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 12,
+        "name": "line_profile",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "service_profile",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 14,
+        "name": "command_payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 15,
+        "name": "vendor_response",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 17,
+        "name": "error_message",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "executed_by",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 19,
+        "name": "executed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Varchar",
+        "Jsonb",
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8a1197354926e4fd2ba008a62ba5ca485f211e2c328b152ae13d3fbc5f70445b"
+}

@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE bank_statement_lines\n        SET status = 'confirmed', confirmed_by = $2, confirmed_at = NOW()\n        WHERE id = $1 AND suggested_invoice_id IS NOT NULL\n        RETURNING id, import_id, value_date, amount, is_credit, reference, description,\n                  suggested_invoice_id, match_confidence, match_reason, status\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "import_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "value_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_credit",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "reference",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "suggested_invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "match_confidence",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "match_reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b8aa7f49d098322b23e8d61371019c4339309050481fd31775ec747a54098bd9"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE olt_unconfigured_onts\n        SET status = 'provisioned', provisioned_at = $3\n        WHERE olt_device_id = $1 AND onu_serial = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "541077ce9bfefce0754e711fa19571a72a2bec6c1d5609353aa496fc661e809f"
+}

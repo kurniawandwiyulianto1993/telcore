@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cost_center_code, share_percent FROM billing_group_members WHERE billing_group_id = $1 ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cost_center_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "share_percent",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "807a0d7983c965624b611760a8ce9066a42c4c42e42bc7b8bfa69ab6abd2c870"
+}

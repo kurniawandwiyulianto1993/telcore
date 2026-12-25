@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO ont_optical_snapshots (\n                subscription_id, olt_device_id, onu_serial, oper_status,\n                rx_power_dbm, tx_power_dbm, temperature_c, voltage_v, health, sampled_at\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Varchar",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86014bfe81cbf8354b29be0dc0412b07c93a2c98da7611259ffdcfae10bb3ed8"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE subscription_promos SET status = 'expired', expired_at = COALESCE(expired_at, NOW()) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df5cf752f3215256757e621bb35fd6a928199af90ff156342be408aec7489b93"
+}

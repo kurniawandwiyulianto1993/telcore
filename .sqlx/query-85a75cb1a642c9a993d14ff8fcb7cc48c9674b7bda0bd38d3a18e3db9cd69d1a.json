@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT o.id, o.subscription_id, o.olt_device_id, o.onu_serial, o.oper_status,\n               o.rx_power_dbm, o.tx_power_dbm, o.temperature_c, o.voltage_v, o.health, o.sampled_at,\n               d.code AS olt_code, d.vendor AS olt_vendor\n        FROM ont_optical_snapshots o\n        JOIN network_devices d ON d.id = o.olt_device_id\n        WHERE o.subscription_id = $1\n        ORDER BY o.sampled_at DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "oper_status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "rx_power_dbm",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "tx_power_dbm",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "temperature_c",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "voltage_v",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "health",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "sampled_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "olt_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "olt_vendor",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "85a75cb1a642c9a993d14ff8fcb7cc48c9674b7bda0bd38d3a18e3db9cd69d1a"
+}

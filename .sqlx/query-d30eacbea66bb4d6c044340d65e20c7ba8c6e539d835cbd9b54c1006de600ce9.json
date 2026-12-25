@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO service_traffic_samples (subscription_id, rx_mbps, tx_mbps, sampled_at)\n        VALUES ($1, $2, $3, $4)\n        RETURNING id, subscription_id, rx_mbps, tx_mbps, sampled_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "rx_mbps",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 3,
+        "name": "tx_mbps",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "sampled_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Numeric",
+        "Numeric",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d30eacbea66bb4d6c044340d65e20c7ba8c6e539d835cbd9b54c1006de600ce9"
+}

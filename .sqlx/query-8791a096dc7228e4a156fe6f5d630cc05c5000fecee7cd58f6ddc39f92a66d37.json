@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT u.id, u.olt_device_id, d.code AS olt_code, d.vendor AS olt_vendor,\n               u.pon_slot, u.pon_port, u.onu_serial, u.vendor_model,\n               u.status, u.discovered_at, u.provisioned_at\n        FROM olt_unconfigured_onts u\n        JOIN network_devices d ON d.id = u.olt_device_id\n        WHERE ($1::UUID IS NULL OR u.olt_device_id = $1)\n          AND ($2 = FALSE OR u.status = 'discovered')\n        ORDER BY u.discovered_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "olt_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "olt_vendor",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "pon_slot",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 5,
+        "name": "pon_port",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "vendor_model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "discovered_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "provisioned_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8791a096dc7228e4a156fe6f5d630cc05c5000fecee7cd58f6ddc39f92a66d37"
+}
