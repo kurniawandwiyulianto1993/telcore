@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT pp.id AS pon_port_id, d.id AS olt_device_id, pop.branch_id\n                    FROM olt_pon_ports pp\n                    JOIN network_devices d ON d.id = pp.olt_device_id\n                    JOIN network_pops pop ON pop.id = d.pop_id\n                    WHERE LOWER(d.code) = LOWER($1)\n                      AND pp.slot_number = $2\n                      AND pp.port_number = $3\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pon_port_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1199ac49aa8eb6ef98fda1758c6aaa0e43daabe07ba48c3ce468e39124b36866"
+}

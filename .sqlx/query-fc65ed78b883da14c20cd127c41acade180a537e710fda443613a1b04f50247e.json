@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT d.id AS olt_device_id, pop.branch_id\n                    FROM network_devices d\n                    JOIN network_pops pop ON pop.id = d.pop_id\n                    WHERE LOWER(d.code) = LOWER($1) AND d.role = 'olt'\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fc65ed78b883da14c20cd127c41acade180a537e710fda443613a1b04f50247e"
+}

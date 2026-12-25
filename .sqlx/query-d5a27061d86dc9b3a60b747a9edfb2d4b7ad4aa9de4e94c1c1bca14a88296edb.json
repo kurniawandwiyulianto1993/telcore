@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COUNT(*) AS \"unpaid_count!\",\n               COALESCE(SUM(total_amount), 0::numeric(18,4)) AS \"total_outstanding!\"\n        FROM invoices\n        WHERE customer_id = $1\n          AND status IN ('issued', 'partially_paid', 'overdue')\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unpaid_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "total_outstanding!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d5a27061d86dc9b3a60b747a9edfb2d4b7ad4aa9de4e94c1c1bca14a88296edb"
+}

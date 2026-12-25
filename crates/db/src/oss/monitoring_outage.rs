@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     build_mass_outage_resolution_message, map_alert_severity_to_impact_urgency, AlertStatus,
     AlertTargetKind, NormalizedMonitoringAlert,
@@ -86,30 +86,30 @@ pub async fn analyze_topology_impact(
     match target_kind {
         AlertTargetKind::Odp => {
             if let Some(code) = odp_code {
-                if let Some(row) = sqlx::query(
+                if let Some(row) = sqlx::query!(
                     r#"
-                    SELECT odp.id AS odp_id, odc.olt_pon_port_id, pp.olt_device_id, pop.branch_id
+                    SELECT odp.id AS odp_id, odc.olt_pon_port_id, pp.olt_device_id AS "olt_device_id?", pop.branch_id
                     FROM odp_boxes odp
                     JOIN odc_cabinets odc ON odc.id = odp.odc_id
                     JOIN network_pops pop ON pop.id = odc.pop_id
                     LEFT JOIN olt_pon_ports pp ON pp.id = odc.olt_pon_port_id
                     WHERE LOWER(odp.code) = LOWER($1)
                     "#,
+                    code.trim(),
                 )
-                .bind(code.trim())
                 .fetch_optional(pool)
                 .await?
                 {
-                    odp_id = Some(row.try_get("odp_id")?);
-                    olt_pon_port_id = row.try_get("olt_pon_port_id")?;
-                    olt_device_id = row.try_get("olt_device_id")?;
-                    branch_id = Some(row.try_get("branch_id")?);
+                    odp_id = Some(row.odp_id);
+                    olt_pon_port_id = row.olt_pon_port_id;
+                    olt_device_id = row.olt_device_id;
+                    branch_id = Some(row.branch_id);
                 }
             }
         }
         AlertTargetKind::PonPort => {
             if let (Some(code), Some(slot), Some(port)) = (olt_code, pon_slot, pon_port) {
-                if let Some(row) = sqlx::query(
+                if let Some(row) = sqlx::query!(
                     r#"
                     SELECT pp.id AS pon_port_id, d.id AS olt_device_id, pop.branch_id
                     FROM olt_pon_ports pp
@@ -119,44 +119,45 @@ pub async fn analyze_topology_impact(
                       AND pp.slot_number = $2
                       AND pp.port_number = $3
                     "#,
+                    code.trim(),
+                    slot,
+                    port,
                 )
-                .bind(code.trim())
-                .bind(slot)
-                .bind(port)
                 .fetch_optional(pool)
                 .await?
                 {
-                    olt_pon_port_id = Some(row.try_get("pon_port_id")?);
-                    olt_device_id = Some(row.try_get("olt_device_id")?);
-                    branch_id = Some(row.try_get("branch_id")?);
+                    olt_pon_port_id = Some(row.pon_port_id);
+                    olt_device_id = Some(row.olt_device_id);
+                    branch_id = Some(row.branch_id);
                 }
             }
         }
         AlertTargetKind::Olt => {
             if let Some(code) = olt_code {
-                if let Some(row) = sqlx::query(
+                if let Some(row) = sqlx::query!(
                     r#"
                     SELECT d.id AS olt_device_id, pop.branch_id
                     FROM network_devices d
                     JOIN network_pops pop ON pop.id = d.pop_id
                     WHERE LOWER(d.code) = LOWER($1) AND d.role = 'olt'
                     "#,
+                    code.trim(),
                 )
-                .bind(code.trim())
                 .fetch_optional(pool)
                 .await?
                 {
-                    olt_device_id = Some(row.try_get("olt_device_id")?);
-                    branch_id = Some(row.try_get("branch_id")?);
+                    olt_device_id = Some(row.olt_device_id);
+                    branch_id = Some(row.branch_id);
                 }
             }
         }
     }
 
-    let rows = match target_kind {
+    let affected = match target_kind {
         AlertTargetKind::Odp => {
             if let Some(oid) = odp_id {
-                sqlx::query(
+                sqlx::query_as!(
+                    ImpactedCustomerRecord,
                     r#"
                     SELECT c.id AS customer_id, c.customer_code, c.full_name AS customer_name, c.phone,
                            s.id AS subscription_id, s.subscription_code,
@@ -168,8 +169,8 @@ pub async fn analyze_topology_impact(
                     WHERE a.status = 'active' AND s.status = 'active' AND odp.id = $1
                     ORDER BY c.customer_code ASC
                     "#,
+                    oid,
                 )
-                .bind(oid)
                 .fetch_all(pool)
                 .await?
             } else {
@@ -178,7 +179,8 @@ pub async fn analyze_topology_impact(
         }
         AlertTargetKind::PonPort => {
             if let Some(pp_id) = olt_pon_port_id {
-                sqlx::query(
+                sqlx::query_as!(
+                    ImpactedCustomerRecord,
                     r#"
                     SELECT c.id AS customer_id, c.customer_code, c.full_name AS customer_name, c.phone,
                            s.id AS subscription_id, s.subscription_code,
@@ -191,8 +193,8 @@ pub async fn analyze_topology_impact(
                     WHERE a.status = 'active' AND s.status = 'active' AND odc.olt_pon_port_id = $1
                     ORDER BY c.customer_code ASC
                     "#,
+                    pp_id,
                 )
-                .bind(pp_id)
                 .fetch_all(pool)
                 .await?
             } else {
@@ -201,7 +203,8 @@ pub async fn analyze_topology_impact(
         }
         AlertTargetKind::Olt => {
             if let Some(dev_id) = olt_device_id {
-                sqlx::query(
+                sqlx::query_as!(
+                    ImpactedCustomerRecord,
                     r#"
                     SELECT c.id AS customer_id, c.customer_code, c.full_name AS customer_name, c.phone,
                            s.id AS subscription_id, s.subscription_code,
@@ -215,8 +218,8 @@ pub async fn analyze_topology_impact(
                     WHERE a.status = 'active' AND s.status = 'active' AND pp.olt_device_id = $1
                     ORDER BY c.customer_code ASC
                     "#,
+                    dev_id,
                 )
-                .bind(dev_id)
                 .fetch_all(pool)
                 .await?
             } else {
@@ -224,21 +227,6 @@ pub async fn analyze_topology_impact(
             }
         }
     };
-
-    let mut affected = Vec::with_capacity(rows.len());
-    for r in rows {
-        affected.push(ImpactedCustomerRecord {
-            customer_id: r.try_get("customer_id")?,
-            customer_code: r.try_get("customer_code")?,
-            customer_name: r.try_get("customer_name")?,
-            phone: r.try_get("phone")?,
-            subscription_id: r.try_get("subscription_id")?,
-            subscription_code: r.try_get("subscription_code")?,
-            odp_id: r.try_get("odp_id")?,
-            odp_code: r.try_get("odp_code")?,
-            onu_serial: r.try_get("onu_serial")?,
-        });
-    }
 
     Ok(TopologyImpactReport {
         target_kind: target_kind.as_str().to_string(),
@@ -248,25 +236,6 @@ pub async fn analyze_topology_impact(
         branch_id,
         affected_count: affected.len(),
         affected_customers: affected,
-    })
-}
-
-fn map_alert_row(row: &sqlx::postgres::PgRow) -> Result<MonitoringAlertRecord, DbError> {
-    Ok(MonitoringAlertRecord {
-        id: row.try_get("id")?,
-        source: row.try_get("source")?,
-        external_alert_id: row.try_get("external_alert_id")?,
-        status: row.try_get("status")?,
-        severity: row.try_get("severity")?,
-        summary: row.try_get("summary")?,
-        target_kind: row.try_get("target_kind")?,
-        olt_device_id: row.try_get("olt_device_id")?,
-        olt_pon_port_id: row.try_get("olt_pon_port_id")?,
-        odp_id: row.try_get("odp_id")?,
-        incident_ticket_id: row.try_get("incident_ticket_id")?,
-        affected_customer_count: row.try_get("affected_customer_count")?,
-        fired_at: row.try_get("fired_at")?,
-        resolved_at: row.try_get("resolved_at")?,
     })
 }
 
@@ -290,7 +259,8 @@ pub async fn ingest_monitoring_alert(
     let mut tx = pool.begin().await?;
 
     // Check existing alert for idempotency
-    let existing = sqlx::query(
+    let existing = sqlx::query_as!(
+        MonitoringAlertRecord,
         r#"
         SELECT id, source, external_alert_id, status, severity, summary, target_kind,
                olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,
@@ -299,17 +269,18 @@ pub async fn ingest_monitoring_alert(
         WHERE source = $1 AND external_alert_id = $2
         FOR UPDATE
         "#,
+        alert.source.as_str(),
+        &alert.external_alert_id,
     )
-    .bind(alert.source.as_str())
-    .bind(&alert.external_alert_id)
     .fetch_optional(&mut *tx)
     .await?;
 
     if let Some(ex_row) = existing {
-        let ex_id: Uuid = ex_row.try_get("id")?;
-        let ex_ticket_id: Option<Uuid> = ex_row.try_get("incident_ticket_id")?;
-        let updated_row = if alert.status == AlertStatus::Resolved {
-            sqlx::query(
+        let ex_id = ex_row.id;
+        let ex_ticket_id = ex_row.incident_ticket_id;
+        let updated_alert = if alert.status == AlertStatus::Resolved {
+            sqlx::query_as!(
+                MonitoringAlertRecord,
                 r#"
                 UPDATE monitoring_alerts
                 SET status = 'resolved', resolved_at = $2, raw_payload = $3
@@ -318,10 +289,10 @@ pub async fn ingest_monitoring_alert(
                           olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,
                           affected_customer_count, fired_at, resolved_at
                 "#,
+                ex_id,
+                now,
+                &raw_payload,
             )
-            .bind(ex_id)
-            .bind(now)
-            .bind(&raw_payload)
             .fetch_one(&mut *tx)
             .await?
         } else {
@@ -329,8 +300,7 @@ pub async fn ingest_monitoring_alert(
         };
 
         let ticket_number: Option<String> = if let Some(tid) = ex_ticket_id {
-            sqlx::query_scalar("SELECT ticket_number FROM tickets WHERE id = $1")
-                .bind(tid)
+            sqlx::query_scalar!("SELECT ticket_number FROM tickets WHERE id = $1", tid)
                 .fetch_optional(&mut *tx)
                 .await?
         } else {
@@ -339,7 +309,7 @@ pub async fn ingest_monitoring_alert(
 
         tx.commit().await?;
         return Ok(IngestedAlertResult {
-            alert: map_alert_row(&updated_row)?,
+            alert: updated_alert,
             incident_ticket_number: ticket_number,
             impact,
         });
@@ -365,7 +335,7 @@ pub async fn ingest_monitoring_alert(
             "{} | Pelanggan terdampak: {}",
             alert.description, impact.affected_count
         );
-        let tid: Uuid = sqlx::query_scalar(
+        let tid: Uuid = sqlx::query_scalar!(
             r#"
             INSERT INTO tickets (
                 ticket_number, ticket_type, category, subject, description,
@@ -376,14 +346,14 @@ pub async fn ingest_monitoring_alert(
             VALUES ($1, 'incident', 'mass_outage', $2, $3, 'new', $4, $5, $6, $7, '24x7', 15, 240, TRUE)
             RETURNING id
             "#,
+            &tnum,
+            &alert.summary,
+            &affected_summary,
+            impact_lvl,
+            urgency_lvl,
+            priority,
+            impact.branch_id,
         )
-        .bind(&tnum)
-        .bind(&alert.summary)
-        .bind(&affected_summary)
-        .bind(impact_lvl)
-        .bind(urgency_lvl)
-        .bind(priority)
-        .bind(impact.branch_id)
         .fetch_one(&mut *tx)
         .await?;
 
@@ -391,7 +361,8 @@ pub async fn ingest_monitoring_alert(
         incident_ticket_number = Some(tnum);
     }
 
-    let row = sqlx::query(
+    let alert_record = sqlx::query_as!(
+        MonitoringAlertRecord,
         r#"
         INSERT INTO monitoring_alerts (
             source, external_alert_id, status, severity, summary, target_kind,
@@ -403,29 +374,27 @@ pub async fn ingest_monitoring_alert(
                   olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,
                   affected_customer_count, fired_at, resolved_at
         "#,
+        alert.source.as_str(),
+        &alert.external_alert_id,
+        alert.status.as_str(),
+        &alert.severity,
+        &alert.summary,
+        alert.target_kind.as_str(),
+        impact.olt_device_id,
+        impact.olt_pon_port_id,
+        impact.odp_id,
+        incident_ticket_id,
+        impact.affected_count as i32,
+        &raw_payload,
+        alert.fired_at,
+        if alert.status == AlertStatus::Resolved {
+            Some(now)
+        } else {
+            None
+        },
     )
-    .bind(alert.source.as_str())
-    .bind(&alert.external_alert_id)
-    .bind(alert.status.as_str())
-    .bind(&alert.severity)
-    .bind(&alert.summary)
-    .bind(alert.target_kind.as_str())
-    .bind(impact.olt_device_id)
-    .bind(impact.olt_pon_port_id)
-    .bind(impact.odp_id)
-    .bind(incident_ticket_id)
-    .bind(impact.affected_count as i32)
-    .bind(&raw_payload)
-    .bind(alert.fired_at)
-    .bind(if alert.status == AlertStatus::Resolved {
-        Some(now)
-    } else {
-        None
-    })
     .fetch_one(&mut *tx)
     .await?;
-
-    let alert_record = map_alert_row(&row)?;
 
     OutboxRepo::enqueue_in_tx(
         &mut tx,
@@ -460,7 +429,8 @@ pub async fn list_monitoring_alerts(
     pool: &PgPool,
     status: Option<&str>,
 ) -> Result<Vec<MonitoringAlertRecord>, DbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        MonitoringAlertRecord,
         r#"
         SELECT id, source, external_alert_id, status, severity, summary, target_kind,
                olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,
@@ -470,12 +440,12 @@ pub async fn list_monitoring_alerts(
         ORDER BY fired_at DESC
         LIMIT 100
         "#,
+        status,
     )
-    .bind(status)
     .fetch_all(pool)
     .await?;
 
-    rows.iter().map(map_alert_row).collect()
+    Ok(rows)
 }
 
 pub async fn link_child_tickets_to_parent(
@@ -495,11 +465,12 @@ pub async fn link_child_tickets_to_parent(
     }
 
     let mut tx = pool.begin().await?;
-    let parent_type: Option<String> =
-        sqlx::query_scalar("SELECT ticket_type FROM tickets WHERE id = $1 FOR UPDATE")
-            .bind(parent_ticket_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let parent_type: Option<String> = sqlx::query_scalar!(
+        "SELECT ticket_type FROM tickets WHERE id = $1 FOR UPDATE",
+        parent_ticket_id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(pt) = parent_type else {
         return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
     };
@@ -509,24 +480,24 @@ pub async fn link_child_tickets_to_parent(
         ));
     }
 
-    sqlx::query(
+    sqlx::query!(
         "UPDATE tickets SET is_mass_outage_parent = TRUE, updated_at = NOW() WHERE id = $1",
+        parent_ticket_id,
     )
-    .bind(parent_ticket_id)
     .execute(&mut *tx)
     .await?;
 
     let mut linked = 0u64;
     for cid in child_ticket_ids {
-        let rows_affected = sqlx::query(
+        let rows_affected = sqlx::query!(
             r#"
             UPDATE tickets
             SET parent_ticket_id = $1, updated_at = NOW()
             WHERE id = $2 AND id <> $1 AND is_mass_outage_parent = FALSE
             "#,
+            parent_ticket_id,
+            cid,
         )
-        .bind(parent_ticket_id)
-        .bind(cid)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -554,30 +525,29 @@ pub async fn close_parent_incident_and_cascade(
 
     let mut tx = pool.begin().await?;
 
-    let parent_row = sqlx::query(
+    let parent_row = sqlx::query!(
         r#"
         SELECT id, ticket_number, ticket_type
         FROM tickets
         WHERE id = $1
         FOR UPDATE
         "#,
+        parent_ticket_id,
     )
-    .bind(parent_ticket_id)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(parent_row) = parent_row else {
         return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
     };
-    let parent_number: String = parent_row.try_get("ticket_number")?;
-    let parent_type: String = parent_row.try_get("ticket_type")?;
-    if parent_type != "incident" {
+    let parent_number = parent_row.ticket_number;
+    if parent_row.ticket_type != "incident" {
         return Err(DbError::Validation(
             "only incident tickets can be closed as mass outage parent".into(),
         ));
     }
 
     // 1. Close Parent Incident
-    sqlx::query(
+    sqlx::query!(
         r#"
         UPDATE tickets
         SET status = 'closed',
@@ -587,14 +557,14 @@ pub async fn close_parent_incident_and_cascade(
             updated_at = $2
         WHERE id = $1
         "#,
+        parent_ticket_id,
+        now,
     )
-    .bind(parent_ticket_id)
-    .bind(now)
     .execute(&mut *tx)
     .await?;
 
     // 2. Atomically cascade close to all open Child Tickets
-    let child_rows = sqlx::query(
+    let child_rows = sqlx::query!(
         r#"
         UPDATE tickets t
         SET status = 'closed',
@@ -605,22 +575,21 @@ pub async fn close_parent_incident_and_cascade(
           AND t.status NOT IN ('closed', 'cancelled')
         RETURNING t.id, t.ticket_number, t.customer_id
         "#,
+        parent_ticket_id,
+        now,
     )
-    .bind(parent_ticket_id)
-    .bind(now)
     .fetch_all(&mut *tx)
     .await?;
 
     let mut cascaded_ids = Vec::with_capacity(child_rows.len());
     for cr in &child_rows {
-        let child_id: Uuid = cr.try_get("id")?;
-        let child_number: String = cr.try_get("ticket_number")?;
-        let customer_id: Option<Uuid> = cr.try_get("customer_id")?;
+        let child_id = cr.id;
+        let child_number = &cr.ticket_number;
+        let customer_id = cr.customer_id;
         cascaded_ids.push(child_id);
 
         let customer_name: String = if let Some(cid) = customer_id {
-            sqlx::query_scalar("SELECT full_name FROM customers WHERE id = $1")
-                .bind(cid)
+            sqlx::query_scalar!("SELECT full_name FROM customers WHERE id = $1", cid)
                 .fetch_optional(&mut *tx)
                 .await?
                 .unwrap_or_else(|| "Pelanggan".to_string())
@@ -630,37 +599,37 @@ pub async fn close_parent_incident_and_cascade(
 
         let msg = build_mass_outage_resolution_message(
             &parent_number,
-            &child_number,
+            child_number,
             &customer_name,
             note,
         );
 
         // Public resolution comment on each child ticket
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO ticket_comments (ticket_id, visibility, body, author_id, customer_notified)
             VALUES ($1, 'public', $2, $3, TRUE)
             "#,
+            child_id,
+            &msg,
+            actor_id,
         )
-        .bind(child_id)
-        .bind(&msg)
-        .bind(actor_id)
         .execute(&mut *tx)
         .await?;
 
         // Queue mass resolution notification record
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO mass_outage_notifications (
                 parent_ticket_id, child_ticket_id, customer_id, channel, message, status
             )
             VALUES ($1, $2, $3, 'whatsapp', $4, 'queued')
             "#,
+            parent_ticket_id,
+            child_id,
+            customer_id,
+            &msg,
         )
-        .bind(parent_ticket_id)
-        .bind(child_id)
-        .bind(customer_id)
-        .bind(&msg)
         .execute(&mut *tx)
         .await?;
     }

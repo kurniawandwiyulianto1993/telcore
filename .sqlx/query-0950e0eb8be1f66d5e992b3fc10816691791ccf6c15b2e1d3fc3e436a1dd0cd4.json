@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO service_change_requests (\n            subscription_id, change_type, effective_mode, from_package_id,\n            to_package_id, prorata_delta_amount, status, reason, requested_by, request_id\n        )\n        VALUES ($1, 'upgrade', $2, $3, $4, $5, 'scheduled', $6, $7, $8)\n        RETURNING id, subscription_id, from_package_id, to_package_id,\n                  effective_mode, status, reason, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "from_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "to_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "effective_mode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Text",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "0950e0eb8be1f66d5e992b3fc10816691791ccf6c15b2e1d3fc3e436a1dd0cd4"
+}

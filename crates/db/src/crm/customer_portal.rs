@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     billing::{BillingPeriod, InvoicePdfDocument, InvoicePdfLineItem},
     customer_portal::{
@@ -169,18 +169,18 @@ pub async fn resolve_portal_customer_id(
     pool: &PgPool,
     user_id: Uuid,
 ) -> Result<Option<Uuid>, PortalDbError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT customer_id
         FROM users
         WHERE id = $1 AND is_active = TRUE
         "#,
+        user_id,
     )
-    .bind(user_id)
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.and_then(|r| r.get::<Option<Uuid>, _>("customer_id")))
+    Ok(row.and_then(|r| r.customer_id))
 }
 
 /// Binds a user account to a customer record and ensures the `customer_portal` role is assigned.
@@ -190,20 +190,22 @@ pub async fn bind_user_to_customer_portal(
     customer_id: Uuid,
 ) -> Result<(), PortalDbError> {
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE users SET customer_id = $2, updated_at = NOW() WHERE id = $1")
-        .bind(user_id)
-        .bind(customer_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!(
+        "UPDATE users SET customer_id = $2, updated_at = NOW() WHERE id = $1",
+        user_id,
+        customer_id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    sqlx::query(
+    sqlx::query!(
         r#"
         INSERT INTO user_roles (user_id, role_id)
         SELECT $1, id FROM roles WHERE slug = 'customer_portal'
         ON CONFLICT DO NOTHING
         "#,
+        user_id,
     )
-    .bind(user_id)
     .execute(&mut *tx)
     .await?;
 
@@ -217,31 +219,21 @@ pub async fn get_portal_overview(
     pool: &PgPool,
     customer_id: Uuid,
 ) -> Result<PortalOverview, PortalDbError> {
-    let cust_row = sqlx::query(
+    let customer = sqlx::query_as!(
+        PortalCustomerProfile,
         r#"
         SELECT id, customer_code, customer_type, full_name, company_name,
                phone, email, billing_address
         FROM customers
         WHERE id = $1
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("akun pelanggan tidak ditemukan".to_string()))?;
 
-    let customer = PortalCustomerProfile {
-        id: cust_row.get("id"),
-        customer_code: cust_row.get("customer_code"),
-        customer_type: cust_row.get("customer_type"),
-        full_name: cust_row.get("full_name"),
-        company_name: cust_row.get("company_name"),
-        phone: cust_row.get("phone"),
-        email: cust_row.get("email"),
-        billing_address: cust_row.get("billing_address"),
-    };
-
-    let sub_rows = sqlx::query(
+    let sub_rows = sqlx::query!(
         r#"
         SELECT s.id,
                s.subscription_code,
@@ -254,10 +246,10 @@ pub async fn get_portal_overview(
                sp.mrc_amount,
                csl.site_label,
                csl.installation_address,
-               ob.code AS odp_code,
-               soa.port_number AS odp_port,
-               opt.rx_power_dbm AS latest_rx_dbm,
-               opt.health AS optical_health
+               ob.code AS "odp_code?",
+               soa.port_number AS "odp_port?",
+               opt.rx_power_dbm AS "latest_rx_dbm?",
+               opt.health AS "optical_health?"
         FROM subscriptions s
         JOIN service_packages sp ON sp.id = s.package_id
         JOIN customer_service_locations csl ON csl.id = s.service_location_id
@@ -274,16 +266,16 @@ pub async fn get_portal_overview(
         WHERE s.customer_id = $1
         ORDER BY s.created_at DESC
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_all(pool)
     .await?;
 
     let subscriptions = sub_rows
         .into_iter()
         .map(|r| {
-            let status: String = r.get("status");
-            let optical_health: Option<String> = r.get("optical_health");
+            let status = r.status;
+            let optical_health = r.optical_health;
             let connection_state = match status.as_str() {
                 "active" => match optical_health.as_deref() {
                     Some("los") => "offline_los".to_string(),
@@ -295,56 +287,56 @@ pub async fn get_portal_overview(
                 _ => "provisioning".to_string(),
             };
             PortalSubscriptionStatus {
-                id: r.get("id"),
-                subscription_code: r.get("subscription_code"),
+                id: r.id,
+                subscription_code: r.subscription_code,
                 status,
                 connection_state,
-                package_id: r.get("package_id"),
-                package_code: r.get("package_code"),
-                package_name: r.get("package_name"),
-                download_mbps: r.get("download_mbps"),
-                upload_mbps: r.get("upload_mbps"),
-                mrc_amount: r.get("mrc_amount"),
-                site_label: r.get("site_label"),
-                installation_address: r.get("installation_address"),
-                odp_code: r.get("odp_code"),
-                odp_port: r.get("odp_port"),
-                latest_rx_dbm: r.get("latest_rx_dbm"),
+                package_id: r.package_id,
+                package_code: r.package_code,
+                package_name: r.package_name,
+                download_mbps: r.download_mbps,
+                upload_mbps: r.upload_mbps,
+                mrc_amount: r.mrc_amount,
+                site_label: r.site_label,
+                installation_address: r.installation_address,
+                odp_code: r.odp_code,
+                odp_port: r.odp_port,
+                latest_rx_dbm: r.latest_rx_dbm,
                 optical_health,
             }
         })
         .collect();
 
-    let inv_agg = sqlx::query(
+    let inv_agg = sqlx::query!(
         r#"
-        SELECT COUNT(*) AS unpaid_count,
-               COALESCE(SUM(total_amount), 0::numeric(18,4)) AS total_outstanding
+        SELECT COUNT(*) AS "unpaid_count!",
+               COALESCE(SUM(total_amount), 0::numeric(18,4)) AS "total_outstanding!"
         FROM invoices
         WHERE customer_id = $1
           AND status IN ('issued', 'partially_paid', 'overdue')
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_one(pool)
     .await?;
 
-    let open_ticket_count: i64 = sqlx::query_scalar(
+    let open_ticket_count: i64 = sqlx::query_scalar!(
         r#"
-        SELECT COUNT(*)
+        SELECT COUNT(*) AS "count!"
         FROM tickets
         WHERE customer_id = $1
           AND status NOT IN ('closed', 'cancelled')
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_one(pool)
     .await?;
 
     Ok(PortalOverview {
         customer,
         subscriptions,
-        unpaid_invoice_count: inv_agg.get("unpaid_count"),
-        total_outstanding_amount: inv_agg.get("total_outstanding"),
+        unpaid_invoice_count: inv_agg.unpaid_count,
+        total_outstanding_amount: inv_agg.total_outstanding,
         open_ticket_count,
     })
 }
@@ -354,7 +346,8 @@ pub async fn list_portal_invoices(
     pool: &PgPool,
     customer_id: Uuid,
 ) -> Result<Vec<PortalInvoiceSummary>, PortalDbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        PortalInvoiceSummary,
         r#"
         SELECT i.id,
                i.invoice_number,
@@ -375,30 +368,12 @@ pub async fn list_portal_invoices(
         WHERE i.customer_id = $1
         ORDER BY i.issue_date DESC, i.created_at DESC
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| PortalInvoiceSummary {
-            id: r.get("id"),
-            invoice_number: r.get("invoice_number"),
-            subscription_id: r.get("subscription_id"),
-            subscription_code: r.get("subscription_code"),
-            period_start: r.get("period_start"),
-            period_end: r.get("period_end"),
-            issue_date: r.get("issue_date"),
-            due_date: r.get("due_date"),
-            currency: r.get("currency"),
-            subtotal_amount: r.get("subtotal_amount"),
-            discount_amount: r.get("discount_amount"),
-            total_amount: r.get("total_amount"),
-            status: r.get("status"),
-            created_at: r.get("created_at"),
-        })
-        .collect())
+    Ok(rows)
 }
 
 /// Renders an invoice PDF after enforcing strict anti-IDOR ownership (`invoice.customer_id == actor_customer_id`).
@@ -407,7 +382,7 @@ pub async fn get_portal_invoice_pdf(
     actor_customer_id: Uuid,
     invoice_id: Uuid,
 ) -> Result<(String, Vec<u8>), PortalDbError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT i.id,
                i.invoice_number,
@@ -433,66 +408,63 @@ pub async fn get_portal_invoice_pdf(
         JOIN branches b ON b.id = csl.branch_id
         WHERE i.id = $1
         "#,
+        invoice_id,
     )
-    .bind(invoice_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("invoice tidak ditemukan".to_string()))?;
 
-    let owner_customer_id: Uuid = row.get("customer_id");
-    ensure_same_customer(actor_customer_id, owner_customer_id)
+    ensure_same_customer(actor_customer_id, row.customer_id)
         .map_err(|e| PortalDbError::Forbidden(e.to_string()))?;
 
-    let item_rows = sqlx::query(
+    let item_rows = sqlx::query!(
         r#"
         SELECT description, quantity, unit_amount, line_amount, is_prorated
         FROM invoice_items
         WHERE invoice_id = $1
         ORDER BY created_at ASC
         "#,
+        invoice_id,
     )
-    .bind(invoice_id)
     .fetch_all(pool)
     .await?;
 
     let mut items = Vec::with_capacity(item_rows.len());
     for item in item_rows {
-        let unit_dec: Decimal = item.get("unit_amount");
-        let line_dec: Decimal = item.get("line_amount");
         items.push(InvoicePdfLineItem {
-            description: item.get("description"),
-            quantity: item.get("quantity"),
-            unit_amount: Money::new(unit_dec, Currency::IDR)
+            description: item.description,
+            quantity: item.quantity,
+            unit_amount: Money::new(item.unit_amount, Currency::IDR)
                 .map_err(|e| PortalDbError::Validation(e.to_string()))?,
-            line_amount: Money::new(line_dec, Currency::IDR)
+            line_amount: Money::new(item.line_amount, Currency::IDR)
                 .map_err(|e| PortalDbError::Validation(e.to_string()))?,
-            is_prorated: item.get("is_prorated"),
+            is_prorated: item.is_prorated,
         });
     }
 
-    let invoice_number: String = row.get("invoice_number");
-    let period_start: NaiveDate = row.get("period_start");
-    let period_end: NaiveDate = row.get("period_end");
-    let subtotal_dec: Decimal = row.get("subtotal_amount");
-    let discount_dec: Decimal = row.get("discount_amount");
+    let invoice_number = row.invoice_number;
+    let period_start = row.period_start;
+    let period_end = row.period_end;
+    let subtotal_dec = row.subtotal_amount;
+    let discount_dec = row.discount_amount;
     let dpp_dec = (subtotal_dec - discount_dec).max(Decimal::ZERO);
 
     let pdf_doc = InvoicePdfDocument {
         invoice_number: invoice_number.clone(),
-        branch_code: row.get("branch_code"),
-        branch_name: row.get("branch_name"),
-        customer_name: row.get("customer_name"),
-        customer_code: row.get("customer_code"),
-        billing_address: row.get("billing_address"),
+        branch_code: row.branch_code,
+        branch_name: row.branch_name,
+        customer_name: row.customer_name,
+        customer_code: row.customer_code,
+        billing_address: row.billing_address,
         period: BillingPeriod {
             start: period_start,
             end: period_end,
             cycle_days: (period_end - period_start).num_days().max(1) as u32 + 1,
         },
-        issue_date: row.get("issue_date"),
-        due_date: row.get("due_date"),
-        is_prorated: row.get("is_prorated"),
-        billable_days: row.get::<i32, _>("billable_days").max(0) as u32,
+        issue_date: row.issue_date,
+        due_date: row.due_date,
+        is_prorated: row.is_prorated,
+        billable_days: row.billable_days.max(0) as u32,
         subtotal_amount: Money::new(subtotal_dec, Currency::IDR)
             .map_err(|e| PortalDbError::Validation(e.to_string()))?,
         discount_amount: Money::new(discount_dec, Currency::IDR)
@@ -523,38 +495,37 @@ pub async fn initiate_portal_payment(
     let channel = PortalPaymentChannel::parse(channel_raw)
         .map_err(|e| PortalDbError::Validation(e.to_string()))?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT id, invoice_number, customer_id, total_amount, status
         FROM invoices
         WHERE id = $1
         "#,
+        invoice_id,
     )
-    .bind(invoice_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("invoice tidak ditemukan".to_string()))?;
 
-    let owner_customer_id: Uuid = row.get("customer_id");
-    ensure_same_customer(actor_customer_id, owner_customer_id)
+    ensure_same_customer(actor_customer_id, row.customer_id)
         .map_err(|e| PortalDbError::Forbidden(e.to_string()))?;
 
-    let status: String = row.get("status");
+    let status = row.status;
     if status == "paid" || status == "void" {
         return Err(PortalDbError::Conflict(format!(
             "invoice sudah berstatus {status} dan tidak dapat dibayar ulang"
         )));
     }
 
-    let invoice_number: String = row.get("invoice_number");
-    let total_amount: Decimal = row.get("total_amount");
+    let invoice_number = row.invoice_number;
+    let total_amount = row.total_amount;
 
     let instruction =
         build_portal_payment_instruction(channel, &invoice_number, total_amount, "Telcore ISP")
             .map_err(|e| PortalDbError::Validation(e.to_string()))?;
 
     let expires_at = Utc::now() + Duration::hours(24);
-    let intent_row = sqlx::query(
+    let intent_row = sqlx::query!(
         r#"
         INSERT INTO portal_payment_intents (
             customer_id, invoice_id, channel, payment_code, qris_payload,
@@ -564,32 +535,32 @@ pub async fn initiate_portal_payment(
         RETURNING id, customer_id, invoice_id, channel, payment_code, qris_payload,
                   amount_due, instructions, status, expires_at, created_at
         "#,
+        actor_customer_id,
+        invoice_id,
+        instruction.channel.as_str(),
+        &instruction.payment_code,
+        instruction.qris_payload.as_deref(),
+        instruction.amount_due,
+        &instruction.instructions,
+        expires_at,
+        request_id,
     )
-    .bind(actor_customer_id)
-    .bind(invoice_id)
-    .bind(instruction.channel.as_str())
-    .bind(&instruction.payment_code)
-    .bind(&instruction.qris_payload)
-    .bind(instruction.amount_due)
-    .bind(&instruction.instructions)
-    .bind(expires_at)
-    .bind(request_id)
     .fetch_one(pool)
     .await?;
 
     Ok(PortalPaymentIntentRecord {
-        id: intent_row.get("id"),
-        customer_id: intent_row.get("customer_id"),
-        invoice_id: intent_row.get("invoice_id"),
+        id: intent_row.id,
+        customer_id: intent_row.customer_id,
+        invoice_id: intent_row.invoice_id,
         invoice_number,
-        channel: intent_row.get("channel"),
-        payment_code: intent_row.get("payment_code"),
-        qris_payload: intent_row.get("qris_payload"),
-        amount_due: intent_row.get("amount_due"),
-        instructions: intent_row.get("instructions"),
-        status: intent_row.get("status"),
-        expires_at: intent_row.get("expires_at"),
-        created_at: intent_row.get("created_at"),
+        channel: intent_row.channel,
+        payment_code: intent_row.payment_code,
+        qris_payload: intent_row.qris_payload,
+        amount_due: intent_row.amount_due,
+        instructions: intent_row.instructions,
+        status: intent_row.status,
+        expires_at: intent_row.expires_at,
+        created_at: intent_row.created_at,
     })
 }
 
@@ -598,7 +569,8 @@ pub async fn list_portal_tickets(
     pool: &PgPool,
     customer_id: Uuid,
 ) -> Result<Vec<PortalTicketSummary>, PortalDbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        PortalTicketSummary,
         r#"
         SELECT id, ticket_number, ticket_type, category, subject, description,
                status, priority, subscription_id, created_at, updated_at
@@ -606,27 +578,12 @@ pub async fn list_portal_tickets(
         WHERE customer_id = $1
         ORDER BY created_at DESC
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| PortalTicketSummary {
-            id: r.get("id"),
-            ticket_number: r.get("ticket_number"),
-            ticket_type: r.get("ticket_type"),
-            category: r.get("category"),
-            subject: r.get("subject"),
-            description: r.get("description"),
-            status: r.get("status"),
-            priority: r.get("priority"),
-            subscription_id: r.get("subscription_id"),
-            created_at: r.get("created_at"),
-            updated_at: r.get("updated_at"),
-        })
-        .collect())
+    Ok(rows)
 }
 
 /// Returns a ticket detail and ONLY its public comments after anti-IDOR ownership verification.
@@ -635,21 +592,20 @@ pub async fn get_portal_ticket_detail(
     actor_customer_id: Uuid,
     ticket_id: Uuid,
 ) -> Result<PortalTicketDetail, PortalDbError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT id, ticket_number, ticket_type, category, subject, description,
                status, priority, customer_id, subscription_id, created_at, updated_at
         FROM tickets
         WHERE id = $1
         "#,
+        ticket_id,
     )
-    .bind(ticket_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("tiket tidak ditemukan".to_string()))?;
 
-    let owner_customer_id: Option<Uuid> = row.get("customer_id");
-    match owner_customer_id {
+    match row.customer_id {
         Some(owner_id) => ensure_same_customer(actor_customer_id, owner_id)
             .map_err(|e| PortalDbError::Forbidden(e.to_string()))?,
         None => {
@@ -659,44 +615,34 @@ pub async fn get_portal_ticket_detail(
         }
     }
 
-    let comment_rows = sqlx::query(
+    let comments = sqlx::query_as!(
+        PortalPublicComment,
         r#"
-        SELECT tc.id, tc.ticket_id, tc.body, u.full_name AS author_name, tc.created_at
+        SELECT tc.id, tc.ticket_id, tc.body, u.full_name AS "author_name?", tc.created_at
         FROM ticket_comments tc
         LEFT JOIN users u ON u.id = tc.author_id
         WHERE tc.ticket_id = $1
           AND tc.visibility = 'public'
         ORDER BY tc.created_at ASC
         "#,
+        ticket_id,
     )
-    .bind(ticket_id)
     .fetch_all(pool)
     .await?;
 
-    let comments = comment_rows
-        .into_iter()
-        .map(|c| PortalPublicComment {
-            id: c.get("id"),
-            ticket_id: c.get("ticket_id"),
-            body: c.get("body"),
-            author_name: c.get("author_name"),
-            created_at: c.get("created_at"),
-        })
-        .collect();
-
     Ok(PortalTicketDetail {
         ticket: PortalTicketSummary {
-            id: row.get("id"),
-            ticket_number: row.get("ticket_number"),
-            ticket_type: row.get("ticket_type"),
-            category: row.get("category"),
-            subject: row.get("subject"),
-            description: row.get("description"),
-            status: row.get("status"),
-            priority: row.get("priority"),
-            subscription_id: row.get("subscription_id"),
-            created_at: row.get("created_at"),
-            updated_at: row.get("updated_at"),
+            id: row.id,
+            ticket_number: row.ticket_number,
+            ticket_type: row.ticket_type,
+            category: row.category,
+            subject: row.subject,
+            description: row.description,
+            status: row.status,
+            priority: row.priority,
+            subscription_id: row.subscription_id,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
         },
         comments,
     })
@@ -714,28 +660,27 @@ pub async fn create_portal_ticket(
             .map_err(|e| PortalDbError::Validation(e.to_string()))?;
 
     let branch_id: Option<Uuid> = if let Some(sub_id) = input.subscription_id {
-        let sub_row = sqlx::query(
+        let sub_row = sqlx::query!(
             r#"
             SELECT s.customer_id, csl.branch_id
             FROM subscriptions s
             JOIN customer_service_locations csl ON csl.id = s.service_location_id
             WHERE s.id = $1
             "#,
+            sub_id,
         )
-        .bind(sub_id)
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| PortalDbError::NotFound("layanan tidak ditemukan".to_string()))?;
 
-        let sub_owner: Uuid = sub_row.get("customer_id");
-        ensure_same_customer(actor_customer_id, sub_owner)
+        ensure_same_customer(actor_customer_id, sub_row.customer_id)
             .map_err(|e| PortalDbError::Forbidden(e.to_string()))?;
-        Some(sub_row.get("branch_id"))
+        Some(sub_row.branch_id)
     } else {
-        sqlx::query_scalar(
+        sqlx::query_scalar!(
             "SELECT branch_id FROM customer_service_locations WHERE customer_id = $1 ORDER BY created_at ASC LIMIT 1",
+            actor_customer_id,
         )
-        .bind(actor_customer_id)
         .fetch_optional(pool)
         .await?
     };
@@ -755,7 +700,8 @@ pub async fn create_portal_ticket(
         Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
     );
 
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        PortalTicketSummary,
         r#"
         INSERT INTO tickets (
             ticket_number, ticket_type, category, subject, description,
@@ -771,35 +717,23 @@ pub async fn create_portal_ticket(
         RETURNING id, ticket_number, ticket_type, category, subject, description,
                   status, priority, subscription_id, created_at, updated_at
         "#,
+        &ticket_number,
+        ticket_type,
+        &validated.category,
+        &validated.subject,
+        &validated.description,
+        impact,
+        urgency,
+        priority,
+        branch_id,
+        actor_customer_id,
+        input.subscription_id,
+        actor_user_id,
     )
-    .bind(&ticket_number)
-    .bind(ticket_type)
-    .bind(&validated.category)
-    .bind(&validated.subject)
-    .bind(&validated.description)
-    .bind(impact)
-    .bind(urgency)
-    .bind(priority)
-    .bind(branch_id)
-    .bind(actor_customer_id)
-    .bind(input.subscription_id)
-    .bind(actor_user_id)
     .fetch_one(pool)
     .await?;
 
-    Ok(PortalTicketSummary {
-        id: row.get("id"),
-        ticket_number: row.get("ticket_number"),
-        ticket_type: row.get("ticket_type"),
-        category: row.get("category"),
-        subject: row.get("subject"),
-        description: row.get("description"),
-        status: row.get("status"),
-        priority: row.get("priority"),
-        subscription_id: row.get("subscription_id"),
-        created_at: row.get("created_at"),
-        updated_at: row.get("updated_at"),
-    })
+    Ok(row)
 }
 
 /// Adds a public reply to a customer's own ticket (anti-IDOR enforced).
@@ -817,11 +751,11 @@ pub async fn add_portal_ticket_reply(
         ));
     }
 
-    let owner: Option<Uuid> = sqlx::query_scalar("SELECT customer_id FROM tickets WHERE id = $1")
-        .bind(ticket_id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| PortalDbError::NotFound("tiket tidak ditemukan".to_string()))?;
+    let owner: Option<Uuid> =
+        sqlx::query_scalar!("SELECT customer_id FROM tickets WHERE id = $1", ticket_id,)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| PortalDbError::NotFound("tiket tidak ditemukan".to_string()))?;
 
     match owner {
         Some(owner_id) => ensure_same_customer(actor_customer_id, owner_id)
@@ -833,31 +767,30 @@ pub async fn add_portal_ticket_reply(
         }
     }
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO ticket_comments (ticket_id, visibility, body, author_id, customer_notified)
         VALUES ($1, 'public', $2, $3, FALSE)
         RETURNING id, ticket_id, body, created_at
         "#,
+        ticket_id,
+        trimmed,
+        actor_user_id,
     )
-    .bind(ticket_id)
-    .bind(trimmed)
-    .bind(actor_user_id)
     .fetch_one(pool)
     .await?;
 
     let author_name: Option<String> =
-        sqlx::query_scalar("SELECT full_name FROM users WHERE id = $1")
-            .bind(actor_user_id)
+        sqlx::query_scalar!("SELECT full_name FROM users WHERE id = $1", actor_user_id,)
             .fetch_optional(pool)
             .await?;
 
     Ok(PortalPublicComment {
-        id: row.get("id"),
-        ticket_id: row.get("ticket_id"),
-        body: row.get("body"),
+        id: row.id,
+        ticket_id: row.ticket_id,
+        body: row.body,
         author_name,
-        created_at: row.get("created_at"),
+        created_at: row.created_at,
     })
 }
 
@@ -867,27 +800,26 @@ pub async fn list_portal_upgrade_options(
     actor_customer_id: Uuid,
     subscription_id: Uuid,
 ) -> Result<Vec<PortalUpgradePackageOption>, PortalDbError> {
-    let sub_row = sqlx::query(
+    let sub_row = sqlx::query!(
         r#"
         SELECT s.customer_id, s.package_id, sp.mrc_amount
         FROM subscriptions s
         JOIN service_packages sp ON sp.id = s.package_id
         WHERE s.id = $1
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("layanan tidak ditemukan".to_string()))?;
 
-    let sub_owner: Uuid = sub_row.get("customer_id");
-    ensure_same_customer(actor_customer_id, sub_owner)
+    ensure_same_customer(actor_customer_id, sub_row.customer_id)
         .map_err(|e| PortalDbError::Forbidden(e.to_string()))?;
 
-    let current_package_id: Uuid = sub_row.get("package_id");
-    let current_mrc: Decimal = sub_row.get("mrc_amount");
+    let current_package_id = sub_row.package_id;
+    let current_mrc = sub_row.mrc_amount;
 
-    let pkg_rows = sqlx::query(
+    let pkg_rows = sqlx::query!(
         r#"
         SELECT id, code, name, download_mbps, upload_mbps, mrc_amount, sla_tier
         FROM service_packages
@@ -896,24 +828,24 @@ pub async fn list_portal_upgrade_options(
           AND mrc_amount > $2
         ORDER BY mrc_amount ASC
         "#,
+        current_package_id,
+        current_mrc,
     )
-    .bind(current_package_id)
-    .bind(current_mrc)
     .fetch_all(pool)
     .await?;
 
     Ok(pkg_rows
         .into_iter()
         .map(|r| {
-            let mrc: Decimal = r.get("mrc_amount");
+            let mrc = r.mrc_amount;
             PortalUpgradePackageOption {
-                id: r.get("id"),
-                code: r.get("code"),
-                name: r.get("name"),
-                download_mbps: r.get("download_mbps"),
-                upload_mbps: r.get("upload_mbps"),
+                id: r.id,
+                code: r.code,
+                name: r.name,
+                download_mbps: r.download_mbps,
+                upload_mbps: r.upload_mbps,
                 mrc_amount: mrc,
-                sla_tier: r.get("sla_tier"),
+                sla_tier: r.sla_tier,
                 price_delta: mrc - current_mrc,
             }
         })
@@ -942,43 +874,41 @@ pub async fn submit_portal_upgrade_request(
         }
     };
 
-    let sub_row = sqlx::query(
+    let sub_row = sqlx::query!(
         r#"
         SELECT s.customer_id, s.status, s.package_id, sp.mrc_amount AS current_mrc
         FROM subscriptions s
         JOIN service_packages sp ON sp.id = s.package_id
         WHERE s.id = $1
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| PortalDbError::NotFound("layanan tidak ditemukan".to_string()))?;
 
-    let sub_owner: Uuid = sub_row.get("customer_id");
-    ensure_same_customer(actor_customer_id, sub_owner)
+    ensure_same_customer(actor_customer_id, sub_row.customer_id)
         .map_err(|e| PortalDbError::Forbidden(e.to_string()))?;
 
-    let status_str: String = sub_row.get("status");
-    let sub_status = SubscriptionStatus::parse(&status_str)
+    let sub_status = SubscriptionStatus::parse(&sub_row.status)
         .map_err(|e| PortalDbError::Validation(e.to_string()))?;
-    let current_package_id: Uuid = sub_row.get("package_id");
-    let current_mrc: Decimal = sub_row.get("current_mrc");
+    let current_package_id = sub_row.package_id;
+    let current_mrc = sub_row.current_mrc;
 
-    let target_row =
-        sqlx::query("SELECT id, mrc_amount, is_active FROM service_packages WHERE id = $1")
-            .bind(target_package_id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(|| PortalDbError::NotFound("paket tujuan tidak ditemukan".to_string()))?;
+    let target_row = sqlx::query!(
+        "SELECT id, mrc_amount, is_active FROM service_packages WHERE id = $1",
+        target_package_id,
+    )
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| PortalDbError::NotFound("paket tujuan tidak ditemukan".to_string()))?;
 
-    let is_active: bool = target_row.get("is_active");
-    if !is_active {
+    if !target_row.is_active {
         return Err(PortalDbError::Validation(
             "paket tujuan tidak aktif".to_string(),
         ));
     }
-    let target_mrc: Decimal = target_row.get("mrc_amount");
+    let target_mrc = target_row.mrc_amount;
 
     validate_self_service_upgrade(
         sub_status,
@@ -990,7 +920,8 @@ pub async fn submit_portal_upgrade_request(
     .map_err(|e| PortalDbError::Validation(e.to_string()))?;
 
     let mut tx = pool.begin().await?;
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        PortalUpgradeRequestRecord,
         r#"
         INSERT INTO service_change_requests (
             subscription_id, change_type, effective_mode, from_package_id,
@@ -1000,19 +931,19 @@ pub async fn submit_portal_upgrade_request(
         RETURNING id, subscription_id, from_package_id, to_package_id,
                   effective_mode, status, reason, created_at
         "#,
+        subscription_id,
+        mode,
+        current_package_id,
+        target_package_id,
+        target_mrc - current_mrc,
+        reason.map(str::trim).filter(|s| !s.is_empty()),
+        actor_user_id,
+        request_id,
     )
-    .bind(subscription_id)
-    .bind(mode)
-    .bind(current_package_id)
-    .bind(target_package_id)
-    .bind(target_mrc - current_mrc)
-    .bind(reason.map(str::trim).filter(|s| !s.is_empty()))
-    .bind(actor_user_id)
-    .bind(request_id)
     .fetch_one(&mut *tx)
     .await?;
 
-    let change_id: Uuid = row.get("id");
+    let change_id = row.id;
     let payload = serde_json::json!({
         "service_change_request_id": change_id,
         "customer_id": actor_customer_id,
@@ -1023,7 +954,7 @@ pub async fn submit_portal_upgrade_request(
         "source": "customer_self_service_portal",
     });
 
-    sqlx::query(
+    sqlx::query!(
         r#"
         INSERT INTO outbox_events (
             aggregate_type, aggregate_id, event_type, subject,
@@ -1031,26 +962,17 @@ pub async fn submit_portal_upgrade_request(
         )
         VALUES ($1, $2, $3, $4, $5, $6, 5)
         "#,
+        "service_change_request",
+        change_id.to_string(),
+        "self_service_upgrade_requested",
+        "telcore.platform.crm.self_service_upgrade_requested",
+        request_id,
+        payload,
     )
-    .bind("service_change_request")
-    .bind(change_id.to_string())
-    .bind("self_service_upgrade_requested")
-    .bind("telcore.platform.crm.self_service_upgrade_requested")
-    .bind(request_id)
-    .bind(payload)
     .execute(&mut *tx)
     .await?;
 
     tx.commit().await?;
 
-    Ok(PortalUpgradeRequestRecord {
-        id: change_id,
-        subscription_id: row.get("subscription_id"),
-        from_package_id: row.get("from_package_id"),
-        to_package_id: row.get("to_package_id"),
-        effective_mode: row.get("effective_mode"),
-        status: row.get("status"),
-        reason: row.get("reason"),
-        created_at: row.get("created_at"),
-    })
+    Ok(row)
 }
