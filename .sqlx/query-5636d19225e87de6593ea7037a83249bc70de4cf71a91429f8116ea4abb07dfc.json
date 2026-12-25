@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO login_rate_limits (\n                bucket_key, scope, failure_count, window_start, expires_at, locked_until, updated_at\n            )\n            VALUES ($1, $2, 1, $3, $4, NULL, $3)\n            ON CONFLICT (bucket_key) DO UPDATE SET\n                scope = EXCLUDED.scope,\n                failure_count = CASE\n                    WHEN login_rate_limits.expires_at <= $3 THEN 1\n                    ELSE login_rate_limits.failure_count + 1\n                END,\n                window_start = CASE\n                    WHEN login_rate_limits.expires_at <= $3 THEN $3\n                    ELSE login_rate_limits.window_start\n                END,\n                expires_at = CASE\n                    WHEN login_rate_limits.expires_at <= $3 THEN $4\n                    ELSE GREATEST(login_rate_limits.expires_at, $4)\n                END,\n                locked_until = CASE\n                    WHEN login_rate_limits.expires_at <= $3 THEN NULL\n                    ELSE login_rate_limits.locked_until\n                END,\n                updated_at = $3\n            RETURNING failure_count\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failure_count",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5636d19225e87de6593ea7037a83249bc70de4cf71a91429f8116ea4abb07dfc"
+}

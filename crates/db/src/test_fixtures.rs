@@ -25,12 +25,14 @@ pub struct SeededSubscriptionBundle {
 
 /// Seeds a branch row and returns its `id`.
 pub async fn seed_branch(pool: &PgPool, code: &str, name: &str) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>("INSERT INTO branches (code, name) VALUES ($1, $2) RETURNING id")
-        .bind(code)
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .expect("seed branch")
+    sqlx::query_scalar!(
+        "INSERT INTO branches (code, name) VALUES ($1, $2) RETURNING id",
+        code,
+        name,
+    )
+    .fetch_one(pool)
+    .await
+    .expect("seed branch")
 }
 
 /// Seeds a residential customer row and returns its `id`.
@@ -46,17 +48,17 @@ pub async fn seed_customer_with_type(
     customer_type: &str,
 ) -> Uuid {
     let email = format!("{}@example.com", code.to_lowercase());
-    sqlx::query_scalar::<_, Uuid>(
+    sqlx::query_scalar!(
         r#"
         INSERT INTO customers (customer_code, customer_type, full_name, phone, email, billing_address)
         VALUES ($1, $2, $3, '081200000001', $4, 'Jl. Test Fixture No. 1')
         RETURNING id
         "#,
+        code,
+        customer_type,
+        full_name,
+        email,
     )
-    .bind(code)
-    .bind(customer_type)
-    .bind(full_name)
-    .bind(email)
     .fetch_one(pool)
     .await
     .expect("seed customer")
@@ -69,16 +71,16 @@ pub async fn seed_service_location(
     branch_id: Uuid,
     site_label: &str,
 ) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(
+    sqlx::query_scalar!(
         r#"
         INSERT INTO customer_service_locations (customer_id, branch_id, site_label, installation_address)
         VALUES ($1, $2, $3, 'Jl. Test Fixture No. 1')
         RETURNING id
         "#,
+        customer_id,
+        branch_id,
+        site_label,
     )
-    .bind(customer_id)
-    .bind(branch_id)
-    .bind(site_label)
     .fetch_one(pool)
     .await
     .expect("seed service location")
@@ -87,18 +89,19 @@ pub async fn seed_service_location(
 /// Seeds a service package and returns its `id`.
 pub async fn seed_package(pool: &PgPool, code: &str, name: &str, mrc_amount: &str) -> Uuid {
     let price = Decimal::from_str(mrc_amount).expect("valid package mrc_amount");
-    sqlx::query_scalar::<_, Uuid>(
+    let radius_profile = format!("prof-{code}");
+    sqlx::query_scalar!(
         r#"
         INSERT INTO service_packages
             (code, name, download_mbps, upload_mbps, currency, otc_amount, mrc_amount, sla_tier, radius_profile)
         VALUES ($1, $2, 100, 100, 'IDR', 0.0000, $3, 'gold', $4)
         RETURNING id
         "#,
+        code,
+        name,
+        price,
+        radius_profile,
     )
-    .bind(code)
-    .bind(name)
-    .bind(price)
-    .bind(format!("prof-{code}"))
     .fetch_one(pool)
     .await
     .expect("seed package")
@@ -112,17 +115,17 @@ pub async fn seed_active_subscription(
     location_id: Uuid,
     package_id: Uuid,
 ) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(
+    sqlx::query_scalar!(
         r#"
         INSERT INTO subscriptions (subscription_code, customer_id, service_location_id, package_id, status)
         VALUES ($1, $2, $3, $4, 'active')
         RETURNING id
         "#,
+        code,
+        customer_id,
+        location_id,
+        package_id,
     )
-    .bind(code)
-    .bind(customer_id)
-    .bind(location_id)
-    .bind(package_id)
     .fetch_one(pool)
     .await
     .expect("seed active subscription")
@@ -190,16 +193,17 @@ pub async fn seed_warehouse(
 
 /// Seeds an active user row and returns its `id`.
 pub async fn seed_user(pool: &PgPool, username: &str, email: &str) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(
+    let full_name = format!("Fixture {username}");
+    sqlx::query_scalar!(
         r#"
         INSERT INTO users (username, email, password_hash, full_name, is_active)
         VALUES ($1, $2, 'hash-fixture', $3, TRUE)
         RETURNING id
         "#,
+        username,
+        email,
+        full_name,
     )
-    .bind(username)
-    .bind(email)
-    .bind(format!("Fixture {username}"))
     .fetch_one(pool)
     .await
     .expect("seed user")

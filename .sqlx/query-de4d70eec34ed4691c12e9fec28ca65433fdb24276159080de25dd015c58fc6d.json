@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO csat_nps_surveys (ticket_id, technician_id, customer_id, channel, csat_score, nps_score, feedback)\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        RETURNING id, ticket_id, technician_id, customer_id, channel, csat_score, nps_score, feedback, submitted_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "ticket_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "technician_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "channel",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "csat_score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "nps_score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "feedback",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "submitted_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "de4d70eec34ed4691c12e9fec28ca65433fdb24276159080de25dd015c58fc6d"
+}
