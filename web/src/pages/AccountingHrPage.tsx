@@ -253,7 +253,7 @@ export function AccountingHrPage(): React.ReactElement {
                 <th>Nama</th>
                 <th>Departemen</th>
                 <th>Hadir (Hari)</th>
-                <th>Gaji Bersih</th>
+                <th>Gaji Kotor</th>
               </tr>
             </thead>
             <tbody>
