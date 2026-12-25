@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE tickets\n        SET status = 'closed',\n            resolved_at = COALESCE(resolved_at, $2),\n            closed_at = $2,\n            is_mass_outage_parent = TRUE,\n            updated_at = $2\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6af17e4cb70c343f8daba708e6661944e69eb29fb73d1afca3cc0673ca1adbbc"
+}

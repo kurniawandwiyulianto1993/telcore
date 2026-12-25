@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO portal_payment_intents (\n            customer_id, invoice_id, channel, payment_code, qris_payload,\n            amount_due, instructions, status, expires_at, request_id\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9)\n        RETURNING id, customer_id, invoice_id, channel, payment_code, qris_payload,\n                  amount_due, instructions, status, expires_at, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "channel",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "payment_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "qris_payload",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "amount_due",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "instructions",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Numeric",
+        "Text",
+        "Timestamptz",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cdcb5c6256886ea9c9daaf6fef153860b4f08ebf1295019a53d5e68363af942d"
+}

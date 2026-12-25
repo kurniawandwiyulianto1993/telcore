@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO mass_outage_notifications (\n                parent_ticket_id, child_ticket_id, customer_id, channel, message, status\n            )\n            VALUES ($1, $2, $3, 'whatsapp', $4, 'queued')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71b06f60fc31770f79b543bdea2be0d63857ab56ad2ff2404d1bafa2dbe048db"
+}

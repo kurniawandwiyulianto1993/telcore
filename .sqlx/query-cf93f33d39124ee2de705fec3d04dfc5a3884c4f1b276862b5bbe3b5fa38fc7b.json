@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, code, name, download_mbps, upload_mbps, mrc_amount, sla_tier\n        FROM service_packages\n        WHERE is_active = TRUE\n          AND id <> $1\n          AND mrc_amount > $2\n        ORDER BY mrc_amount ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "download_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "upload_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "mrc_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "sla_tier",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cf93f33d39124ee2de705fec3d04dfc5a3884c4f1b276862b5bbe3b5fa38fc7b"
+}

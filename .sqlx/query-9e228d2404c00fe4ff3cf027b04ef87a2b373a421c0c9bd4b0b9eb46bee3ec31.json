@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT i.id,\n               i.invoice_number,\n               i.subscription_id,\n               s.subscription_code,\n               i.period_start,\n               i.period_end,\n               i.issue_date,\n               i.due_date,\n               i.currency,\n               i.subtotal_amount,\n               i.discount_amount,\n               i.total_amount,\n               i.status,\n               i.created_at\n        FROM invoices i\n        JOIN subscriptions s ON s.id = i.subscription_id\n        WHERE i.customer_id = $1\n        ORDER BY i.issue_date DESC, i.created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "subscription_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "period_start",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "period_end",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "issue_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 7,
+        "name": "due_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 8,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "subtotal_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "discount_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 11,
+        "name": "total_amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 12,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9e228d2404c00fe4ff3cf027b04ef87a2b373a421c0c9bd4b0b9eb46bee3ec31"
+}

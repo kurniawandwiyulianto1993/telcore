@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO monitoring_alerts (\n            source, external_alert_id, status, severity, summary, target_kind,\n            olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,\n            affected_customer_count, raw_payload, fired_at, resolved_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)\n        RETURNING id, source, external_alert_id, status, severity, summary, target_kind,\n                  olt_device_id, olt_pon_port_id, odp_id, incident_ticket_id,\n                  affected_customer_count, fired_at, resolved_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "source",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "external_alert_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "summary",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "target_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "olt_pon_port_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "odp_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "incident_ticket_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 11,
+        "name": "affected_customer_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 12,
+        "name": "fired_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "resolved_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Jsonb",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1b6452c9adbb3d7f8d40b831a1039119ccd6f99e6a302a14afb0f5943b7f65ad"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE tickets\n            SET parent_ticket_id = $1, updated_at = NOW()\n            WHERE id = $2 AND id <> $1 AND is_mass_outage_parent = FALSE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aab1112b89e2466fbb0d87213e2482212a5dbf10daf35b58c175fedb5fbd994c"
+}
