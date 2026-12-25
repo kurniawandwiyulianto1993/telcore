@@ -511,7 +511,7 @@ impl AuthRepo {
         bucket_key: &str,
         now: DateTime<Utc>,
     ) -> Result<Option<i64>, DbError> {
-        let locked_until: Option<DateTime<Utc>> = sqlx::query_scalar(
+        let locked_until: Option<DateTime<Utc>> = sqlx::query_scalar!(
             r#"
             SELECT locked_until
             FROM login_rate_limits
@@ -520,9 +520,9 @@ impl AuthRepo {
               AND locked_until IS NOT NULL
               AND locked_until > $2
             "#,
+            bucket_key,
+            now,
         )
-        .bind(bucket_key)
-        .bind(now)
         .fetch_optional(pool)
         .await?
         .flatten();
@@ -541,7 +541,7 @@ impl AuthRepo {
     ) -> Result<LoginRateLimitStatus, DbError> {
         let window_expires = now + chrono::Duration::seconds(window_secs.max(1));
 
-        let failure_count: i32 = sqlx::query_scalar(
+        let failure_count = sqlx::query_scalar!(
             r#"
             INSERT INTO login_rate_limits (
                 bucket_key, scope, failure_count, window_start, expires_at, locked_until, updated_at
@@ -568,11 +568,11 @@ impl AuthRepo {
                 updated_at = $3
             RETURNING failure_count
             "#,
+            bucket_key,
+            scope,
+            now,
+            window_expires,
         )
-        .bind(bucket_key)
-        .bind(scope)
-        .bind(now)
-        .bind(window_expires)
         .fetch_one(pool)
         .await?;
 
@@ -585,7 +585,7 @@ impl AuthRepo {
             } else {
                 window_expires
             };
-            sqlx::query(
+            sqlx::query!(
                 r#"
                 UPDATE login_rate_limits
                 SET locked_until = $2,
@@ -593,11 +593,11 @@ impl AuthRepo {
                     updated_at = $4
                 WHERE bucket_key = $1
                 "#,
+                bucket_key,
+                until,
+                final_expires,
+                now,
             )
-            .bind(bucket_key)
-            .bind(until)
-            .bind(final_expires)
-            .bind(now)
             .execute(pool)
             .await?;
             Some(until)
@@ -612,10 +612,12 @@ impl AuthRepo {
     }
 
     pub async fn clear_login_rate_limit(pool: &PgPool, bucket_key: &str) -> Result<(), DbError> {
-        sqlx::query("DELETE FROM login_rate_limits WHERE bucket_key = $1")
-            .bind(bucket_key)
-            .execute(pool)
-            .await?;
+        sqlx::query!(
+            "DELETE FROM login_rate_limits WHERE bucket_key = $1",
+            bucket_key,
+        )
+        .execute(pool)
+        .await?;
         Ok(())
     }
 
@@ -623,8 +625,7 @@ impl AuthRepo {
         pool: &PgPool,
         now: DateTime<Utc>,
     ) -> Result<u64, DbError> {
-        let res = sqlx::query("DELETE FROM login_rate_limits WHERE expires_at <= $1")
-            .bind(now)
+        let res = sqlx::query!("DELETE FROM login_rate_limits WHERE expires_at <= $1", now)
             .execute(pool)
             .await?;
         Ok(res.rows_affected())
