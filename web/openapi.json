@@ -66,6 +66,170 @@
         ],
         "type": "object"
       },
+      "ArAgingReportSchema": {
+        "properties": {
+          "as_of_date": {
+            "type": "string"
+          },
+          "bucket_0_30_total": {
+            "type": "string"
+          },
+          "bucket_31_60_total": {
+            "type": "string"
+          },
+          "bucket_61_90_total": {
+            "type": "string"
+          },
+          "bucket_over_90_total": {
+            "type": "string"
+          },
+          "grand_total_outstanding": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ArAgingRowSchema"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of_date",
+          "bucket_0_30_total",
+          "bucket_31_60_total",
+          "bucket_61_90_total",
+          "bucket_over_90_total",
+          "grand_total_outstanding",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ArAgingRowSchema": {
+        "properties": {
+          "branch_code": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "customer_segment": {
+            "type": "string"
+          },
+          "days_overdue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string"
+          },
+          "outstanding_amount": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "invoice_number",
+          "customer_code",
+          "customer_name",
+          "customer_segment",
+          "branch_code",
+          "due_date",
+          "days_overdue",
+          "bucket",
+          "outstanding_amount",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "ArReconciliationSummarySchema": {
+        "properties": {
+          "discrepancy": {
+            "type": "string"
+          },
+          "gl_ar_balance": {
+            "type": "string"
+          },
+          "gl_ar_credit_total": {
+            "type": "string"
+          },
+          "gl_ar_debit_total": {
+            "type": "string"
+          },
+          "operational_ar_balance": {
+            "type": "string"
+          },
+          "total_approved_credits": {
+            "type": "string"
+          },
+          "total_approved_debits": {
+            "type": "string"
+          },
+          "total_invoiced": {
+            "type": "string"
+          },
+          "total_payments_applied": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total_invoiced",
+          "total_approved_debits",
+          "total_approved_credits",
+          "total_payments_applied",
+          "operational_ar_balance",
+          "gl_ar_debit_total",
+          "gl_ar_credit_total",
+          "gl_ar_balance",
+          "discrepancy"
+        ],
+        "type": "object"
+      },
+      "AuditLogRowSchema": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string"
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "entity_type",
+          "entity_id",
+          "trace_id",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "AuthProfileResponse": {
         "properties": {
           "all_branches": {
@@ -188,6 +352,36 @@
         ],
         "type": "object"
       },
+      "BillingRunResultSchema": {
+        "properties": {
+          "billing_run_id": {
+            "type": "string"
+          },
+          "created_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "eligible_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "skipped_duplicate_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "billing_run_id",
+          "run_date",
+          "eligible_count",
+          "created_count",
+          "skipped_duplicate_count"
+        ],
+        "type": "object"
+      },
       "BranchKpiBreakdownSchema": {
         "properties": {
           "active_customers": {
@@ -301,6 +495,25 @@
           "is_active",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "CoaRowSchema": {
+        "properties": {
+          "account_type": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "account_type"
         ],
         "type": "object"
       },
@@ -941,6 +1154,80 @@
         ],
         "type": "object"
       },
+      "CrmLeadRecordSchema": {
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "converted_customer_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_type": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimated_cable_meters": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installation_address": {
+            "type": "string"
+          },
+          "lead_code": {
+            "type": "string"
+          },
+          "nearest_odp_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "lead_code",
+          "full_name",
+          "customer_type",
+          "phone",
+          "installation_address",
+          "branch_id",
+          "channel",
+          "status"
+        ],
+        "type": "object"
+      },
       "CustomerRecordSchema": {
         "properties": {
           "billing_address": {
@@ -1037,6 +1324,47 @@
           "legal_entity_id",
           "event_type",
           "payload"
+        ],
+        "type": "object"
+      },
+      "EmployeePayrollRecapRowSchema": {
+        "properties": {
+          "days_present": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "department": {
+            "type": "string"
+          },
+          "employee_code": {
+            "type": "string"
+          },
+          "employee_id": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "payroll": {
+            "$ref": "#/components/schemas/PayrollRecapSummarySchema"
+          },
+          "total_overtime_hours": {
+            "type": "string"
+          },
+          "total_psb_installations": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "employee_id",
+          "employee_code",
+          "full_name",
+          "department",
+          "days_present",
+          "total_overtime_hours",
+          "total_psb_installations",
+          "payroll"
         ],
         "type": "object"
       },
@@ -1175,6 +1503,53 @@
         ],
         "type": "object"
       },
+      "FinancialStatementsSnapshotSchema": {
+        "properties": {
+          "net_income": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_assets": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_equity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_expenses": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_liabilities": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_revenue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ForceLogoutResponse": {
         "properties": {
           "revoked_sessions": {
@@ -1275,6 +1650,53 @@
         ],
         "type": "object"
       },
+      "InvoiceRecordSchema": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string"
+          },
+          "issue_date": {
+            "type": "string"
+          },
+          "paid_amount": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "total_amount": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "invoice_number",
+          "customer_id",
+          "subscription_id",
+          "issue_date",
+          "due_date",
+          "total_amount",
+          "paid_amount",
+          "status",
+          "currency"
+        ],
+        "type": "object"
+      },
       "IpamAllocationSchema": {
         "properties": {
           "allocated_cidr": {
@@ -1350,6 +1772,49 @@
         ],
         "type": "object"
       },
+      "JournalRowSchema": {
+        "properties": {
+          "account_code": {
+            "type": "string"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "string"
+          },
+          "entry_date": {
+            "type": "string"
+          },
+          "entry_number": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "reference_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_number",
+          "entry_date",
+          "reference_type",
+          "account_code",
+          "account_name",
+          "debit",
+          "credit",
+          "currency",
+          "memo"
+        ],
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "identifier": {
@@ -1362,6 +1827,43 @@
         "required": [
           "identifier",
           "password"
+        ],
+        "type": "object"
+      },
+      "ManualPaymentRecordSchema": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "bank_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proof_storage_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "status"
         ],
         "type": "object"
       },
@@ -1540,6 +2042,188 @@
         ],
         "type": "object"
       },
+      "OdpCoverageCandidateSchema": {
+        "properties": {
+          "available_ports": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "estimated_cable_meters": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "odp_id": {
+            "type": "string"
+          },
+          "port_capacity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "splitter_ratio": {
+            "type": "string"
+          },
+          "straight_line_meters": {
+            "format": "double",
+            "type": "number"
+          },
+          "used_ports": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "odp_id",
+          "code",
+          "name",
+          "splitter_ratio",
+          "port_capacity",
+          "used_ports",
+          "available_ports",
+          "straight_line_meters",
+          "estimated_cable_meters"
+        ],
+        "type": "object"
+      },
+      "OltProvisionLogSchema": {
+        "properties": {
+          "executed_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "onu_id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "onu_serial": {
+            "type": "string"
+          },
+          "pon_port": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pon_slot": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "vendor_response": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vlan_id": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vendor",
+          "pon_slot",
+          "pon_port",
+          "onu_id",
+          "onu_serial",
+          "vlan_id",
+          "status",
+          "executed_at"
+        ],
+        "type": "object"
+      },
+      "OntOpticalSnapshotSchema": {
+        "properties": {
+          "health": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "onu_serial": {
+            "type": "string"
+          },
+          "oper_status": {
+            "type": "string"
+          },
+          "rx_power_dbm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sampled_at": {
+            "type": "string"
+          },
+          "temperature_c": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tx_power_dbm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voltage_v": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "onu_serial",
+          "oper_status",
+          "health",
+          "sampled_at"
+        ],
+        "type": "object"
+      },
+      "OutboxDlqRowSchema": {
+        "properties": {
+          "aggregate_id": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retry_count": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "aggregate_id",
+          "retry_count"
+        ],
+        "type": "object"
+      },
       "PaymentWebhookPayload": {
         "properties": {
           "amount": {
@@ -1571,6 +2255,37 @@
           "amount",
           "currency",
           "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "PayrollRecapSummarySchema": {
+        "properties": {
+          "allowance_total": {
+            "type": "string"
+          },
+          "base_salary": {
+            "type": "string"
+          },
+          "gross_pay": {
+            "type": "string"
+          },
+          "net_pay": {
+            "type": "string"
+          },
+          "overtime_pay": {
+            "type": "string"
+          },
+          "psb_commission": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_salary",
+          "allowance_total",
+          "overtime_pay",
+          "psb_commission",
+          "gross_pay",
+          "net_pay"
         ],
         "type": "object"
       },
@@ -1937,6 +2652,62 @@
         ],
         "type": "object"
       },
+      "PppoeSessionDiagnosticsSchema": {
+        "properties": {
+          "access_method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "acct_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "framed_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_octets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nas_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "output_octets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uptime_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "online",
+          "uptime_seconds",
+          "input_octets",
+          "output_octets"
+        ],
+        "type": "object"
+      },
       "ProvisioningJobSchema": {
         "properties": {
           "attempts": {
@@ -2076,6 +2847,80 @@
           "entity_code",
           "name",
           "scopes"
+        ],
+        "type": "object"
+      },
+      "PurchaseOrderRecordSchema": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ordered_qty": {
+            "type": "string"
+          },
+          "po_number": {
+            "type": "string"
+          },
+          "purchase_request_id": {
+            "type": "string"
+          },
+          "received_qty": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "unit_cost": {
+            "type": "string"
+          },
+          "vendor_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "po_number",
+          "purchase_request_id",
+          "vendor_name",
+          "ordered_qty",
+          "received_qty",
+          "unit_cost",
+          "status"
+        ],
+        "type": "object"
+      },
+      "PurchaseRequestRecordSchema": {
+        "properties": {
+          "estimated_unit_cost": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "pr_number": {
+            "type": "string"
+          },
+          "requested_qty": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target_warehouse_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pr_number",
+          "target_warehouse_id",
+          "item_id",
+          "requested_qty",
+          "estimated_unit_cost",
+          "status"
         ],
         "type": "object"
       },
@@ -2236,6 +3081,49 @@
         ],
         "type": "object"
       },
+      "SerializedDeviceRecordSchema": {
+        "properties": {
+          "current_warehouse_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "mac_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownership": {
+            "type": "string"
+          },
+          "serial_number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "unit_cost": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "serial_number",
+          "status",
+          "ownership",
+          "unit_cost"
+        ],
+        "type": "object"
+      },
       "ServicePackageRecordSchema": {
         "properties": {
           "burst_ratio": {
@@ -2310,6 +3198,70 @@
         ],
         "type": "object"
       },
+      "SlaClockSnapshotSchema": {
+        "properties": {
+          "breached": {
+            "type": "boolean"
+          },
+          "elapsed_minutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent_used": {
+            "type": "string"
+          },
+          "target_minutes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target_minutes",
+          "elapsed_minutes",
+          "percent_used",
+          "breached"
+        ],
+        "type": "object"
+      },
+      "StockBalanceRecordSchema": {
+        "properties": {
+          "item_id": {
+            "type": "string"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "quantity_on_hand": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "uom": {
+            "type": "string"
+          },
+          "warehouse_code": {
+            "type": "string"
+          },
+          "warehouse_id": {
+            "type": "string"
+          },
+          "warehouse_kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "warehouse_id",
+          "warehouse_code",
+          "warehouse_kind",
+          "item_id",
+          "sku",
+          "item_name",
+          "uom",
+          "quantity_on_hand"
+        ],
+        "type": "object"
+      },
       "SubmitPortalUpgradeRequest": {
         "properties": {
           "effective_mode": {
@@ -2351,6 +3303,186 @@
         ],
         "type": "object"
       },
+      "SubscriptionDiagnosticsReportSchema": {
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "olt_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "olt_device_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "olt_vendor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onu_serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "optical": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OntOpticalSnapshotSchema"
+              }
+            ]
+          },
+          "package_name": {
+            "type": "string"
+          },
+          "pppoe_session": {
+            "$ref": "#/components/schemas/PppoeSessionDiagnosticsSchema"
+          },
+          "recent_provisioning_logs": {
+            "items": {
+              "$ref": "#/components/schemas/OltProvisionLogSchema"
+            },
+            "type": "array"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "subscription_status": {
+            "type": "string"
+          },
+          "traffic_samples": {
+            "items": {
+              "$ref": "#/components/schemas/TrafficSampleSchema"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "subscription_id",
+          "subscription_status",
+          "branch_id",
+          "customer_name",
+          "package_name",
+          "pppoe_session",
+          "traffic_samples",
+          "recent_provisioning_logs"
+        ],
+        "type": "object"
+      },
+      "TicketCommentRecordSchema": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ticket_id": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ticket_id",
+          "visibility",
+          "body",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "TicketRecordSchema": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "ticket_number": {
+            "type": "string"
+          },
+          "ticket_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ticket_number",
+          "ticket_type",
+          "category",
+          "subject",
+          "description",
+          "status",
+          "priority",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "TicketSlaEvaluationSchema": {
+        "properties": {
+          "priority": {
+            "type": "string"
+          },
+          "resolution_sla": {
+            "$ref": "#/components/schemas/SlaClockSnapshotSchema"
+          },
+          "response_sla": {
+            "$ref": "#/components/schemas/SlaClockSnapshotSchema"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ticket_id": {
+            "type": "string"
+          },
+          "ticket_number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "ticket_number",
+          "priority",
+          "status",
+          "response_sla",
+          "resolution_sla"
+        ],
+        "type": "object"
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -2375,6 +3507,29 @@
           "access_token",
           "refresh_token",
           "expires_in"
+        ],
+        "type": "object"
+      },
+      "TrafficSampleSchema": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rx_mbps": {
+            "type": "string"
+          },
+          "sampled_at": {
+            "type": "string"
+          },
+          "tx_mbps": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rx_mbps",
+          "tx_mbps",
+          "sampled_at"
         ],
         "type": "object"
       },
@@ -2576,6 +3731,68 @@
         },
         "required": [
           "approve"
+        ],
+        "type": "object"
+      },
+      "VerifyPaymentResponseSchema": {
+        "properties": {
+          "deposit_balance_after": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "invoice_paid_amount": {
+            "type": "string"
+          },
+          "invoice_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_status",
+          "invoice_paid_amount",
+          "deposit_balance_after",
+          "duplicate"
+        ],
+        "type": "object"
+      },
+      "WarehouseRecordSchema": {
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "technician_user_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warehouse_kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "warehouse_kind",
+          "is_active"
         ],
         "type": "object"
       },
@@ -2804,6 +4021,69 @@
         ]
       }
     },
+    "/api/v1/accounting/ap-bills": {
+      "post": {
+        "operationId": "create_ap_bill_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create ap bill"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/accounting/ap-bills/{id}/pay": {
+      "post": {
+        "operationId": "pay_ap_bill_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Pay ap bill"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
     "/api/v1/accounting/ar-aging": {
       "get": {
         "operationId": "ar_aging_handler",
@@ -2858,6 +4138,76 @@
         ]
       }
     },
+    "/api/v1/accounting/financial-statements": {
+      "get": {
+        "operationId": "get_financial_statements_handler",
+        "responses": {
+          "200": {
+            "description": "Get financial statements"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/accounting/fixed-assets": {
+      "post": {
+        "operationId": "register_fixed_asset_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Register fixed asset"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/accounting/fixed-assets/depreciate": {
+      "post": {
+        "operationId": "run_monthly_depreciation_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Run monthly depreciation"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
     "/api/v1/accounting/journals": {
       "get": {
         "operationId": "list_journals_handler",
@@ -2873,6 +4223,58 @@
         ],
         "tags": [
           "Accounting"
+        ]
+      }
+    },
+    "/api/v1/accounting/manual-journals": {
+      "post": {
+        "operationId": "post_manual_journal_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Post manual journal"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/accounting/periods/close": {
+      "post": {
+        "operationId": "close_accounting_period_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Close accounting period"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
         ]
       }
     },
@@ -2945,6 +4347,43 @@
         ]
       }
     },
+    "/api/v1/adjustments/{id}/decision": {
+      "post": {
+        "operationId": "decide_billing_adjustment_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decide billing adjustment"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/admin/outbox/dlq": {
       "get": {
         "operationId": "list_outbox_dlq_handler",
@@ -2989,107 +4428,6 @@
         ],
         "tags": [
           "Auth"
-        ]
-      }
-    },
-    "/api/v1/admin/public-api-keys": {
-      "post": {
-        "operationId": "create_public_api_key_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreatePublicApiKeyPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Create public API key"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
-        ]
-      }
-    },
-    "/api/v1/admin/public-api-keys/{id}/revoke": {
-      "post": {
-        "operationId": "revoke_public_api_key_handler",
-        "parameters": [
-          {
-            "description": "API key UUID",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Revoke public API key"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
-        ]
-      }
-    },
-    "/api/v1/admin/webhooks": {
-      "get": {
-        "operationId": "list_webhook_subscriptions_handler",
-        "responses": {
-          "200": {
-            "description": "List webhook subscriptions"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
-        ]
-      },
-      "post": {
-        "operationId": "create_webhook_subscription_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWebhookSubscriptionPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Create webhook subscription"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
         ]
       }
     },
@@ -3176,50 +4514,6 @@
         ]
       }
     },
-    "/api/v1/approvals/workflows": {
-      "get": {
-        "operationId": "list_approval_workflows_handler",
-        "responses": {
-          "200": {
-            "description": "List approval workflows"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
-        ]
-      },
-      "post": {
-        "operationId": "create_approval_workflow_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateApprovalWorkflowRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Create approval workflow"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "Platform Enterprise"
-        ]
-      }
-    },
     "/api/v1/audit-logs": {
       "get": {
         "operationId": "list_audit_logs_handler",
@@ -3233,6 +4527,97 @@
             "BearerAuth": []
           }
         ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/confirm": {
+      "post": {
+        "operationId": "confirm_totp_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Confirm totp"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/disable": {
+      "post": {
+        "operationId": "disable_totp_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Disable totp"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/enroll": {
+      "post": {
+        "operationId": "enroll_totp_handler",
+        "responses": {
+          "200": {
+            "description": "Enroll totp"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/2fa/verify": {
+      "post": {
+        "operationId": "verify_mfa_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Verify mfa"
+          }
+        },
         "tags": [
           "Auth"
         ]
@@ -3391,6 +4776,604 @@
         ]
       }
     },
+    "/api/v1/auth/sso/mappings": {
+      "post": {
+        "operationId": "create_oidc_mapping_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create oidc mapping"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sso/oidc/callback": {
+      "post": {
+        "operationId": "oidc_callback_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Oidc callback"
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sso/providers": {
+      "get": {
+        "operationId": "list_oidc_providers_handler",
+        "responses": {
+          "200": {
+            "description": "List oidc providers"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      },
+      "post": {
+        "operationId": "create_oidc_provider_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create oidc provider"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/users/{id}/force-logout": {
+      "post": {
+        "operationId": "force_logout_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Force logout"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/b2b/autodebit-mandates": {
+      "post": {
+        "operationId": "create_autodebit_mandate_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create autodebit mandate"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/bank-statements/import": {
+      "post": {
+        "operationId": "import_bank_statement_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Import bank statement"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/bank-statements/lines/{id}/confirm": {
+      "post": {
+        "operationId": "confirm_bank_statement_line_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirm bank statement line"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/billing-groups": {
+      "post": {
+        "operationId": "create_billing_group_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create billing group"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/billing-groups/{id}/split": {
+      "post": {
+        "operationId": "split_billing_group_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Split billing group"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/customers/{id}/churn-risk": {
+      "get": {
+        "operationId": "customer_churn_risk_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customer churn risk"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/fx-rates": {
+      "post": {
+        "operationId": "upsert_fx_rate_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert fx rate"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/fx-rates/convert": {
+      "post": {
+        "operationId": "convert_fx_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Convert fx"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/partners": {
+      "post": {
+        "operationId": "create_partner_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create partner"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/partners/{id}/commissions": {
+      "post": {
+        "operationId": "accrue_partner_commission_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Accrue partner commission"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/promos": {
+      "post": {
+        "operationId": "create_promo_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create promo"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/quotations": {
+      "post": {
+        "operationId": "create_quotation_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create quotation"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/quotations/{id}/convert": {
+      "post": {
+        "operationId": "convert_quotation_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Convert quotation"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/quotations/{id}/pdf": {
+      "get": {
+        "operationId": "get_quotation_pdf_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get quotation pdf"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/subscription-promos/{id}/apply-cycle": {
+      "post": {
+        "operationId": "apply_promo_cycle_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Apply promo cycle"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
+    "/api/v1/b2b/subscriptions/{id}/promos": {
+      "post": {
+        "operationId": "assign_promo_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Assign promo"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "B2B Billing"
+        ]
+      }
+    },
     "/api/v1/billing/runs": {
       "post": {
         "operationId": "run_billing_handler",
@@ -3511,6 +5494,33 @@
       }
     },
     "/api/v1/branches/{id}": {
+      "delete": {
+        "operationId": "delete_branch_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delete branch"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Branches"
+        ]
+      },
       "get": {
         "operationId": "get_branch_handler",
         "parameters": [
@@ -3534,6 +5544,43 @@
               }
             },
             "description": "Get branch detail"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Branches"
+        ]
+      },
+      "patch": {
+        "operationId": "update_branch_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Update branch"
           }
         },
         "security": [
@@ -3615,6 +5662,253 @@
         ],
         "tags": [
           "Branches"
+        ]
+      }
+    },
+    "/api/v1/crm/baa": {
+      "get": {
+        "operationId": "list_baa_handler",
+        "responses": {
+          "200": {
+            "description": "List baa"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      },
+      "post": {
+        "operationId": "generate_baa_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Generate baa"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/coverage/odp": {
+      "get": {
+        "operationId": "check_odp_coverage_handler",
+        "responses": {
+          "200": {
+            "description": "Check odp coverage"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/leads": {
+      "get": {
+        "operationId": "list_leads_handler",
+        "responses": {
+          "200": {
+            "description": "List leads"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      },
+      "post": {
+        "operationId": "create_lead_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create lead"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/leads/{id}/convert": {
+      "post": {
+        "operationId": "convert_lead_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Convert lead"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/leads/{id}/transition": {
+      "post": {
+        "operationId": "transition_lead_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition lead"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/service-changes": {
+      "get": {
+        "operationId": "list_service_changes_handler",
+        "responses": {
+          "200": {
+            "description": "List service changes"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      },
+      "post": {
+        "operationId": "submit_service_change_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Submit service change"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
+        ]
+      }
+    },
+    "/api/v1/crm/subscriptions/{subscription_id}/early-termination-penalty": {
+      "get": {
+        "operationId": "early_termination_penalty_handler",
+        "parameters": [
+          {
+            "description": "subscription id",
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Early termination penalty"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "CRM Pipeline"
         ]
       }
     },
@@ -3789,6 +6083,35 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/deposit": {
+      "get": {
+        "operationId": "get_customer_deposit_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get customer deposit"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Payments"
+        ]
+      }
+    },
     "/api/v1/customers/{id}/documents": {
       "post": {
         "operationId": "add_customer_document_handler",
@@ -3878,6 +6201,171 @@
         ],
         "tags": [
           "Customers"
+        ]
+      }
+    },
+    "/api/v1/dunning/auto-resume/{subscription_id}": {
+      "post": {
+        "operationId": "auto_resume_subscription_handler",
+        "parameters": [
+          {
+            "description": "subscription id",
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Auto resume subscription"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      }
+    },
+    "/api/v1/dunning/executions": {
+      "get": {
+        "operationId": "list_dunning_executions_handler",
+        "responses": {
+          "200": {
+            "description": "List dunning executions"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      }
+    },
+    "/api/v1/dunning/policies": {
+      "get": {
+        "operationId": "list_dunning_policies_handler",
+        "responses": {
+          "200": {
+            "description": "List dunning policies"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_dunning_policy_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert dunning policy"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      }
+    },
+    "/api/v1/dunning/promise-to-pay": {
+      "get": {
+        "operationId": "list_promise_to_pay_handler",
+        "responses": {
+          "200": {
+            "description": "List promise to pay"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      },
+      "post": {
+        "operationId": "create_promise_to_pay_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create promise to pay"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
+        ]
+      }
+    },
+    "/api/v1/dunning/run": {
+      "post": {
+        "operationId": "run_dunning_cycle_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Run dunning cycle"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Dunning"
         ]
       }
     },
@@ -4114,6 +6602,651 @@
         ]
       }
     },
+    "/api/v1/hr/attendances": {
+      "post": {
+        "operationId": "record_employee_attendance_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Record employee attendance"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/hr/employees": {
+      "post": {
+        "operationId": "create_employee_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create employee"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/hr/payroll-recap": {
+      "get": {
+        "operationId": "get_payroll_recap_handler",
+        "responses": {
+          "200": {
+            "description": "Get payroll recap"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/hr/shifts": {
+      "post": {
+        "operationId": "schedule_employee_shift_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Schedule employee shift"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Accounting & HR"
+        ]
+      }
+    },
+    "/api/v1/inventory/balances": {
+      "get": {
+        "operationId": "list_balances_handler",
+        "responses": {
+          "200": {
+            "description": "List balances"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/devices": {
+      "get": {
+        "operationId": "list_devices_handler",
+        "responses": {
+          "200": {
+            "description": "List devices"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      },
+      "post": {
+        "operationId": "register_device_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Register device"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/devices/{id}/history": {
+      "get": {
+        "operationId": "list_device_history_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List device history"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/devices/{id}/transition": {
+      "post": {
+        "operationId": "transition_device_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition device"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/devices/{id}/warranty": {
+      "post": {
+        "operationId": "register_device_warranty_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Register device warranty"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/dismantle-orders": {
+      "get": {
+        "operationId": "list_dismantle_orders_handler",
+        "responses": {
+          "200": {
+            "description": "List dismantle orders"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/dismantle-orders/{id}/transition": {
+      "post": {
+        "operationId": "transition_dismantle_order_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition dismantle order"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/items": {
+      "get": {
+        "operationId": "list_items_handler",
+        "responses": {
+          "200": {
+            "description": "List items"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      },
+      "post": {
+        "operationId": "create_item_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create item"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/ledger": {
+      "get": {
+        "operationId": "list_ledger_handler",
+        "responses": {
+          "200": {
+            "description": "List ledger"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/reorder-alerts": {
+      "get": {
+        "operationId": "list_reorder_alerts_handler",
+        "responses": {
+          "200": {
+            "description": "List reorder alerts"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/reorder-alerts/evaluate": {
+      "post": {
+        "operationId": "evaluate_reorder_alerts_handler",
+        "responses": {
+          "200": {
+            "description": "Evaluate reorder alerts"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/reorder-policies": {
+      "post": {
+        "operationId": "upsert_reorder_policy_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert reorder policy"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/rma": {
+      "post": {
+        "operationId": "create_rma_ticket_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create rma ticket"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/rma/{id}/transition": {
+      "post": {
+        "operationId": "transition_rma_ticket_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition rma ticket"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock-opname": {
+      "post": {
+        "operationId": "finalize_stock_opname_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Finalize stock opname"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock/consume": {
+      "post": {
+        "operationId": "consume_stock_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Consume stock"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock/receive": {
+      "post": {
+        "operationId": "receive_stock_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Receive stock"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock/transfer": {
+      "post": {
+        "operationId": "transfer_stock_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transfer stock"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/inventory/warehouses": {
+      "get": {
+        "operationId": "list_warehouses_handler",
+        "responses": {
+          "200": {
+            "description": "List warehouses"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      },
+      "post": {
+        "operationId": "create_warehouse_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create warehouse"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
     "/api/v1/invoices": {
       "get": {
         "operationId": "list_invoices_handler",
@@ -4271,6 +7404,35 @@
         ]
       }
     },
+    "/api/v1/invoices/{id}/receivable": {
+      "get": {
+        "operationId": "get_invoice_receivable_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get invoice receivable"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/ipam/allocations": {
       "get": {
         "operationId": "list_ipam_allocations_handler",
@@ -4418,12 +7580,12 @@
         ]
       }
     },
-    "/api/v1/legal-entities": {
+    "/api/v1/monitoring/alerts": {
       "get": {
-        "operationId": "list_legal_entities_handler",
+        "operationId": "list_monitoring_alerts_handler",
         "responses": {
           "200": {
-            "description": "List legal entities"
+            "description": "List monitoring alerts"
           }
         },
         "security": [
@@ -4432,24 +7594,16 @@
           }
         ],
         "tags": [
-          "Platform Enterprise"
+          "Monitoring & Outage"
         ]
-      },
-      "post": {
-        "operationId": "create_legal_entity_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateLegalEntityRequest"
-              }
-            }
-          },
-          "required": true
-        },
+      }
+    },
+    "/api/v1/monitoring/impact": {
+      "get": {
+        "operationId": "get_topology_impact_handler",
         "responses": {
           "200": {
-            "description": "Create legal entity"
+            "description": "Get topology impact"
           }
         },
         "security": [
@@ -4458,7 +7612,7 @@
           }
         ],
         "tags": [
-          "Platform Enterprise"
+          "Monitoring & Outage"
         ]
       }
     },
@@ -4509,6 +7663,48 @@
               }
             },
             "description": "Create network device"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Network & IPAM"
+        ]
+      }
+    },
+    "/api/v1/network/nas-coa-configs": {
+      "get": {
+        "operationId": "list_nas_coa_configs_handler",
+        "responses": {
+          "200": {
+            "description": "List nas coa configs"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Network & IPAM"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_nas_coa_config_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert nas coa config"
           }
         },
         "security": [
@@ -4837,6 +8033,30 @@
         "tags": [
           "Network & IPAM"
         ]
+      },
+      "post": {
+        "operationId": "enqueue_provisioning_job_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Enqueue provisioning job"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Network & IPAM"
+        ]
       }
     },
     "/api/v1/network/provisioning-jobs/{id}/retry": {
@@ -4868,7 +8088,7 @@
         ]
       }
     },
-    "/api/v1/olt/onts/auto-provision": {
+    "/api/v1/olt/auto-provision": {
       "post": {
         "operationId": "auto_provision_ont_handler",
         "requestBody": {
@@ -4896,68 +8116,12 @@
         ]
       }
     },
-    "/api/v1/olt/optical-telemetry": {
-      "post": {
-        "operationId": "record_optical_telemetry_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordOpticalTelemetryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Record optical RX/TX telemetry"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "OLT & Diagnostics"
-        ]
-      }
-    },
     "/api/v1/olt/provisioning-logs": {
       "get": {
         "operationId": "list_olt_provisioning_logs_handler",
         "responses": {
           "200": {
             "description": "List OLT provisioning logs"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "tags": [
-          "OLT & Diagnostics"
-        ]
-      }
-    },
-    "/api/v1/olt/traffic-samples": {
-      "post": {
-        "operationId": "record_traffic_sample_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordTrafficSampleRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Record subscriber traffic sample"
           }
         },
         "security": [
@@ -5013,6 +8177,190 @@
         ],
         "tags": [
           "OLT & Diagnostics"
+        ]
+      }
+    },
+    "/api/v1/ops/auto-dispatch": {
+      "get": {
+        "operationId": "recommend_auto_dispatch_handler",
+        "responses": {
+          "200": {
+            "description": "Recommend auto dispatch"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/carrier-services": {
+      "post": {
+        "operationId": "create_carrier_service_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create carrier service"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/csat-nps": {
+      "post": {
+        "operationId": "submit_csat_nps_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Submit csat nps"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/csat-nps/analytics": {
+      "get": {
+        "operationId": "csat_nps_analytics_handler",
+        "responses": {
+          "200": {
+            "description": "Csat nps analytics"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/kb/articles": {
+      "post": {
+        "operationId": "create_kb_article_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create kb article"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/kb/suggest": {
+      "get": {
+        "operationId": "suggest_kb_handler",
+        "responses": {
+          "200": {
+            "description": "Suggest kb"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/offline-sync": {
+      "post": {
+        "operationId": "offline_wo_sync_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Offline wo sync"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/api/v1/ops/technicians/profile": {
+      "post": {
+        "operationId": "upsert_technician_profile_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert technician profile"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Operations"
         ]
       }
     },
@@ -5159,6 +8507,457 @@
         ],
         "tags": [
           "Payments"
+        ]
+      }
+    },
+    "/api/v1/platform/api-keys": {
+      "post": {
+        "operationId": "create_public_api_key_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePublicApiKeyPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create public API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/api-keys/{id}/revoke": {
+      "post": {
+        "operationId": "revoke_public_api_key_handler",
+        "parameters": [
+          {
+            "description": "API key UUID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoke public API key"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/approval-requests": {
+      "post": {
+        "operationId": "submit_approval_request_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Submit approval request"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/approval-requests/{id}/decide": {
+      "post": {
+        "operationId": "decide_approval_request_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decide approval request"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/approval-workflows": {
+      "get": {
+        "operationId": "list_approval_workflows_handler",
+        "responses": {
+          "200": {
+            "description": "List approval workflows"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      },
+      "post": {
+        "operationId": "create_approval_workflow_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApprovalWorkflowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create approval workflow"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/entities": {
+      "get": {
+        "operationId": "list_legal_entities_handler",
+        "responses": {
+          "200": {
+            "description": "List legal entities"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      },
+      "post": {
+        "operationId": "create_legal_entity_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLegalEntityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create legal entity"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/entities/{id}/branches": {
+      "post": {
+        "operationId": "assign_branch_to_entity_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Assign branch to entity"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/entities/{id}/invoice-number": {
+      "post": {
+        "operationId": "allocate_entity_invoice_number_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Allocate entity invoice number"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/entities/{id}/tax-report": {
+      "get": {
+        "operationId": "entity_tax_report_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entity tax report"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/webhooks": {
+      "get": {
+        "operationId": "list_webhook_subscriptions_handler",
+        "responses": {
+          "200": {
+            "description": "List webhook subscriptions"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      },
+      "post": {
+        "operationId": "create_webhook_subscription_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookSubscriptionPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create webhook subscription"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/webhooks/deliveries/{id}/attempt": {
+      "post": {
+        "operationId": "record_webhook_delivery_attempt_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordWebhookAttemptPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Record webhook delivery attempt"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/webhooks/dispatch-event": {
+      "post": {
+        "operationId": "dispatch_webhook_event_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchWebhookEventPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Dispatch webhook event"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
+        ]
+      }
+    },
+    "/api/v1/platform/webhooks/{id}/deliveries": {
+      "get": {
+        "operationId": "list_webhook_deliveries_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List webhook deliveries"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Platform Enterprise"
         ]
       }
     },
@@ -5495,6 +9294,376 @@
         ]
       }
     },
+    "/api/v1/procurement/goods-receipts": {
+      "get": {
+        "operationId": "list_goods_receipts_handler",
+        "responses": {
+          "200": {
+            "description": "List goods receipts"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      },
+      "post": {
+        "operationId": "record_goods_receipt_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Record goods receipt"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/purchase-orders": {
+      "get": {
+        "operationId": "list_purchase_orders_handler",
+        "responses": {
+          "200": {
+            "description": "List purchase orders"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      },
+      "post": {
+        "operationId": "create_purchase_order_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create purchase order"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/purchase-requests": {
+      "get": {
+        "operationId": "list_purchase_requests_handler",
+        "responses": {
+          "200": {
+            "description": "List purchase requests"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      },
+      "post": {
+        "operationId": "create_purchase_request_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create purchase request"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/purchase-requests/{id}/transition": {
+      "post": {
+        "operationId": "transition_purchase_request_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition purchase request"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/vendor-bills": {
+      "post": {
+        "operationId": "submit_vendor_bill_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Submit vendor bill"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/vendor-bills/{id}/review": {
+      "post": {
+        "operationId": "review_vendor_bill_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Review vendor bill"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/procurement/vendor-price-history": {
+      "get": {
+        "operationId": "list_vendor_price_history_handler",
+        "responses": {
+          "200": {
+            "description": "List vendor price history"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Inventory & Procurement"
+        ]
+      }
+    },
+    "/api/v1/radius/accounts": {
+      "get": {
+        "operationId": "list_radius_accounts_handler",
+        "responses": {
+          "200": {
+            "description": "List radius accounts"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "RADIUS"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_radius_account_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert radius account"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "RADIUS"
+        ]
+      }
+    },
+    "/api/v1/radius/accounts/{subscription_id}/sync": {
+      "post": {
+        "operationId": "sync_radius_account_handler",
+        "parameters": [
+          {
+            "description": "subscription id",
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sync radius account"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "RADIUS"
+        ]
+      }
+    },
+    "/api/v1/radius/sessions": {
+      "get": {
+        "operationId": "list_radius_sessions_handler",
+        "responses": {
+          "200": {
+            "description": "List radius sessions"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "RADIUS"
+        ]
+      }
+    },
+    "/api/v1/radius/usage/{username}": {
+      "get": {
+        "operationId": "get_radius_usage_handler",
+        "parameters": [
+          {
+            "description": "username",
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get radius usage"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "RADIUS"
+        ]
+      }
+    },
     "/api/v1/subscriptions": {
       "post": {
         "operationId": "create_subscription_handler",
@@ -5598,7 +9767,85 @@
         ]
       }
     },
-    "/api/v1/subscriptions/{id}/transitions": {
+    "/api/v1/subscriptions/{id}/diagnostics/optical": {
+      "post": {
+        "operationId": "record_optical_telemetry_handler",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordOpticalTelemetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Record optical RX/TX telemetry"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "OLT & Diagnostics"
+        ]
+      }
+    },
+    "/api/v1/subscriptions/{id}/diagnostics/traffic": {
+      "post": {
+        "operationId": "record_traffic_sample_handler",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordTrafficSampleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Record subscriber traffic sample"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "OLT & Diagnostics"
+        ]
+      }
+    },
+    "/api/v1/subscriptions/{id}/transition": {
       "post": {
         "operationId": "transition_subscription_handler",
         "parameters": [
@@ -5637,6 +9884,50 @@
         ]
       }
     },
+    "/api/v1/tax-configs": {
+      "post": {
+        "operationId": "upsert_tax_config_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert tax config"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/tax-configs/active": {
+      "get": {
+        "operationId": "get_active_tax_config_handler",
+        "responses": {
+          "200": {
+            "description": "Get active tax config"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/tax/coretax-export": {
       "get": {
         "operationId": "export_coretax_handler",
@@ -5652,6 +9943,476 @@
         ],
         "tags": [
           "Billing"
+        ]
+      }
+    },
+    "/api/v1/ticketing/sla-holidays": {
+      "post": {
+        "operationId": "upsert_sla_holiday_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert sla holiday"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/sla-policies": {
+      "get": {
+        "operationId": "list_sla_policies_handler",
+        "responses": {
+          "200": {
+            "description": "List sla policies"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      },
+      "post": {
+        "operationId": "upsert_sla_policy_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upsert sla policy"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets": {
+      "get": {
+        "operationId": "list_tickets_handler",
+        "responses": {
+          "200": {
+            "description": "List tickets"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      },
+      "post": {
+        "operationId": "create_ticket_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Create ticket"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}": {
+      "get": {
+        "operationId": "get_ticket_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get ticket"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/attachments": {
+      "get": {
+        "operationId": "list_ticket_attachments_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List ticket attachments"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      },
+      "post": {
+        "operationId": "add_ticket_attachment_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Add ticket attachment"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/children": {
+      "post": {
+        "operationId": "link_child_tickets_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Link child tickets"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Monitoring & Outage"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/close-parent": {
+      "post": {
+        "operationId": "close_parent_incident_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Close parent incident"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Monitoring & Outage"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/comments": {
+      "get": {
+        "operationId": "list_ticket_comments_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List ticket comments"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      },
+      "post": {
+        "operationId": "add_ticket_comment_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Add ticket comment"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/sla": {
+      "get": {
+        "operationId": "evaluate_ticket_sla_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluate ticket sla"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/ticketing/tickets/{id}/transition": {
+      "post": {
+        "operationId": "transition_ticket_handler",
+        "parameters": [
+          {
+            "description": "id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transition ticket"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Ticketing & SLA"
+        ]
+      }
+    },
+    "/api/v1/webhooks/monitoring/prometheus": {
+      "post": {
+        "operationId": "prometheus_webhook_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Prometheus webhook"
+          }
+        },
+        "tags": [
+          "Monitoring & Outage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/monitoring/zabbix": {
+      "post": {
+        "operationId": "zabbix_webhook_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Zabbix webhook"
+          }
+        },
+        "tags": [
+          "Monitoring & Outage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/payments": {
+      "post": {
+        "operationId": "payment_webhook_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Payment webhook"
+          }
+        },
+        "tags": [
+          "Payments"
         ]
       }
     },
@@ -5746,6 +10507,46 @@
     {
       "description": "Legal entities, approval workflows, public API keys, and webhooks",
       "name": "Platform Enterprise"
+    },
+    {
+      "description": "Manual journals, period closing, financial statements, AP bills, fixed assets, HR & payroll",
+      "name": "Accounting & HR"
+    },
+    {
+      "description": "B2B quotations, partners, commissions, churn risk, FX rates, billing groups, promos, auto-debit & bank statements",
+      "name": "B2B Billing"
+    },
+    {
+      "description": "ODP coverage checks, leads pipeline, service changes, penalties & BAA",
+      "name": "CRM Pipeline"
+    },
+    {
+      "description": "Dunning policies, promise-to-pay, cycles, auto-resume & execution logs",
+      "name": "Dunning"
+    },
+    {
+      "description": "Warehouses, catalog items, stock balances, ledger & serialized devices",
+      "name": "Inventory"
+    },
+    {
+      "description": "Purchase requests/orders, goods receipts, dismantle orders, vendor bills, RMA, reorder alerts & stock opname",
+      "name": "Inventory & Procurement"
+    },
+    {
+      "description": "Zabbix/Prometheus webhooks, alerts, topology impact & parent/child incident linking",
+      "name": "Monitoring & Outage"
+    },
+    {
+      "description": "Carrier services, technician profiles, auto-dispatch, KB suggestions, offline sync & CSAT/NPS",
+      "name": "Operations"
+    },
+    {
+      "description": "RADIUS accounts, sync, active sessions & usage reports",
+      "name": "RADIUS"
+    },
+    {
+      "description": "SLA policies/holidays, tickets, transitions, comments & attachments",
+      "name": "Ticketing & SLA"
     }
   ],
   "webhooks": {

@@ -84,6 +84,16 @@ pub(crate) struct FinalizeStockOpnameBody {
     pub lines: Vec<StockOpnameScanLineInput>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/vendor-bills",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Submit vendor bill")
+    )
+)]
 pub(crate) async fn submit_vendor_bill_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -107,6 +117,17 @@ pub(crate) async fn submit_vendor_bill_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/vendor-bills/{id}/review",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Review vendor bill")
+    )
+)]
 pub(crate) async fn review_vendor_bill_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -131,6 +152,15 @@ pub(crate) async fn review_vendor_bill_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/procurement/vendor-price-history",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List vendor price history")
+    )
+)]
 pub(crate) async fn list_vendor_price_history_handler(
     State(state): State<AppState>,
     Query(q): Query<VendorPriceHistoryQuery>,
@@ -145,6 +175,17 @@ pub(crate) async fn list_vendor_price_history_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/devices/{id}/warranty",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Register device warranty")
+    )
+)]
 pub(crate) async fn register_device_warranty_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -166,6 +207,16 @@ pub(crate) async fn register_device_warranty_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/rma",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create rma ticket")
+    )
+)]
 pub(crate) async fn create_rma_ticket_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -187,6 +238,17 @@ pub(crate) async fn create_rma_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/rma/{id}/transition",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition rma ticket")
+    )
+)]
 pub(crate) async fn transition_rma_ticket_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -207,6 +269,16 @@ pub(crate) async fn transition_rma_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/reorder-policies",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert reorder policy")
+    )
+)]
 pub(crate) async fn upsert_reorder_policy_handler(
     State(state): State<AppState>,
     Json(body): Json<UpsertReorderPolicyBody>,
@@ -228,6 +300,15 @@ pub(crate) async fn upsert_reorder_policy_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/reorder-alerts/evaluate",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Evaluate reorder alerts")
+    )
+)]
 pub(crate) async fn evaluate_reorder_alerts_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -243,6 +324,15 @@ pub(crate) async fn evaluate_reorder_alerts_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/reorder-alerts",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List reorder alerts")
+    )
+)]
 pub(crate) async fn list_reorder_alerts_handler(
     State(state): State<AppState>,
     Query(q): Query<ReorderAlertsQuery>,
@@ -257,6 +347,16 @@ pub(crate) async fn list_reorder_alerts_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/stock-opname",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Finalize stock opname")
+    )
+)]
 pub(crate) async fn finalize_stock_opname_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

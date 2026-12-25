@@ -1,23 +1,10 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface AuditLogRow {
-  id: string;
-  action: string;
-  entity_type: string;
-  entity_id: string;
-  trace_id: string;
-  created_at: string;
-}
-
-interface OutboxDlqRow {
-  id: string;
-  event_type: string;
-  aggregate_id: string;
-  retry_count: number;
-  last_error: string | null;
-}
+type AuditLogRow = components['schemas']['AuditLogRowSchema'];
+type OutboxDlqRow = components['schemas']['OutboxDlqRowSchema'];
 
 export function AuditPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

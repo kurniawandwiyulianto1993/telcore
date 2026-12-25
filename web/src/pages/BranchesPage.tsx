@@ -1,13 +1,9 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface BranchRecord {
-  id: string;
-  code: string;
-  name: string;
-  is_active: boolean;
-}
+type BranchRecord = components['schemas']['BranchSummarySchema'];
 
 export function BranchesPage(): React.ReactElement {
   const { client, profile, hasPermission } = useAuth();

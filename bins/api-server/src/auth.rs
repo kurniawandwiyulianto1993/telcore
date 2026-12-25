@@ -586,7 +586,17 @@ pub(crate) async fn logout_handler(
     }
 }
 
-async fn force_logout_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/users/{id}/force-logout",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Force logout")
+    )
+)]
+pub(crate) async fn force_logout_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,

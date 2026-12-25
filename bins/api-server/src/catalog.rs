@@ -625,7 +625,7 @@ pub(crate) async fn get_subscription_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/subscriptions/{id}/transitions",
+    path = "/api/v1/subscriptions/{id}/transition",
     tag = "Catalog",
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),

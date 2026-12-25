@@ -1,27 +1,10 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-export interface InvoiceRecord {
-  id: string;
-  invoice_number: string;
-  customer_id: string;
-  subscription_id: string;
-  issue_date: string;
-  due_date: string;
-  total_amount: string;
-  paid_amount: string;
-  status: string;
-  currency: string;
-}
-
-interface BillingRunResult {
-  billing_run_id: string;
-  run_date: string;
-  eligible_count: number;
-  created_count: number;
-  skipped_duplicate_count: number;
-}
+export type InvoiceRecord = components['schemas']['InvoiceRecordSchema'];
+type BillingRunResult = components['schemas']['BillingRunResultSchema'];
 
 export function BillingPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

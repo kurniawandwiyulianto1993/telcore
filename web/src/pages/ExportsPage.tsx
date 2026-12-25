@@ -1,12 +1,9 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface CoaRow {
-  code: string;
-  name: string;
-  account_type: string;
-}
+type CoaRow = components['schemas']['CoaRowSchema'];
 
 export function ExportsPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

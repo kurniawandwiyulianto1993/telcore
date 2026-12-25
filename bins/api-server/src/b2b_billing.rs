@@ -123,6 +123,16 @@ pub(crate) struct ImportBankStatementPayload {
     pub raw_content: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/quotations",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create quotation")
+    )
+)]
 pub(crate) async fn create_quotation_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -173,6 +183,16 @@ pub(crate) async fn create_quotation_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/b2b/quotations/{id}/pdf",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Get quotation pdf")
+    )
+)]
 pub(crate) async fn get_quotation_pdf_handler(
     State(state): State<AppState>,
     Path(quotation_id): Path<Uuid>,
@@ -192,6 +212,17 @@ pub(crate) async fn get_quotation_pdf_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/quotations/{id}/convert",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Convert quotation")
+    )
+)]
 pub(crate) async fn convert_quotation_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -238,6 +269,16 @@ pub(crate) async fn convert_quotation_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/partners",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create partner")
+    )
+)]
 pub(crate) async fn create_partner_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreatePartnerPayload>,
@@ -262,6 +303,17 @@ pub(crate) async fn create_partner_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/partners/{id}/commissions",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Accrue partner commission")
+    )
+)]
 pub(crate) async fn accrue_partner_commission_handler(
     State(state): State<AppState>,
     Path(partner_id): Path<Uuid>,
@@ -285,6 +337,16 @@ pub(crate) async fn accrue_partner_commission_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/b2b/customers/{id}/churn-risk",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Customer churn risk")
+    )
+)]
 pub(crate) async fn customer_churn_risk_handler(
     State(state): State<AppState>,
     Path(customer_id): Path<Uuid>,
@@ -299,6 +361,16 @@ pub(crate) async fn customer_churn_risk_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/fx-rates",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert fx rate")
+    )
+)]
 pub(crate) async fn upsert_fx_rate_handler(
     State(state): State<AppState>,
     Json(payload): Json<UpsertFxRatePayload>,
@@ -323,6 +395,16 @@ pub(crate) async fn upsert_fx_rate_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/fx-rates/convert",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Convert fx")
+    )
+)]
 pub(crate) async fn convert_fx_handler(
     State(state): State<AppState>,
     Json(payload): Json<ConvertFxPayload>,
@@ -344,6 +426,16 @@ pub(crate) async fn convert_fx_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/billing-groups",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create billing group")
+    )
+)]
 pub(crate) async fn create_billing_group_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreateBillingGroupPayload>,
@@ -369,6 +461,17 @@ pub(crate) async fn create_billing_group_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/billing-groups/{id}/split",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Split billing group")
+    )
+)]
 pub(crate) async fn split_billing_group_handler(
     State(state): State<AppState>,
     Path(group_id): Path<Uuid>,
@@ -384,6 +487,16 @@ pub(crate) async fn split_billing_group_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/promos",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create promo")
+    )
+)]
 pub(crate) async fn create_promo_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreatePromoPayload>,
@@ -410,6 +523,17 @@ pub(crate) async fn create_promo_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/subscriptions/{id}/promos",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Assign promo")
+    )
+)]
 pub(crate) async fn assign_promo_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -429,6 +553,17 @@ pub(crate) async fn assign_promo_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/subscription-promos/{id}/apply-cycle",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Apply promo cycle")
+    )
+)]
 pub(crate) async fn apply_promo_cycle_handler(
     State(state): State<AppState>,
     Path(subscription_promo_id): Path<Uuid>,
@@ -445,6 +580,16 @@ pub(crate) async fn apply_promo_cycle_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/autodebit-mandates",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create autodebit mandate")
+    )
+)]
 pub(crate) async fn create_autodebit_mandate_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreateAutodebitPayload>,
@@ -469,6 +614,16 @@ pub(crate) async fn create_autodebit_mandate_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/bank-statements/import",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Import bank statement")
+    )
+)]
 pub(crate) async fn import_bank_statement_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -493,6 +648,16 @@ pub(crate) async fn import_bank_statement_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/b2b/bank-statements/lines/{id}/confirm",
+    tag = "B2B Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Confirm bank statement line")
+    )
+)]
 pub(crate) async fn confirm_bank_statement_line_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

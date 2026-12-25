@@ -19,6 +19,15 @@ pub(crate) struct ProvisioningJobsQuery {
     pub status: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/network/nas-coa-configs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List nas coa configs")
+    )
+)]
 pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -30,6 +39,16 @@ pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) 
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/nas-coa-configs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert nas coa config")
+    )
+)]
 pub(crate) async fn upsert_nas_coa_config_handler(
     State(state): State<AppState>,
     Json(body): Json<UpsertNasCoaConfigInput>,
@@ -67,6 +86,16 @@ pub(crate) async fn list_provisioning_jobs_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/network/provisioning-jobs",
+    tag = "Network & IPAM",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Enqueue provisioning job")
+    )
+)]
 pub(crate) async fn enqueue_provisioning_job_handler(
     State(state): State<AppState>,
     Json(body): Json<EnqueueProvisioningJobInput>,

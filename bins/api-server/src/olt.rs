@@ -153,7 +153,7 @@ pub(crate) async fn list_unconfigured_onts_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/olt/onts/auto-provision",
+    path = "/api/v1/olt/auto-provision",
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
@@ -251,7 +251,7 @@ pub(crate) async fn list_olt_provisioning_logs_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/olt/optical-telemetry",
+    path = "/api/v1/subscriptions/{id}/diagnostics/optical",
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
@@ -285,7 +285,7 @@ pub(crate) async fn record_optical_telemetry_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/olt/traffic-samples",
+    path = "/api/v1/subscriptions/{id}/diagnostics/traffic",
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(

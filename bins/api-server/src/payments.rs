@@ -131,7 +131,16 @@ pub(crate) async fn create_payment_channel_handler(
     }
 }
 
-async fn payment_webhook_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/webhooks/payments",
+    tag = "Payments",
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Payment webhook")
+    )
+)]
+pub(crate) async fn payment_webhook_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
     headers: HeaderMap,
@@ -306,7 +315,17 @@ pub(crate) async fn verify_manual_payment_handler(
     (StatusCode::OK, Json(res)).into_response()
 }
 
-async fn get_customer_deposit_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/customers/{id}/deposit",
+    tag = "Payments",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Get customer deposit")
+    )
+)]
+pub(crate) async fn get_customer_deposit_handler(
     State(state): State<AppState>,
     Path(customer_id): Path<Uuid>,
 ) -> Response {

@@ -1,23 +1,11 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 import type { InvoiceRecord } from './BillingPage';
 
-interface ManualPaymentRecord {
-  id: string;
-  invoice_id?: string;
-  amount: string;
-  bank_name?: string;
-  proof_storage_key?: string;
-  status: string;
-}
-
-interface VerifyPaymentResponse {
-  invoice_status: string;
-  invoice_paid_amount: string;
-  deposit_balance_after: string;
-  duplicate: boolean;
-}
+type ManualPaymentRecord = components['schemas']['ManualPaymentRecordSchema'];
+type VerifyPaymentResponse = components['schemas']['VerifyPaymentResponseSchema'];
 
 export function PaymentsPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

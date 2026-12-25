@@ -226,7 +226,17 @@ pub(crate) async fn get_branch_handler(
     }
 }
 
-async fn update_branch_handler(
+#[utoipa::path(
+    patch,
+    path = "/api/v1/branches/{id}",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Update branch")
+    )
+)]
+pub(crate) async fn update_branch_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateBranchRequest>,
@@ -310,7 +320,20 @@ async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -
     }
 }
 
-async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    delete,
+    path = "/api/v1/branches/{id}",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Delete branch")
+    )
+)]
+pub(crate) async fn delete_branch_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
