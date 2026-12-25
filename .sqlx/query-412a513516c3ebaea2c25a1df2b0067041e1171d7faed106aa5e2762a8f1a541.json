@@ -1,0 +1,75 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO olt_unconfigured_onts (\n                olt_device_id, pon_slot, pon_port, onu_serial, vendor_model, status, discovered_at\n            )\n            VALUES ($1, $2, $3, $4, $5, 'discovered', $6)\n            ON CONFLICT (olt_device_id, onu_serial) DO UPDATE\n            SET pon_slot = EXCLUDED.pon_slot,\n                pon_port = EXCLUDED.pon_port,\n                vendor_model = COALESCE(EXCLUDED.vendor_model, olt_unconfigured_onts.vendor_model),\n                discovered_at = EXCLUDED.discovered_at\n            RETURNING id, olt_device_id, pon_slot, pon_port, onu_serial, vendor_model, status, discovered_at, provisioned_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "olt_device_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "pon_slot",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 3,
+        "name": "pon_port",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "onu_serial",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "vendor_model",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "discovered_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "provisioned_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int2",
+        "Varchar",
+        "Varchar",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "412a513516c3ebaea2c25a1df2b0067041e1171d7faed106aa5e2762a8f1a541"
+}

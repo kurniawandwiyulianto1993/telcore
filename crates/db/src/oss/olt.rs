@@ -124,29 +124,28 @@ async fn load_olt_device(
     pool: &PgPool,
     olt_device_id: Uuid,
 ) -> Result<(String, OltVendor), DbError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT code, vendor, role
         FROM network_devices
         WHERE id = $1
         "#,
+        olt_device_id,
     )
-    .bind(olt_device_id)
     .fetch_optional(pool)
     .await?;
 
     let Some(row) = row else {
         return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
     };
-    let role: String = row.try_get("role")?;
-    if role != "olt" {
+    if row.role != "olt" {
         return Err(DbError::Validation(format!(
-            "network device must have role 'olt', got '{role}'"
+            "network device must have role 'olt', got '{}'",
+            row.role
         )));
     }
-    let code: String = row.try_get("code")?;
-    let vendor_raw: String = row.try_get("vendor")?;
-    let vendor = OltVendor::parse(&vendor_raw).map_err(|e| DbError::Validation(e.to_string()))?;
+    let code = row.code;
+    let vendor = OltVendor::parse(&row.vendor).map_err(|e| DbError::Validation(e.to_string()))?;
     Ok((code, vendor))
 }
 
@@ -165,7 +164,7 @@ pub async fn discover_unconfigured_onts(
     let mut tx = pool.begin().await?;
     let mut results = Vec::with_capacity(parsed.len());
     for ont in parsed {
-        let row = sqlx::query(
+        let row = sqlx::query!(
             r#"
             INSERT INTO olt_unconfigured_onts (
                 olt_device_id, pon_slot, pon_port, onu_serial, vendor_model, status, discovered_at
@@ -178,28 +177,28 @@ pub async fn discover_unconfigured_onts(
                 discovered_at = EXCLUDED.discovered_at
             RETURNING id, olt_device_id, pon_slot, pon_port, onu_serial, vendor_model, status, discovered_at, provisioned_at
             "#,
+            olt_device_id,
+            ont.pon_slot,
+            ont.pon_port,
+            &ont.onu_serial,
+            ont.vendor_model.as_deref(),
+            now,
         )
-        .bind(olt_device_id)
-        .bind(ont.pon_slot)
-        .bind(ont.pon_port)
-        .bind(&ont.onu_serial)
-        .bind(&ont.vendor_model)
-        .bind(now)
         .fetch_one(&mut *tx)
         .await?;
 
         results.push(UnconfiguredOntRecord {
-            id: row.try_get("id")?,
-            olt_device_id: row.try_get("olt_device_id")?,
+            id: row.id,
+            olt_device_id: row.olt_device_id,
             olt_code: olt_code.clone(),
             olt_vendor: vendor.as_str().to_string(),
-            pon_slot: row.try_get("pon_slot")?,
-            pon_port: row.try_get("pon_port")?,
-            onu_serial: row.try_get("onu_serial")?,
-            vendor_model: row.try_get("vendor_model")?,
-            status: row.try_get("status")?,
-            discovered_at: row.try_get("discovered_at")?,
-            provisioned_at: row.try_get("provisioned_at")?,
+            pon_slot: row.pon_slot,
+            pon_port: row.pon_port,
+            onu_serial: row.onu_serial,
+            vendor_model: row.vendor_model,
+            status: row.status,
+            discovered_at: row.discovered_at,
+            provisioned_at: row.provisioned_at,
         });
     }
     tx.commit().await?;
@@ -211,7 +210,7 @@ pub async fn list_unconfigured_onts(
     olt_device_id: Option<Uuid>,
     only_discovered: bool,
 ) -> Result<Vec<UnconfiguredOntRecord>, DbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         r#"
         SELECT u.id, u.olt_device_id, d.code AS olt_code, d.vendor AS olt_vendor,
                u.pon_slot, u.pon_port, u.onu_serial, u.vendor_model,
@@ -222,26 +221,26 @@ pub async fn list_unconfigured_onts(
           AND ($2 = FALSE OR u.status = 'discovered')
         ORDER BY u.discovered_at DESC
         "#,
+        olt_device_id,
+        only_discovered,
     )
-    .bind(olt_device_id)
-    .bind(only_discovered)
     .fetch_all(pool)
     .await?;
 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         out.push(UnconfiguredOntRecord {
-            id: row.try_get("id")?,
-            olt_device_id: row.try_get("olt_device_id")?,
-            olt_code: row.try_get("olt_code")?,
-            olt_vendor: row.try_get("olt_vendor")?,
-            pon_slot: row.try_get("pon_slot")?,
-            pon_port: row.try_get("pon_port")?,
-            onu_serial: row.try_get("onu_serial")?,
-            vendor_model: row.try_get("vendor_model")?,
-            status: row.try_get("status")?,
-            discovered_at: row.try_get("discovered_at")?,
-            provisioned_at: row.try_get("provisioned_at")?,
+            id: row.id,
+            olt_device_id: row.olt_device_id,
+            olt_code: row.olt_code,
+            olt_vendor: row.olt_vendor,
+            pon_slot: row.pon_slot,
+            pon_port: row.pon_port,
+            onu_serial: row.onu_serial,
+            vendor_model: row.vendor_model,
+            status: row.status,
+            discovered_at: row.discovered_at,
+            provisioned_at: row.provisioned_at,
         });
     }
     Ok(out)
@@ -284,7 +283,8 @@ pub async fn execute_olt_auto_provision(
 
     let mut tx = pool.begin().await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        OltProvisionLogRecord,
         r#"
         INSERT INTO olt_provisioning_logs (
             olt_device_id, subscription_id, work_order_id, vendor,
@@ -298,37 +298,37 @@ pub async fn execute_olt_auto_provision(
                   vlan_id, tcont_id, gem_port_id, line_profile, service_profile,
                   command_payload, vendor_response, status, error_message, executed_by, executed_at
         "#,
+        input.olt_device_id,
+        input.subscription_id,
+        input.work_order_id,
+        vendor.as_str(),
+        input.pon_slot,
+        input.pon_port,
+        input.onu_id as i16,
+        &sn_upper,
+        input.vlan_id as i32,
+        input.tcont_id as i32,
+        input.gem_port_id as i32,
+        input.line_profile.trim(),
+        input.service_profile.trim(),
+        &command_payload,
+        &vendor_response,
+        input.executed_by,
+        now,
     )
-    .bind(input.olt_device_id)
-    .bind(input.subscription_id)
-    .bind(input.work_order_id)
-    .bind(vendor.as_str())
-    .bind(input.pon_slot)
-    .bind(input.pon_port)
-    .bind(input.onu_id as i16)
-    .bind(&sn_upper)
-    .bind(input.vlan_id as i32)
-    .bind(input.tcont_id as i32)
-    .bind(input.gem_port_id as i32)
-    .bind(input.line_profile.trim())
-    .bind(input.service_profile.trim())
-    .bind(&command_payload)
-    .bind(&vendor_response)
-    .bind(input.executed_by)
-    .bind(now)
     .fetch_one(&mut *tx)
     .await?;
 
-    sqlx::query(
+    sqlx::query!(
         r#"
         UPDATE olt_unconfigured_onts
         SET status = 'provisioned', provisioned_at = $3
         WHERE olt_device_id = $1 AND onu_serial = $2
         "#,
+        input.olt_device_id,
+        &sn_upper,
+        now,
     )
-    .bind(input.olt_device_id)
-    .bind(&sn_upper)
-    .bind(now)
     .execute(&mut *tx)
     .await?;
 
@@ -341,7 +341,7 @@ pub async fn execute_olt_auto_provision(
         let optical = adapter
             .parse_optical_status(&sn_upper, raw_opt, now)
             .map_err(|e| DbError::Validation(e.to_string()))?;
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO ont_optical_snapshots (
                 subscription_id, olt_device_id, onu_serial, oper_status,
@@ -349,49 +349,24 @@ pub async fn execute_olt_auto_provision(
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             "#,
+            input.subscription_id,
+            input.olt_device_id,
+            &optical.onu_serial,
+            optical.oper_status.as_str(),
+            optical.rx_power_dbm,
+            optical.tx_power_dbm,
+            optical.temperature_c,
+            optical.voltage_v,
+            optical.health.as_str(),
+            optical.sampled_at,
         )
-        .bind(input.subscription_id)
-        .bind(input.olt_device_id)
-        .bind(&optical.onu_serial)
-        .bind(optical.oper_status.as_str())
-        .bind(optical.rx_power_dbm)
-        .bind(optical.tx_power_dbm)
-        .bind(optical.temperature_c)
-        .bind(optical.voltage_v)
-        .bind(optical.health.as_str())
-        .bind(optical.sampled_at)
         .execute(&mut *tx)
         .await?;
     }
 
     tx.commit().await?;
 
-    map_provision_log_row(&row)
-}
-
-fn map_provision_log_row(row: &sqlx::postgres::PgRow) -> Result<OltProvisionLogRecord, DbError> {
-    Ok(OltProvisionLogRecord {
-        id: row.try_get("id")?,
-        olt_device_id: row.try_get("olt_device_id")?,
-        subscription_id: row.try_get("subscription_id")?,
-        work_order_id: row.try_get("work_order_id")?,
-        vendor: row.try_get("vendor")?,
-        pon_slot: row.try_get("pon_slot")?,
-        pon_port: row.try_get("pon_port")?,
-        onu_id: row.try_get("onu_id")?,
-        onu_serial: row.try_get("onu_serial")?,
-        vlan_id: row.try_get("vlan_id")?,
-        tcont_id: row.try_get("tcont_id")?,
-        gem_port_id: row.try_get("gem_port_id")?,
-        line_profile: row.try_get("line_profile")?,
-        service_profile: row.try_get("service_profile")?,
-        command_payload: row.try_get("command_payload")?,
-        vendor_response: row.try_get("vendor_response")?,
-        status: row.try_get("status")?,
-        error_message: row.try_get("error_message")?,
-        executed_by: row.try_get("executed_by")?,
-        executed_at: row.try_get("executed_at")?,
-    })
+    Ok(row)
 }
 
 pub async fn list_olt_provisioning_logs(
@@ -399,7 +374,8 @@ pub async fn list_olt_provisioning_logs(
     subscription_id: Option<Uuid>,
     work_order_id: Option<Uuid>,
 ) -> Result<Vec<OltProvisionLogRecord>, DbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        OltProvisionLogRecord,
         r#"
         SELECT id, olt_device_id, subscription_id, work_order_id, vendor,
                pon_slot, pon_port, onu_id, onu_serial,
@@ -411,13 +387,13 @@ pub async fn list_olt_provisioning_logs(
         ORDER BY executed_at DESC
         LIMIT 50
         "#,
+        subscription_id,
+        work_order_id,
     )
-    .bind(subscription_id)
-    .bind(work_order_id)
     .fetch_all(pool)
     .await?;
 
-    rows.iter().map(map_provision_log_row).collect()
+    Ok(rows)
 }
 
 pub async fn record_ont_optical_telemetry(
@@ -434,7 +410,8 @@ pub async fn record_ont_optical_telemetry(
         .parse_optical_status(onu_serial, raw_output, now)
         .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        OntOpticalSnapshotRecord,
         r#"
         INSERT INTO ont_optical_snapshots (
             subscription_id, olt_device_id, onu_serial, oper_status,
@@ -444,33 +421,21 @@ pub async fn record_ont_optical_telemetry(
         RETURNING id, subscription_id, olt_device_id, onu_serial, oper_status,
                   rx_power_dbm, tx_power_dbm, temperature_c, voltage_v, health, sampled_at
         "#,
+        subscription_id,
+        olt_device_id,
+        &parsed.onu_serial,
+        parsed.oper_status.as_str(),
+        parsed.rx_power_dbm,
+        parsed.tx_power_dbm,
+        parsed.temperature_c,
+        parsed.voltage_v,
+        parsed.health.as_str(),
+        parsed.sampled_at,
     )
-    .bind(subscription_id)
-    .bind(olt_device_id)
-    .bind(&parsed.onu_serial)
-    .bind(parsed.oper_status.as_str())
-    .bind(parsed.rx_power_dbm)
-    .bind(parsed.tx_power_dbm)
-    .bind(parsed.temperature_c)
-    .bind(parsed.voltage_v)
-    .bind(parsed.health.as_str())
-    .bind(parsed.sampled_at)
     .fetch_one(pool)
     .await?;
 
-    Ok(OntOpticalSnapshotRecord {
-        id: row.try_get("id")?,
-        subscription_id: row.try_get("subscription_id")?,
-        olt_device_id: row.try_get("olt_device_id")?,
-        onu_serial: row.try_get("onu_serial")?,
-        oper_status: row.try_get("oper_status")?,
-        rx_power_dbm: row.try_get("rx_power_dbm")?,
-        tx_power_dbm: row.try_get("tx_power_dbm")?,
-        temperature_c: row.try_get("temperature_c")?,
-        voltage_v: row.try_get("voltage_v")?,
-        health: row.try_get("health")?,
-        sampled_at: row.try_get("sampled_at")?,
-    })
+    Ok(row)
 }
 
 pub async fn record_service_traffic_sample(
@@ -485,27 +450,22 @@ pub async fn record_service_traffic_sample(
             "rx_mbps and tx_mbps must be non-negative".into(),
         ));
     }
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        ServiceTrafficSampleRecord,
         r#"
         INSERT INTO service_traffic_samples (subscription_id, rx_mbps, tx_mbps, sampled_at)
         VALUES ($1, $2, $3, $4)
         RETURNING id, subscription_id, rx_mbps, tx_mbps, sampled_at
         "#,
+        subscription_id,
+        rx_mbps,
+        tx_mbps,
+        sampled_at,
     )
-    .bind(subscription_id)
-    .bind(rx_mbps)
-    .bind(tx_mbps)
-    .bind(sampled_at)
     .fetch_one(pool)
     .await?;
 
-    Ok(ServiceTrafficSampleRecord {
-        id: row.try_get("id")?,
-        subscription_id: row.try_get("subscription_id")?,
-        rx_mbps: row.try_get("rx_mbps")?,
-        tx_mbps: row.try_get("tx_mbps")?,
-        sampled_at: row.try_get("sampled_at")?,
-    })
+    Ok(row)
 }
 
 pub async fn get_subscription_diagnostics(
@@ -513,7 +473,7 @@ pub async fn get_subscription_diagnostics(
     radius_read_pool: Option<&PgPool>,
     subscription_id: Uuid,
 ) -> Result<SubscriptionDiagnosticsReport, DbError> {
-    let sub_row = sqlx::query(
+    let sub_row = sqlx::query!(
         r#"
         SELECT s.id, s.status, sl.branch_id, c.full_name AS customer_name, p.name AS package_name
         FROM subscriptions s
@@ -522,8 +482,8 @@ pub async fn get_subscription_diagnostics(
         JOIN service_packages p ON p.id = s.package_id
         WHERE s.id = $1
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_optional(pool)
     .await?;
 
@@ -531,13 +491,13 @@ pub async fn get_subscription_diagnostics(
         return Err(DbError::Sqlx(sqlx::Error::RowNotFound));
     };
 
-    let subscription_status: String = sub_row.try_get("status")?;
-    let branch_id: Uuid = sub_row.try_get("branch_id")?;
-    let customer_name: String = sub_row.try_get("customer_name")?;
-    let package_name: String = sub_row.try_get("package_name")?;
+    let subscription_status = sub_row.status;
+    let branch_id = sub_row.branch_id;
+    let customer_name = sub_row.customer_name;
+    let package_name = sub_row.package_name;
 
     // Latest optical snapshot
-    let opt_row = sqlx::query(
+    let opt_row = sqlx::query!(
         r#"
         SELECT o.id, o.subscription_id, o.olt_device_id, o.onu_serial, o.oper_status,
                o.rx_power_dbm, o.tx_power_dbm, o.temperature_c, o.voltage_v, o.health, o.sampled_at,
@@ -548,8 +508,8 @@ pub async fn get_subscription_diagnostics(
         ORDER BY o.sampled_at DESC
         LIMIT 1
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_optional(pool)
     .await?;
 
@@ -559,23 +519,23 @@ pub async fn get_subscription_diagnostics(
     let mut onu_serial = None;
 
     let optical = if let Some(r) = opt_row {
-        olt_device_id = Some(r.try_get("olt_device_id")?);
-        olt_code = Some(r.try_get("olt_code")?);
-        olt_vendor = Some(r.try_get("olt_vendor")?);
-        let sn: String = r.try_get("onu_serial")?;
+        olt_device_id = Some(r.olt_device_id);
+        olt_code = Some(r.olt_code);
+        olt_vendor = Some(r.olt_vendor);
+        let sn = r.onu_serial;
         onu_serial = Some(sn.clone());
         Some(OntOpticalSnapshotRecord {
-            id: r.try_get("id")?,
-            subscription_id: r.try_get("subscription_id")?,
-            olt_device_id: r.try_get("olt_device_id")?,
+            id: r.id,
+            subscription_id: r.subscription_id,
+            olt_device_id: r.olt_device_id,
             onu_serial: sn,
-            oper_status: r.try_get("oper_status")?,
-            rx_power_dbm: r.try_get("rx_power_dbm")?,
-            tx_power_dbm: r.try_get("tx_power_dbm")?,
-            temperature_c: r.try_get("temperature_c")?,
-            voltage_v: r.try_get("voltage_v")?,
-            health: r.try_get("health")?,
-            sampled_at: r.try_get("sampled_at")?,
+            oper_status: r.oper_status,
+            rx_power_dbm: r.rx_power_dbm,
+            tx_power_dbm: r.tx_power_dbm,
+            temperature_c: r.temperature_c,
+            voltage_v: r.voltage_v,
+            health: r.health,
+            sampled_at: r.sampled_at,
         })
     } else {
         None
@@ -593,22 +553,20 @@ pub async fn get_subscription_diagnostics(
     }
 
     // RADIUS / PPPoE session diagnostics
-    let rad_acc = sqlx::query(
+    let rad_acc = sqlx::query!(
         r#"
         SELECT username, access_method
         FROM subscription_radius_accounts
         WHERE subscription_id = $1
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_optional(pool)
     .await?;
 
     let mut pppoe_session = PppoeSessionDiagnostics {
-        username: rad_acc.as_ref().and_then(|r| r.try_get("username").ok()),
-        access_method: rad_acc
-            .as_ref()
-            .and_then(|r| r.try_get("access_method").ok()),
+        username: rad_acc.as_ref().map(|r| r.username.clone()),
+        access_method: rad_acc.as_ref().map(|r| r.access_method.clone()),
         online: false,
         framed_ip: None,
         nas_ip: None,
@@ -619,6 +577,9 @@ pub async fn get_subscription_diagnostics(
     };
 
     if let (Some(rad_pool), Some(uname)) = (radius_read_pool, pppoe_session.username.as_deref()) {
+        // Runtime query: `radacct` lives in the isolated FreeRADIUS schema
+        // (`crates/db/radius_migrations/`), not in the primary ERP `DATABASE_URL`
+        // checked by `cargo sqlx prepare`.
         if let Ok(Some(sess_row)) = sqlx::query(
             r#"
             SELECT acctsessionid, nasipaddress::text AS nas_ip, framedipaddress::text AS framed_ip,
@@ -647,7 +608,8 @@ pub async fn get_subscription_diagnostics(
     }
 
     // Recent traffic samples (chronological order for chart)
-    let sample_rows = sqlx::query(
+    let traffic_samples = sqlx::query_as!(
+        ServiceTrafficSampleRecord,
         r#"
         SELECT id, subscription_id, rx_mbps, tx_mbps, sampled_at
         FROM (
@@ -659,21 +621,10 @@ pub async fn get_subscription_diagnostics(
         ) t
         ORDER BY sampled_at ASC
         "#,
+        subscription_id,
     )
-    .bind(subscription_id)
     .fetch_all(pool)
     .await?;
-
-    let mut traffic_samples = Vec::with_capacity(sample_rows.len());
-    for r in sample_rows {
-        traffic_samples.push(ServiceTrafficSampleRecord {
-            id: r.try_get("id")?,
-            subscription_id: r.try_get("subscription_id")?,
-            rx_mbps: r.try_get("rx_mbps")?,
-            tx_mbps: r.try_get("tx_mbps")?,
-            sampled_at: r.try_get("sampled_at")?,
-        });
-    }
 
     Ok(SubscriptionDiagnosticsReport {
         subscription_id,

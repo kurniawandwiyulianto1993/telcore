@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO fx_rates (currency, effective_date, transaction_rate, tax_rate)\n        VALUES ($1, $2, $3, $4)\n        ON CONFLICT (currency, effective_date)\n        DO UPDATE SET transaction_rate = EXCLUDED.transaction_rate, tax_rate = EXCLUDED.tax_rate\n        RETURNING id, currency, effective_date, transaction_rate, tax_rate, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "effective_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "transaction_rate",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "tax_rate",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Date",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1680d24e2aab8142832215bc92e4bd0e0e71a0779651f18b60674538cc4700b4"
+}

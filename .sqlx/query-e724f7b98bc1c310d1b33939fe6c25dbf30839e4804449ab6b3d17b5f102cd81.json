@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO bank_statement_lines (\n                import_id, value_date, amount, is_credit, reference, description,\n                suggested_invoice_id, match_confidence, match_reason, status\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n            RETURNING id, import_id, value_date, amount, is_credit, reference, description,\n                      suggested_invoice_id, match_confidence, match_reason, status\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "import_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "value_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "amount",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_credit",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "reference",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "suggested_invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "match_confidence",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "match_reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Numeric",
+        "Bool",
+        "Text",
+        "Text",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "e724f7b98bc1c310d1b33939fe6c25dbf30839e4804449ab6b3d17b5f102cd81"
+}

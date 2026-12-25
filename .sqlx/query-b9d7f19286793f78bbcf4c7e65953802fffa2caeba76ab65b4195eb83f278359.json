@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT i.id, i.invoice_number, (i.total_amount - i.paid_amount) AS \"outstanding_amount!\", c.full_name AS customer_name\n        FROM invoices i\n        JOIN customers c ON c.id = i.customer_id\n        WHERE i.status IN ('issued', 'partially_paid', 'overdue')\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "outstanding_amount!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_name",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "b9d7f19286793f78bbcf4c7e65953802fffa2caeba76ab65b4195eb83f278359"
+}

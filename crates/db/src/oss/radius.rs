@@ -223,6 +223,11 @@ pub async fn list_subscription_radius_accounts(
 
 /// Atomically replaces `radcheck`, `radreply`, and `radusergroup` entries for `plan.username`
 /// inside the isolated FreeRADIUS database.
+///
+/// Runtime `sqlx::query` calls against `radcheck`/`radreply`/`radusergroup`/`radacct` in this
+/// module are intentional: those tables live in the separate FreeRADIUS schema
+/// (`crates/db/radius_migrations/`), not in the primary ERP `DATABASE_URL` checked by
+/// `cargo sqlx prepare`.
 pub async fn sync_radius_plan(
     radius_write_pool: &PgPool,
     plan: &RadiusSyncPlan,
