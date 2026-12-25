@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM login_rate_limits WHERE bucket_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "374be3b1117d99ecbaacdbe37e32f4ecda8bd1ea219fbf640ac1fe93e69a8f11"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT locked_until\n            FROM login_rate_limits\n            WHERE bucket_key = $1\n              AND expires_at > $2\n              AND locked_until IS NOT NULL\n              AND locked_until > $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locked_until",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b72987f37915fe94e8cc643ba55038c8d8cda92a2d96d2e0a93d15cd8e920ab5"
+}

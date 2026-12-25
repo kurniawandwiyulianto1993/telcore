@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT csat_score, nps_score FROM csat_nps_surveys",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "csat_score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "nps_score",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "55938a044f87cb47cddeb5d2a0aa541802a0614e49d7f5f1901c8660a9190f53"
+}
