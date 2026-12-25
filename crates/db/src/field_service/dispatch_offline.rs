@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{rank_technicians_for_dispatch, DispatchRecommendation, TechnicianCandidate};
 use uuid::Uuid;
 
@@ -42,7 +42,7 @@ pub async fn upsert_technician_profile(
             "koordinat GPS teknisi tidak valid".into(),
         ));
     }
-    sqlx::query(
+    sqlx::query!(
         r#"
         INSERT INTO technician_profiles (user_id, latitude, longitude, skills, is_available, updated_at)
         VALUES ($1, $2, $3, $4, $5, NOW())
@@ -50,12 +50,12 @@ pub async fn upsert_technician_profile(
         DO UPDATE SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
                       skills = EXCLUDED.skills, is_available = EXCLUDED.is_available, updated_at = NOW()
         "#,
+        input.user_id,
+        input.latitude,
+        input.longitude,
+        &input.skills,
+        input.is_available,
     )
-    .bind(input.user_id)
-    .bind(input.latitude)
-    .bind(input.longitude)
-    .bind(&input.skills)
-    .bind(input.is_available)
     .execute(pool)
     .await?;
     Ok(())
@@ -67,12 +67,12 @@ pub async fn recommend_auto_dispatch(
     target_lon: f64,
     required_skill: &str,
 ) -> Result<Vec<DispatchRecommendation>, DbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         r#"
         SELECT tp.user_id, u.full_name, tp.latitude, tp.longitude, tp.skills,
                (SELECT COUNT(*)::int FROM field_work_orders wo
                 WHERE wo.assigned_technician_id = tp.user_id
-                  AND wo.status IN ('assigned', 'accepted', 'checked_in')) AS active_wo
+                  AND wo.status IN ('assigned', 'accepted', 'checked_in')) AS "active_wo!"
         FROM technician_profiles tp
         JOIN users u ON u.id = tp.user_id
         WHERE tp.is_available = TRUE
@@ -84,12 +84,12 @@ pub async fn recommend_auto_dispatch(
     let candidates: Vec<TechnicianCandidate> = rows
         .into_iter()
         .map(|r| TechnicianCandidate {
-            technician_id: r.get("user_id"),
-            name: r.get("full_name"),
-            latitude: r.get("latitude"),
-            longitude: r.get("longitude"),
-            skills: r.get("skills"),
-            active_work_orders: r.get("active_wo"),
+            technician_id: r.user_id,
+            name: r.full_name,
+            latitude: r.latitude,
+            longitude: r.longitude,
+            skills: r.skills,
+            active_work_orders: r.active_wo,
         })
         .collect();
 
@@ -108,20 +108,21 @@ pub async fn sync_offline_work_order_submission(
 
     let photos_json =
         serde_json::to_value(&input.photos).map_err(|e| DbError::Validation(e.to_string()))?;
+    let notes = input.notes.trim();
 
-    let inserted = sqlx::query(
+    let inserted = sqlx::query!(
         r#"
         INSERT INTO offline_wo_sync_logs (client_sync_id, work_order_id, technician_id, notes, photos_json)
         VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (client_sync_id) DO NOTHING
         RETURNING synced_at
         "#,
+        sync_id,
+        input.work_order_id,
+        input.technician_id,
+        notes,
+        photos_json,
     )
-    .bind(sync_id)
-    .bind(input.work_order_id)
-    .bind(input.technician_id)
-    .bind(input.notes.trim())
-    .bind(&photos_json)
     .fetch_optional(pool)
     .await?;
 
@@ -131,25 +132,25 @@ pub async fn sync_offline_work_order_submission(
             work_order_id: input.work_order_id,
             deduplicated: false,
             photo_count: input.photos.len(),
-            synced_at: row.get("synced_at"),
+            synced_at: row.synced_at,
         });
     }
 
-    let existing = sqlx::query(
+    let existing = sqlx::query!(
         "SELECT work_order_id, photos_json, synced_at FROM offline_wo_sync_logs WHERE client_sync_id = $1",
+        sync_id,
     )
-    .bind(sync_id)
     .fetch_one(pool)
     .await?;
 
     let existing_photos: Vec<serde_json::Value> =
-        serde_json::from_value(existing.get("photos_json")).unwrap_or_default();
+        serde_json::from_value(existing.photos_json).unwrap_or_default();
 
     Ok(OfflineWoSyncOutcome {
         client_sync_id: sync_id.to_string(),
-        work_order_id: existing.get("work_order_id"),
+        work_order_id: existing.work_order_id,
         deduplicated: true,
         photo_count: existing_photos.len(),
-        synced_at: existing.get("synced_at"),
+        synced_at: existing.synced_at,
     })
 }
