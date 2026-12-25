@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO technician_profiles (user_id, latitude, longitude, skills, is_available, updated_at)\n        VALUES ($1, $2, $3, $4, $5, NOW())\n        ON CONFLICT (user_id)\n        DO UPDATE SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,\n                      skills = EXCLUDED.skills, is_available = EXCLUDED.is_available, updated_at = NOW()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a2fff35c1109202933fb10466c6a02309e12d8993a7273513b4c89513612203"
+}

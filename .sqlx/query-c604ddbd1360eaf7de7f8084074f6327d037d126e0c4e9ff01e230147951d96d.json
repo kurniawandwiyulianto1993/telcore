@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO hr_attendances (employee_id, shift_schedule_id, attendance_date, status, overtime_hours, psb_installations_count, notes)\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        ON CONFLICT (employee_id, attendance_date)\n        DO UPDATE SET status = EXCLUDED.status, overtime_hours = EXCLUDED.overtime_hours,\n                      psb_installations_count = EXCLUDED.psb_installations_count, notes = EXCLUDED.notes\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Varchar",
+        "Numeric",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c604ddbd1360eaf7de7f8084074f6327d037d126e0c4e9ff01e230147951d96d"
+}

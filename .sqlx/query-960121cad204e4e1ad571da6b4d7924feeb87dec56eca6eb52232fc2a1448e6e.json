@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO carrier_services (\n            subscription_id, service_type, asn, bgp_peer_ip, vlan_id, svlan_id,\n            bandwidth_mbps, circuit_id, dc_facility, patch_panel_ref, loa_reference, status\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')\n        RETURNING id, subscription_id, service_type, asn, bgp_peer_ip, vlan_id, svlan_id,\n                  bandwidth_mbps, circuit_id, dc_facility, patch_panel_ref, loa_reference, status, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "service_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "asn",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "bgp_peer_ip",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "vlan_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "svlan_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "bandwidth_mbps",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "circuit_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "dc_facility",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "patch_panel_ref",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "loa_reference",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Int8",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "960121cad204e4e1ad571da6b4d7924feeb87dec56eca6eb52232fc2a1448e6e"
+}

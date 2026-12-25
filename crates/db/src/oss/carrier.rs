@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{validate_asn, validate_vlan_id};
 use uuid::Uuid;
 
@@ -68,7 +68,13 @@ pub async fn create_carrier_service(
         ));
     }
 
-    let row = sqlx::query(
+    let asn_i64 = input.asn.map(i64::from);
+    let bgp_peer_ip = input.bgp_peer_ip.as_deref().map(str::trim);
+    let dc_facility = input.dc_facility.as_deref().map(str::trim);
+    let patch_panel_ref = input.patch_panel_ref.as_deref().map(str::trim);
+    let loa_reference = input.loa_reference.as_deref().map(str::trim);
+
+    let row = sqlx::query!(
         r#"
         INSERT INTO carrier_services (
             subscription_id, service_type, asn, bgp_peer_ip, vlan_id, svlan_id,
@@ -78,18 +84,18 @@ pub async fn create_carrier_service(
         RETURNING id, subscription_id, service_type, asn, bgp_peer_ip, vlan_id, svlan_id,
                   bandwidth_mbps, circuit_id, dc_facility, patch_panel_ref, loa_reference, status, created_at
         "#,
+        input.subscription_id,
+        stype,
+        asn_i64,
+        bgp_peer_ip,
+        input.vlan_id,
+        input.svlan_id,
+        input.bandwidth_mbps,
+        circuit,
+        dc_facility,
+        patch_panel_ref,
+        loa_reference,
     )
-    .bind(input.subscription_id)
-    .bind(&stype)
-    .bind(input.asn.map(i64::from))
-    .bind(input.bgp_peer_ip.as_deref().map(str::trim))
-    .bind(input.vlan_id)
-    .bind(input.svlan_id)
-    .bind(input.bandwidth_mbps)
-    .bind(&circuit)
-    .bind(input.dc_facility.as_deref().map(str::trim))
-    .bind(input.patch_panel_ref.as_deref().map(str::trim))
-    .bind(input.loa_reference.as_deref().map(str::trim))
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -100,19 +106,19 @@ pub async fn create_carrier_service(
     })?;
 
     Ok(CarrierServiceRecord {
-        id: row.get("id"),
-        subscription_id: row.get("subscription_id"),
-        service_type: row.get("service_type"),
-        asn: row.get("asn"),
-        bgp_peer_ip: row.get("bgp_peer_ip"),
-        vlan_id: row.get("vlan_id"),
-        svlan_id: row.get("svlan_id"),
-        bandwidth_mbps: row.get("bandwidth_mbps"),
-        circuit_id: row.get("circuit_id"),
-        dc_facility: row.get("dc_facility"),
-        patch_panel_ref: row.get("patch_panel_ref"),
-        loa_reference: row.get("loa_reference"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
+        id: row.id,
+        subscription_id: row.subscription_id,
+        service_type: row.service_type,
+        asn: row.asn,
+        bgp_peer_ip: row.bgp_peer_ip,
+        vlan_id: row.vlan_id,
+        svlan_id: row.svlan_id,
+        bandwidth_mbps: row.bandwidth_mbps,
+        circuit_id: row.circuit_id,
+        dc_facility: row.dc_facility,
+        patch_panel_ref: row.patch_panel_ref,
+        loa_reference: row.loa_reference,
+        status: row.status,
+        created_at: row.created_at,
     })
 }
