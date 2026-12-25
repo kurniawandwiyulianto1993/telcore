@@ -207,16 +207,17 @@ async fn record_failed_login(
 )]
 pub(crate) async fn login_handler(
     State(state): State<AppState>,
-    Db(ref pool): Db,
     Extension(trace_id): Extension<TraceId>,
     headers: HeaderMap,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(payload): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
-    let jwt = match require_jwt(&state) {
-        Ok(j) => j,
-        Err(err) => return Err(err),
-    };
+    // Check DB after body extraction so oversized payloads still return 413 before 503.
+    let pool = state
+        .db
+        .as_ref()
+        .ok_or_else(|| ApiError::ServiceUnavailable("database not configured".to_string()))?;
+    let jwt = require_jwt(&state)?;
 
     let normalized_identifier = payload.identifier.trim().to_ascii_lowercase();
     let client_ip = crate::security::extract_client_ip_from_parts(
