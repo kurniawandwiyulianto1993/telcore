@@ -12,11 +12,11 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use telcore_core::{verify_webhook_signature, AuthContext, PaymentChannel, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    payments::{
+    billing::payments::{
         CreateManualPaymentInput, CreatePaymentChannelInput, CustomerDepositLedgerRecord,
         GatewayWebhookSettlementInput, PaymentRepo, VerifyManualPaymentInput,
     },
+    platform::audit::{AuditRepo, NewAuditLog},
 };
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -207,7 +207,7 @@ pub(crate) async fn payment_webhook_handler(
     params(("id" = Uuid, Path, description = "Invoice UUID")),
     request_body = CreateManualPaymentRequest,
     responses(
-        (status = 201, description = "Manual payment recorded", body = telcore_db::payments::PaymentRecord),
+        (status = 201, description = "Manual payment recorded", body = telcore_db::billing::payments::PaymentRecord),
         (status = 400, description = "Invalid manual payment request", body = crate::ErrorBody)
     )
 )]
@@ -242,7 +242,7 @@ pub(crate) async fn create_manual_payment_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Payment UUID")),
     responses(
-        (status = 200, description = "Verify manual payment", body = telcore_db::payments::PaymentReconciliationResult)
+        (status = 200, description = "Verify manual payment", body = telcore_db::billing::payments::PaymentReconciliationResult)
     )
 )]
 pub(crate) async fn verify_manual_payment_handler(

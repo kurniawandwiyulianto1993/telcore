@@ -12,12 +12,12 @@ use telcore_core::{
     CustomerType, TraceId,
 };
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    customers::{
+    crm::customers::{
         CreateCustomerInput, CustomerRepo, CustomerSearchFilter, NewCustomerDocumentInput,
         NewServiceLocationInput, UpdateCustomerInput,
     },
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 use uuid::Uuid;

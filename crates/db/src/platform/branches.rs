@@ -294,7 +294,7 @@ mod tests {
 #[cfg(test)]
 mod fk_tests {
     use super::*;
-    use crate::secrets::EncryptedSecretStore;
+    use crate::platform::secrets::EncryptedSecretStore;
     use telcore_core::{MasterKey, SecretKind, SecretString};
 
     #[sqlx::test(migrations = "./migrations")]

@@ -1,4 +1,4 @@
-use crate::outbox::{NewOutboxEvent, OutboxRepo};
+use crate::platform::outbox::{NewOutboxEvent, OutboxRepo};
 use crate::DbError;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -300,7 +300,7 @@ async fn apply_settlement_in_tx(
         )
         .await?;
 
-        crate::dunning::auto_resume_subscription_in_tx(
+        crate::billing::dunning::auto_resume_subscription_in_tx(
             tx,
             inv.subscription_id,
             trace_id,

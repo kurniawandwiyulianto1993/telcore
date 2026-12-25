@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::Deserialize;
 use telcore_core::AccessMethod;
-use telcore_db::radius::{
+use telcore_db::oss::radius::{
     get_username_quota_usage, list_active_radacct_sessions, list_subscription_radius_accounts,
     sync_subscription_to_radius, upsert_subscription_radius_account, UpsertRadiusAccountInput,
 };

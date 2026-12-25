@@ -1,39 +1,22 @@
 mod accounting;
-mod accounting_hr;
 pub mod admin_cli;
-mod analytics;
-mod auth;
-mod b2b_billing;
 mod billing;
-mod branches;
-mod catalog;
-mod crm_pipeline;
-mod customer_portal;
-mod customers;
-mod dunning;
+mod crm;
 pub mod error;
 mod field_service;
+mod hr;
 mod inventory;
-mod inventory_advanced;
-mod mfa_sso;
-mod monitoring_outage;
-mod network;
-mod olt;
 pub mod openapi;
 pub mod openapi_schemas;
-mod ops_advanced;
+mod oss;
 pub mod outbox_dispatcher;
-mod payments;
-mod platform_enterprise;
-mod procurement;
-mod provisioning;
-mod radius;
+mod platform;
 mod rbac;
 pub mod security;
 mod ticketing;
 
-pub use auth::{AuthProfileResponse, LoginRequest, RefreshRequest, TokenResponse};
 pub use error::{ApiError, Db};
+pub use platform::auth::{AuthProfileResponse, LoginRequest, RefreshRequest, TokenResponse};
 pub use security::{HttpSecurityConfig, IpCidr, PublicRateLimiter};
 
 use axum::{
@@ -53,7 +36,7 @@ use std::time::Instant;
 use telcore_core::{
     JwtService, LoginRateLimiter, MasterKey, SecretString, TraceId, TRACE_ID_HEADER,
 };
-use telcore_db::radius::RadiusPools;
+use telcore_db::oss::radius::RadiusPools;
 use telcore_events::JetStreamBus;
 use tracing::Instrument;
 use utoipa::ToSchema;
@@ -285,32 +268,36 @@ pub(crate) struct ErrorBody {
 
 pub fn build_router(state: AppState) -> Router {
     let protected_routes = Router::new()
-        .merge(auth::protected_router(&state))
-        .merge(mfa_sso::protected_router(&state))
-        .merge(branches::router(&state))
-        .merge(customers::router(&state))
-        .merge(catalog::router(&state))
-        .merge(payments::protected_router(&state))
-        .merge(billing::router(&state))
-        .merge(accounting::router(&state))
-        .merge(accounting_hr::router(&state))
-        .merge(network::router(&state))
-        .merge(radius::router(&state))
-        .merge(provisioning::router(&state))
-        .merge(dunning::router(&state))
-        .merge(crm_pipeline::router(&state))
-        .merge(inventory::router(&state))
-        .merge(procurement::router(&state))
-        .merge(inventory_advanced::router(&state))
-        .merge(platform_enterprise::protected_router(&state))
-        .merge(b2b_billing::router(&state))
-        .merge(ops_advanced::router(&state))
-        .merge(ticketing::router(&state))
-        .merge(field_service::router(&state))
-        .merge(analytics::router(&state))
-        .merge(olt::router(&state))
-        .merge(monitoring_outage::protected_router(&state))
-        .merge(customer_portal::router(&state))
+        .merge(platform::auth::protected_router(&state))
+        .merge(platform::mfa_sso::protected_router(&state))
+        .merge(platform::branches::router(&state))
+        .merge(crm::customers::router(&state))
+        .merge(billing::catalog::router(&state))
+        .merge(billing::payments::protected_router(&state))
+        .merge(billing::adjustments_tax::router(&state))
+        .merge(accounting::core::router(&state))
+        .merge(accounting::gl_ap_assets::router(&state))
+        .merge(hr::router(&state))
+        .merge(oss::network::router(&state))
+        .merge(oss::radius::router(&state))
+        .merge(oss::provisioning::router(&state))
+        .merge(billing::dunning::router(&state))
+        .merge(crm::crm_pipeline::router(&state))
+        .merge(inventory::core::router(&state))
+        .merge(inventory::procurement::router(&state))
+        .merge(inventory::advanced::router(&state))
+        .merge(platform::enterprise::protected_router(&state))
+        .merge(crm::b2b_crm::router(&state))
+        .merge(billing::b2b_finance::router(&state))
+        .merge(oss::carrier::router(&state))
+        .merge(field_service::dispatch_offline::router(&state))
+        .merge(ticketing::kb_csat::router(&state))
+        .merge(ticketing::tickets::router(&state))
+        .merge(field_service::work_orders::router(&state))
+        .merge(platform::analytics::router(&state))
+        .merge(oss::olt::router(&state))
+        .merge(oss::monitoring_outage::protected_router(&state))
+        .merge(crm::customer_portal::router(&state))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             rbac::authenticate_middleware,
@@ -319,11 +306,11 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz_handler))
         .route("/metrics", get(metrics_handler))
-        .merge(auth::public_router())
-        .merge(mfa_sso::public_router())
-        .merge(payments::public_router())
-        .merge(monitoring_outage::public_router())
-        .merge(platform_enterprise::public_router())
+        .merge(platform::auth::public_router())
+        .merge(platform::mfa_sso::public_router())
+        .merge(billing::payments::public_router())
+        .merge(oss::monitoring_outage::public_router())
+        .merge(platform::enterprise::public_router())
         .merge(protected_routes)
         .layer(DefaultBodyLimit::max(state.security.max_body_bytes))
         .layer(middleware::from_fn_with_state(

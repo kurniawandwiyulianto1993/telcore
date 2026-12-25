@@ -576,7 +576,7 @@ impl CustomerRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::branches::{BranchRepo, CreateBranchInput};
+    use crate::platform::branches::{BranchRepo, CreateBranchInput};
     use telcore_core::{validate_customer_identity, BranchCode};
 
     #[sqlx::test(migrations = "./migrations")]

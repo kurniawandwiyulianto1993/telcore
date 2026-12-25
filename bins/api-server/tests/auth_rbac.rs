@@ -15,10 +15,10 @@ use telcore_core::BranchCode;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
 use telcore_core::TRACE_ID_HEADER;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
-use telcore_db::branches::BranchRepo;
-use telcore_db::branches::CreateBranchInput;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
+use telcore_db::platform::branches::BranchRepo;
+use telcore_db::platform::branches::CreateBranchInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -416,7 +416,7 @@ async fn totp_2fa_login_challenge_recovery_oidc_sso_and_session_revocation_http(
             .expect("hash");
     let admin = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "admin_2fa_http".into(),
             email: "admin_2fa_http@telcore.local".into(),
             password_hash: pw_hash.clone(),
@@ -431,7 +431,7 @@ async fn totp_2fa_login_challenge_recovery_oidc_sso_and_session_revocation_http(
 
     let auditor = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "aud_sso_http".into(),
             email: "aud_sso_http@telcore.local".into(),
             password_hash: pw_hash,

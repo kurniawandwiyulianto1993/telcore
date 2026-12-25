@@ -5,7 +5,7 @@ use telcore_core::{
     decrypt_mfa_material, encrypt_mfa_material, hash_password, EncryptedPayload, MasterKey,
     SecretCipher, SecretError, SecretString, AES_GCM_NONCE_LEN,
 };
-use telcore_db::auth::{AuthRepo, CreateUserInput};
+use telcore_db::platform::auth::{AuthRepo, CreateUserInput};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

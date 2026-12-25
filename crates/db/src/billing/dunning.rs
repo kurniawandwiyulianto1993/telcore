@@ -12,8 +12,8 @@ use telcore_core::{
 use uuid::Uuid;
 
 use crate::{
-    audit::{AuditRepo, NewAuditLog},
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 
@@ -1097,7 +1097,7 @@ pub async fn list_dunning_executions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audit::{AuditLogFilter, AuditRepo};
+    use crate::platform::audit::{AuditLogFilter, AuditRepo};
     use crate::test_fixtures::{
         seed_active_subscription, seed_branch, seed_customer, seed_package, seed_service_location,
     };

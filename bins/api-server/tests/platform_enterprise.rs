@@ -14,8 +14,8 @@ use telcore_core::hash_password;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
 use telcore_core::TRACE_ID_HEADER;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -175,7 +175,7 @@ async fn branches_crud_http_api_and_matched_path_metrics(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../crates/db/migrations")]
 async fn sensitive_mutations_record_audit_logs_and_admin_dlq_requeue_enforces_rbac(pool: PgPool) {
-    use telcore_db::outbox::{NewOutboxEvent, OutboxRepo};
+    use telcore_db::platform::outbox::{NewOutboxEvent, OutboxRepo};
 
     let pw_hash = hash_password(&SecretString::new("Password#2026").expect("pw")).expect("hash");
 
@@ -519,7 +519,7 @@ async fn platform_multi_entity_approval_api_keys_and_webhooks_http_e2e(pool: PgP
             .expect("hash");
     let _admin = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "plat_admin".into(),
             email: "plat_admin@telcore.local".into(),
             password_hash: pw_hash,

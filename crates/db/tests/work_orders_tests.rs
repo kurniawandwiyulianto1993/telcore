@@ -8,12 +8,12 @@ use uuid::Uuid;
 
 use std::str::FromStr;
 use telcore_core::{CpeOwnership, InventoryItemKind, WarehouseKind};
-use telcore_db::auth::{AuthRepo, CreateUserInput};
 use telcore_db::inventory::{
     create_inventory_item, create_warehouse, list_serialized_device_history, list_stock_balances,
     receive_consumable_stock, register_serialized_device, CreateInventoryItemInput,
     CreateWarehouseInput, ReceiveStockInput, RegisterSerializedDeviceInput,
 };
+use telcore_db::platform::auth::{AuthRepo, CreateUserInput};
 
 async fn seed_topology_and_subscription(
     pool: &PgPool,

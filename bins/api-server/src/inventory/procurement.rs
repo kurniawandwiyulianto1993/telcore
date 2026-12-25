@@ -7,7 +7,7 @@ use axum::{
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use telcore_core::{AuthContext, CpeOwnership, DismantleStatus, PrStatus, TraceId};
-use telcore_db::procurement::{
+use telcore_db::inventory::procurement::{
     create_purchase_order_from_pr, create_purchase_request, list_dismantle_orders,
     list_goods_receipts, list_purchase_orders, list_purchase_requests, record_goods_receipt,
     transition_dismantle_order, transition_purchase_request, CreatePurchaseOrderInput,

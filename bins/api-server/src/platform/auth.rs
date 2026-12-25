@@ -16,14 +16,16 @@ use telcore_core::{
     LOGIN_RATE_LIMIT_WINDOW_SECS,
 };
 use telcore_db::{
-    audit::{AuditLogFilter, AuditRepo, NewAuditLog},
-    auth::{AuthRepo, RefreshRotationOutcome},
-    outbox::OutboxRepo,
+    platform::audit::{AuditLogFilter, AuditRepo, NewAuditLog},
+    platform::auth::{AuthRepo, RefreshRotationOutcome},
+    platform::outbox::OutboxRepo,
 };
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{mfa_sso, rbac::require_permission, require_jwt, AppState, REFRESH_TOKEN_TTL_DAYS};
+use crate::{
+    platform::mfa_sso, rbac::require_permission, require_jwt, AppState, REFRESH_TOKEN_TTL_DAYS,
+};
 
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new()
@@ -302,7 +304,7 @@ pub(crate) async fn login_handler(
     // cannot reset an attacker's per-IP spray counter.
     let _ = AuthRepo::clear_login_rate_limit(pool, &pair_key).await;
 
-    let totp_enabled = match telcore_db::mfa_sso::is_totp_enabled(pool, user.id).await {
+    let totp_enabled = match telcore_db::platform::mfa_sso::is_totp_enabled(pool, user.id).await {
         Ok(v) => v,
         Err(err) => return Err(err.into()),
     };
@@ -642,7 +644,7 @@ pub struct AuditLogQuery {
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List security & compliance audit logs", body = Vec<telcore_db::audit::AuditLogRecord>)
+        (status = 200, description = "List security & compliance audit logs", body = Vec<telcore_db::platform::audit::AuditLogRecord>)
     )
 )]
 pub(crate) async fn list_audit_logs_handler(
@@ -681,7 +683,7 @@ pub(crate) async fn list_audit_logs_handler(
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List dead-letter outbox events", body = Vec<telcore_db::outbox::OutboxEventRecord>)
+        (status = 200, description = "List dead-letter outbox events", body = Vec<telcore_db::platform::outbox::OutboxEventRecord>)
     )
 )]
 pub(crate) async fn list_outbox_dlq_handler(Db(ref pool): Db) -> Result<Response, ApiError> {

@@ -9,8 +9,8 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use sqlx::PgPool;
 use std::sync::OnceLock;
 use telcore_core::{hash_password, JwtService, SecretString};
-use telcore_db::auth::{AuthRepo, CreateUserInput};
-use telcore_db::radius::RadiusPools;
+use telcore_db::oss::radius::RadiusPools;
+use telcore_db::platform::auth::{AuthRepo, CreateUserInput};
 use tower::ServiceExt;
 use uuid::Uuid;
 

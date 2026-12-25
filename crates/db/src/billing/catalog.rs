@@ -718,7 +718,7 @@ impl CatalogRepo {
         .await?;
 
         if next_status == SubscriptionStatus::Terminated {
-            crate::procurement::auto_create_dismantle_orders_for_terminated_subscription_in_tx(
+            crate::inventory::procurement::auto_create_dismantle_orders_for_terminated_subscription_in_tx(
                 tx,
                 after.id,
                 input.changed_by,
@@ -735,8 +735,8 @@ impl CatalogRepo {
 mod tests {
     use super::*;
     use crate::{
-        branches::{BranchRepo, CreateBranchInput},
-        customers::{CreateCustomerInput, CustomerRepo, NewServiceLocationInput},
+        crm::customers::{CreateCustomerInput, CustomerRepo, NewServiceLocationInput},
+        platform::branches::{BranchRepo, CreateBranchInput},
     };
     use std::str::FromStr;
     use telcore_core::{validate_customer_identity, BranchCode, CustomerCode, CustomerType};

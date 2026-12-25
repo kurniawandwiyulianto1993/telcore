@@ -10,7 +10,7 @@ use telcore_core::{
 };
 use uuid::Uuid;
 
-use crate::catalog::{CatalogRepo, TransitionSubscriptionInput};
+use crate::billing::catalog::{CatalogRepo, TransitionSubscriptionInput};
 use crate::DbError;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

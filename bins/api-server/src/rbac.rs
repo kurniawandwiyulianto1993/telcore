@@ -7,8 +7,8 @@ use axum::{
 };
 use telcore_core::{AuthContext, AuthzError, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    auth::AuthRepo,
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::auth::AuthRepo,
 };
 use uuid::Uuid;
 

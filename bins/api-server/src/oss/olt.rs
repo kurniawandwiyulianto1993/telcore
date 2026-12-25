@@ -10,12 +10,12 @@ use serde::Deserialize;
 use serde_json::json;
 use telcore_core::{AuthContext, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    olt::{
+    oss::olt::{
         discover_unconfigured_onts, execute_olt_auto_provision, get_subscription_diagnostics,
         list_olt_provisioning_logs, list_unconfigured_onts, record_ont_optical_telemetry,
         record_service_traffic_sample, ExecuteOltProvisionInput,
     },
+    platform::audit::{AuditRepo, NewAuditLog},
 };
 use uuid::Uuid;
 
@@ -293,7 +293,7 @@ pub(crate) async fn record_traffic_sample_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),
     responses(
-        (status = 200, description = "Get subscription optical & session diagnostics", body = telcore_db::olt::SubscriptionDiagnosticsReport)
+        (status = 200, description = "Get subscription optical & session diagnostics", body = telcore_db::oss::olt::SubscriptionDiagnosticsReport)
     )
 )]
 pub(crate) async fn get_subscription_diagnostics_handler(

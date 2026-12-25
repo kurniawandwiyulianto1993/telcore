@@ -3,7 +3,7 @@ use api_server::admin_cli::{
 };
 use sqlx::PgPool;
 use telcore_core::{MasterKey, SecretKind, SecretString};
-use telcore_db::secrets::EncryptedSecretStore;
+use telcore_db::platform::secrets::EncryptedSecretStore;
 
 #[sqlx::test(migrations = "../../crates/db/migrations")]
 async fn bootstrap_admin_is_idempotent_and_health_audit_reports_state(pool: PgPool) {

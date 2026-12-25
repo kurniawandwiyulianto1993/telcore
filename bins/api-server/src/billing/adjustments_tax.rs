@@ -14,12 +14,12 @@ use telcore_core::{
     AuthContext, Currency, DppMode, SlaRestitutionInput, TaxMode, TraceId,
 };
 use telcore_db::{
-    adjustments_tax::{
+    billing::adjustments_tax::{
         AdjustmentRepo, CreateAdjustmentInput, DecideAdjustmentInput, TaxConfigRepo,
         UpsertTaxConfigInput,
     },
-    audit::{AuditRepo, NewAuditLog},
     billing::BillingRepo,
+    platform::audit::{AuditRepo, NewAuditLog},
 };
 use utoipa::ToSchema;
 use uuid::Uuid;

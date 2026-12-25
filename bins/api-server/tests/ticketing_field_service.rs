@@ -12,8 +12,8 @@ use sqlx::PgPool;
 use telcore_core::hash_password;
 use telcore_core::JwtService;
 use telcore_core::SecretString;
-use telcore_db::auth::AuthRepo;
-use telcore_db::auth::CreateUserInput;
+use telcore_db::platform::auth::AuthRepo;
+use telcore_db::platform::auth::CreateUserInput;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -444,7 +444,7 @@ async fn ops_carrier_autodispatch_kb_offline_sync_and_csat_http_e2e(pool: PgPool
             .expect("hash");
     let admin = AuthRepo::create_user(
         &pool,
-        telcore_db::auth::CreateUserInput {
+        telcore_db::platform::auth::CreateUserInput {
             username: "ops_admin_30".into(),
             email: "ops_admin_30@telcore.local".into(),
             password_hash: pw_hash,

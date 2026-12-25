@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
 use telcore_core::{AuthContext, TraceId};
-use telcore_db::inventory_advanced::{
+use telcore_db::inventory::advanced::{
     create_rma_ticket, evaluate_and_dispatch_reorder_alerts, finalize_barcode_stock_opname,
     list_reorder_alerts, list_vendor_price_history, register_device_warranty, review_vendor_bill,
     submit_vendor_bill_and_three_way_match, transition_rma_ticket, upsert_reorder_policy,

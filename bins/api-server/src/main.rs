@@ -3,7 +3,7 @@ use std::time::Duration;
 use telcore_core::{JwtService, OutboxRetryPolicy};
 use telcore_db::{
     create_pool,
-    radius::{run_radius_migrations, RadiusDbConfig, RadiusPools},
+    oss::radius::{run_radius_migrations, RadiusDbConfig, RadiusPools},
     run_migrations, DbConfig,
 };
 use telcore_events::{
@@ -47,7 +47,7 @@ async fn main() -> anyhow::Result<()> {
         loop {
             tokio::select! {
                 _ = interval.tick() => {
-                    if let Err(err) = telcore_db::auth::AuthRepo::purge_expired_login_rate_limits(
+                    if let Err(err) = telcore_db::platform::auth::AuthRepo::purge_expired_login_rate_limits(
                         &cleanup_pool,
                         chrono::Utc::now(),
                     ).await {

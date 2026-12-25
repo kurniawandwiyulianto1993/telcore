@@ -8,7 +8,7 @@ use telcore_core::{
 use uuid::Uuid;
 
 use crate::{
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 

@@ -11,12 +11,12 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use telcore_core::{AddonKind, AuthContext, CatalogCode, SlaTier, SubscriptionStatus, TraceId};
 use telcore_db::{
-    audit::{AuditRepo, NewAuditLog},
-    catalog::{
+    billing::catalog::{
         CatalogRepo, CreateAddonInput, CreatePackageInput, CreateSubscriptionInput,
         TransitionSubscriptionInput, UpdatePackageInput,
     },
-    outbox::{NewOutboxEvent, OutboxRepo},
+    platform::audit::{AuditRepo, NewAuditLog},
+    platform::outbox::{NewOutboxEvent, OutboxRepo},
     DbError,
 };
 use uuid::Uuid;
@@ -233,7 +233,7 @@ pub(crate) async fn create_package_handler(
     tag = "Catalog",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List of service packages", body = Vec<telcore_db::catalog::ServicePackageRecord>)
+        (status = 200, description = "List of service packages", body = Vec<telcore_db::billing::catalog::ServicePackageRecord>)
     )
 )]
 pub(crate) async fn list_packages_handler(
