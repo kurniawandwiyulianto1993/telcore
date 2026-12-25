@@ -25,7 +25,7 @@ pub(crate) struct ProvisioningJobsQuery {
     tag = "Network & IPAM",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List nas coa configs")
+        (status = 200, description = "List nas coa configs", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) -> Response {
@@ -46,7 +46,7 @@ pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) 
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert nas coa config")
+        (status = 200, description = "Upsert nas coa config", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_nas_coa_config_handler(
@@ -93,7 +93,7 @@ pub(crate) async fn list_provisioning_jobs_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Enqueue provisioning job")
+        (status = 200, description = "Enqueue provisioning job", body = serde_json::Value)
     )
 )]
 pub(crate) async fn enqueue_provisioning_job_handler(
@@ -117,7 +117,7 @@ pub(crate) async fn enqueue_provisioning_job_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Provisioning job UUID")),
     responses(
-        (status = 200, description = "Retry failed provisioning job")
+        (status = 200, description = "Retry failed provisioning job", body = serde_json::Value)
     )
 )]
 pub(crate) async fn manual_retry_provisioning_job_handler(

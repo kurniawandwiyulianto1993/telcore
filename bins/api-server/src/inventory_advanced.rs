@@ -91,7 +91,7 @@ pub(crate) struct FinalizeStockOpnameBody {
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Submit vendor bill")
+        (status = 200, description = "Submit vendor bill", body = serde_json::Value)
     )
 )]
 pub(crate) async fn submit_vendor_bill_handler(
@@ -125,7 +125,7 @@ pub(crate) async fn submit_vendor_bill_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Review vendor bill")
+        (status = 200, description = "Review vendor bill", body = serde_json::Value)
     )
 )]
 pub(crate) async fn review_vendor_bill_handler(
@@ -158,7 +158,7 @@ pub(crate) async fn review_vendor_bill_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List vendor price history")
+        (status = 200, description = "List vendor price history", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_vendor_price_history_handler(
@@ -183,7 +183,7 @@ pub(crate) async fn list_vendor_price_history_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Register device warranty")
+        (status = 200, description = "Register device warranty", body = serde_json::Value)
     )
 )]
 pub(crate) async fn register_device_warranty_handler(
@@ -214,7 +214,7 @@ pub(crate) async fn register_device_warranty_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create rma ticket")
+        (status = 200, description = "Create rma ticket", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_rma_ticket_handler(
@@ -246,7 +246,7 @@ pub(crate) async fn create_rma_ticket_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition rma ticket")
+        (status = 200, description = "Transition rma ticket", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transition_rma_ticket_handler(
@@ -276,7 +276,7 @@ pub(crate) async fn transition_rma_ticket_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert reorder policy")
+        (status = 200, description = "Upsert reorder policy", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_reorder_policy_handler(
@@ -306,7 +306,7 @@ pub(crate) async fn upsert_reorder_policy_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Evaluate reorder alerts")
+        (status = 200, description = "Evaluate reorder alerts", body = serde_json::Value)
     )
 )]
 pub(crate) async fn evaluate_reorder_alerts_handler(
@@ -330,7 +330,7 @@ pub(crate) async fn evaluate_reorder_alerts_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List reorder alerts")
+        (status = 200, description = "List reorder alerts", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_reorder_alerts_handler(
@@ -354,7 +354,7 @@ pub(crate) async fn list_reorder_alerts_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Finalize stock opname")
+        (status = 200, description = "Finalize stock opname", body = serde_json::Value)
     )
 )]
 pub(crate) async fn finalize_stock_opname_handler(

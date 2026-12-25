@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::DbError;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct WarehouseRecord {
     pub id: Uuid,
     pub code: String,
@@ -60,7 +60,7 @@ pub struct CreateInventoryItemInput {
     pub standard_unit_cost: Decimal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StockBalanceRecord {
     pub warehouse_id: Uuid,
     pub warehouse_code: String,
@@ -125,7 +125,7 @@ pub struct ConsumeStockInput {
     pub trace_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SerializedDeviceRecord {
     pub id: Uuid,
     pub item_id: Uuid,

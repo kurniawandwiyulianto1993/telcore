@@ -127,7 +127,7 @@ pub(crate) struct PayrollRecapQuery {
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Post manual journal")
+        (status = 200, description = "Post manual journal", body = serde_json::Value)
     )
 )]
 pub(crate) async fn post_manual_journal_handler(
@@ -183,7 +183,7 @@ pub(crate) async fn post_manual_journal_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Close accounting period")
+        (status = 200, description = "Close accounting period", body = serde_json::Value)
     )
 )]
 pub(crate) async fn close_accounting_period_handler(
@@ -234,7 +234,7 @@ pub(crate) async fn close_accounting_period_handler(
     tag = "Accounting & HR",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Get financial statements")
+        (status = 200, description = "Get financial statements", body = telcore_core::FinancialStatements)
     )
 )]
 pub(crate) async fn get_financial_statements_handler(
@@ -258,7 +258,7 @@ pub(crate) async fn get_financial_statements_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create ap bill")
+        (status = 200, description = "Create ap bill", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_ap_bill_handler(
@@ -295,7 +295,7 @@ pub(crate) async fn create_ap_bill_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Pay ap bill")
+        (status = 200, description = "Pay ap bill", body = serde_json::Value)
     )
 )]
 pub(crate) async fn pay_ap_bill_handler(
@@ -320,7 +320,7 @@ pub(crate) async fn pay_ap_bill_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Register fixed asset")
+        (status = 200, description = "Register fixed asset", body = serde_json::Value)
     )
 )]
 pub(crate) async fn register_fixed_asset_handler(
@@ -357,7 +357,7 @@ pub(crate) async fn register_fixed_asset_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Run monthly depreciation")
+        (status = 200, description = "Run monthly depreciation", body = serde_json::Value)
     )
 )]
 pub(crate) async fn run_monthly_depreciation_handler(
@@ -381,7 +381,7 @@ pub(crate) async fn run_monthly_depreciation_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create employee")
+        (status = 200, description = "Create employee", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_employee_handler(
@@ -419,7 +419,7 @@ pub(crate) async fn create_employee_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Schedule employee shift")
+        (status = 200, description = "Schedule employee shift", body = serde_json::Value)
     )
 )]
 pub(crate) async fn schedule_employee_shift_handler(
@@ -454,7 +454,7 @@ pub(crate) async fn schedule_employee_shift_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Record employee attendance")
+        (status = 200, description = "Record employee attendance", body = serde_json::Value)
     )
 )]
 pub(crate) async fn record_employee_attendance_handler(
@@ -490,7 +490,7 @@ pub(crate) async fn record_employee_attendance_handler(
     tag = "Accounting & HR",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Get payroll recap")
+        (status = 200, description = "Get payroll recap", body = Vec<telcore_db::hr::EmployeePayrollRecapRow>)
     )
 )]
 pub(crate) async fn get_payroll_recap_handler(

@@ -54,7 +54,7 @@ pub(crate) struct DunningExecutionsQuery {
     tag = "Dunning",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List dunning policies")
+        (status = 200, description = "List dunning policies", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>) -> Response {
@@ -75,7 +75,7 @@ pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>)
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert dunning policy")
+        (status = 200, description = "Upsert dunning policy", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_dunning_policy_handler(
@@ -98,7 +98,7 @@ pub(crate) async fn upsert_dunning_policy_handler(
     tag = "Dunning",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List promise to pay")
+        (status = 200, description = "List promise to pay", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_promise_to_pay_handler(
@@ -122,7 +122,7 @@ pub(crate) async fn list_promise_to_pay_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create promise to pay")
+        (status = 200, description = "Create promise to pay", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_promise_to_pay_handler(
@@ -162,7 +162,7 @@ pub(crate) async fn create_promise_to_pay_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Run dunning cycle")
+        (status = 200, description = "Run dunning cycle", body = serde_json::Value)
     )
 )]
 pub(crate) async fn run_dunning_cycle_handler(
@@ -198,7 +198,7 @@ pub(crate) async fn run_dunning_cycle_handler(
     params(("subscription_id" = String, Path, description = "subscription id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Auto resume subscription")
+        (status = 200, description = "Auto resume subscription", body = serde_json::Value)
     )
 )]
 pub(crate) async fn auto_resume_subscription_handler(
@@ -228,7 +228,7 @@ pub(crate) async fn auto_resume_subscription_handler(
     tag = "Dunning",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List dunning executions")
+        (status = 200, description = "List dunning executions", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_dunning_executions_handler(

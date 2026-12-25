@@ -3125,30 +3125,41 @@ export interface components {
             site_contact?: Record<string, never> | null;
             site_label: string;
         };
-        ArAgingReportSchema: {
+        /** @enum {string} */
+        AgingBucket: "days0_to30" | "days31_to60" | "days61_to90" | "over90_days";
+        ArAgingReport: {
+            /** Format: date */
             as_of_date: string;
             bucket_0_30_total: string;
             bucket_31_60_total: string;
             bucket_61_90_total: string;
             bucket_over_90_total: string;
             grand_total_outstanding: string;
-            rows: components["schemas"]["ArAgingRowSchema"][];
+            rows: components["schemas"]["ArAgingRow"][];
         };
-        ArAgingRowSchema: {
-            branch_code: string;
-            bucket: string;
+        ArAgingRow: {
+            branch_code?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            bucket: components["schemas"]["AgingBucket"];
             currency: string;
             customer_code: string;
+            /** Format: uuid */
+            customer_id: string;
             customer_name: string;
             customer_segment: string;
             /** Format: int64 */
             days_overdue: number;
+            /** Format: date */
             due_date: string;
+            /** Format: uuid */
             invoice_id: string;
             invoice_number: string;
             outstanding_amount: string;
+            /** Format: uuid */
+            sales_user_id?: string | null;
         };
-        ArReconciliationSummarySchema: {
+        ArReconciliationSummary: {
             discrepancy: string;
             gl_ar_balance: string;
             gl_ar_credit_total: string;
@@ -3159,13 +3170,23 @@ export interface components {
             total_invoiced: string;
             total_payments_applied: string;
         };
-        AuditLogRowSchema: {
+        AuditLogRecord: {
             action: string;
+            /** Format: uuid */
+            actor_id?: string | null;
+            actor_username?: string | null;
+            after_payload?: unknown;
+            before_payload?: unknown;
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** Format: date-time */
             created_at: string;
-            entity_id: string;
-            entity_type: string;
+            /** Format: uuid */
             id: string;
-            trace_id: string;
+            ip_address?: string | null;
+            request_id: string;
+            resource_id: string;
+            resource_type: string;
         };
         AuthProfileResponse: {
             all_branches: boolean;
@@ -3201,16 +3222,6 @@ export interface components {
             /** Format: uuid */
             work_order_id?: string | null;
         };
-        BillingRunResultSchema: {
-            billing_run_id: string;
-            /** Format: int64 */
-            created_count: number;
-            /** Format: int64 */
-            eligible_count: number;
-            run_date: string;
-            /** Format: int64 */
-            skipped_duplicate_count: number;
-        };
         BranchKpiBreakdownSchema: {
             /** Format: int64 */
             active_customers: number;
@@ -3232,6 +3243,19 @@ export interface components {
             id: string;
             name: string;
         };
+        BranchRecord: {
+            address?: string | null;
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            is_active: boolean;
+            name: string;
+            region?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         BranchSummarySchema: {
             address?: string | null;
             code: string;
@@ -3242,10 +3266,12 @@ export interface components {
             region?: string | null;
             updated_at: string;
         };
-        CoaRowSchema: {
-            account_type: string;
+        ChartOfAccountRecord: {
+            category: string;
             code: string;
+            is_active: boolean;
             name: string;
+            normal_side: string;
         };
         CompletePsbBody: {
             baa_signature_data: string;
@@ -3407,22 +3433,40 @@ export interface components {
             ticket_id?: string | null;
             wo_kind: string;
         };
-        CrmLeadRecordSchema: {
+        CrmLeadRecord: {
+            /** Format: uuid */
+            assigned_sales_id?: string | null;
+            /** Format: uuid */
             branch_id: string;
             channel: string;
             company_name?: string | null;
+            /** Format: uuid */
             converted_customer_id?: string | null;
+            /** Format: uuid */
+            converted_subscription_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
             customer_type: string;
+            /** Format: uuid */
+            desired_package_id?: string | null;
             email?: string | null;
-            /** Format: double */
+            /** Format: int32 */
             estimated_cable_meters?: number | null;
             full_name: string;
+            /** Format: uuid */
             id: string;
             installation_address: string;
+            latitude?: string | null;
             lead_code: string;
+            longitude?: string | null;
+            lost_reason?: string | null;
+            /** Format: uuid */
             nearest_odp_id?: string | null;
+            notes?: string | null;
             phone: string;
             status: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         CustomerRecordSchema: {
             billing_address: string;
@@ -3450,14 +3494,15 @@ export interface components {
             legal_entity_id: string;
             payload: unknown;
         };
-        EmployeePayrollRecapRowSchema: {
+        EmployeePayrollRecapRow: {
             /** Format: int64 */
             days_present: number;
             department: string;
             employee_code: string;
+            /** Format: uuid */
             employee_id: string;
             full_name: string;
-            payroll: components["schemas"]["PayrollRecapSummarySchema"];
+            payroll: components["schemas"]["PayrollRecapSummary"];
             total_overtime_hours: string;
             /** Format: int64 */
             total_psb_installations: number;
@@ -3501,14 +3546,16 @@ export interface components {
             /** Format: int64 */
             total_tickets: number;
         };
-        FinancialStatementsSnapshotSchema: {
-            net_income?: string | null;
-            period?: string | null;
-            total_assets?: string | null;
-            total_equity?: string | null;
-            total_expenses?: string | null;
-            total_liabilities?: string | null;
-            total_revenue?: string | null;
+        FinancialStatements: {
+            balance_sheet_balanced: boolean;
+            net_cash_flow: string;
+            net_income: string;
+            total_assets: string;
+            total_equity: string;
+            total_equity_before_income: string;
+            total_expenses: string;
+            total_liabilities: string;
+            total_revenue: string;
         };
         ForceLogoutResponse: {
             /** Format: int64 */
@@ -3537,17 +3584,48 @@ export interface components {
         InitiatePortalPaymentRequest: {
             channel: string;
         };
-        InvoiceRecordSchema: {
+        InvoiceRecord: {
+            /** Format: int32 */
+            billable_days: number;
+            billing_cycle_type: string;
+            billing_model: string;
+            /** Format: uuid */
+            billing_run_id?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
             currency: string;
+            /** Format: uuid */
             customer_id: string;
+            /** Format: int32 */
+            cycle_days: number;
+            deposit_applied_amount: string;
+            discount_amount: string;
+            /** Format: date */
             due_date: string;
+            /** Format: uuid */
             id: string;
+            idempotency_key: string;
             invoice_number: string;
+            is_prorated: boolean;
+            /** Format: date */
             issue_date: string;
             paid_amount: string;
+            /** Format: date-time */
+            pdf_generated_at?: string | null;
+            pdf_storage_key?: string | null;
+            /** Format: date */
+            period_end: string;
+            /** Format: date */
+            period_start: string;
             status: string;
+            /** Format: uuid */
             subscription_id: string;
+            subtotal_amount: string;
             total_amount: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         IpamAllocationSchema: {
             allocated_cidr: string;
@@ -3568,12 +3646,13 @@ export interface components {
             prefix: string;
             purpose: string;
         };
-        JournalRowSchema: {
+        JournalExportRow: {
             account_code: string;
             account_name: string;
             credit: string;
             currency: string;
             debit: string;
+            /** Format: date */
             entry_date: string;
             entry_number: string;
             memo: string;
@@ -3582,14 +3661,6 @@ export interface components {
         LoginRequest: {
             identifier: string;
             password: string;
-        };
-        ManualPaymentRecordSchema: {
-            amount: string;
-            bank_name?: string | null;
-            id: string;
-            invoice_id?: string | null;
-            proof_storage_key?: string | null;
-            status: string;
         };
         MaterialUsagePayloadSchema: {
             item_id: string;
@@ -3635,25 +3706,42 @@ export interface components {
             port_capacity: number;
             splitter_ratio: string;
         };
-        OdpCoverageCandidateSchema: {
-            /** Format: int32 */
+        OdpCoverageCandidate: {
+            address?: string | null;
+            /** Format: int64 */
             available_ports: number;
             code: string;
-            /** Format: double */
+            /** Format: int32 */
             estimated_cable_meters: number;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
             name: string;
+            /** Format: uuid */
             odp_id: string;
             /** Format: int32 */
             port_capacity: number;
             splitter_ratio: string;
             /** Format: double */
             straight_line_meters: number;
-            /** Format: int32 */
+            /** Format: int64 */
             used_ports: number;
         };
-        OltProvisionLogSchema: {
+        OltProvisionLogRecord: {
+            command_payload: unknown;
+            error_message?: string | null;
+            /** Format: date-time */
             executed_at: string;
+            /** Format: uuid */
+            executed_by?: string | null;
+            /** Format: int32 */
+            gem_port_id: number;
+            /** Format: uuid */
             id: string;
+            line_profile: string;
+            /** Format: uuid */
+            olt_device_id: string;
             /** Format: int32 */
             onu_id: number;
             onu_serial: string;
@@ -3661,30 +3749,95 @@ export interface components {
             pon_port: number;
             /** Format: int32 */
             pon_slot: number;
+            service_profile: string;
             status: string;
+            /** Format: uuid */
+            subscription_id: string;
+            /** Format: int32 */
+            tcont_id: number;
             vendor: string;
             vendor_response?: string | null;
             /** Format: int32 */
             vlan_id: number;
+            /** Format: uuid */
+            work_order_id?: string | null;
         };
-        OntOpticalSnapshotSchema: {
+        OntOpticalSnapshotRecord: {
             health: string;
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            olt_device_id: string;
             onu_serial: string;
             oper_status: string;
             rx_power_dbm?: string | null;
+            /** Format: date-time */
             sampled_at: string;
+            /** Format: uuid */
+            subscription_id: string;
             temperature_c?: string | null;
             tx_power_dbm?: string | null;
             voltage_v?: string | null;
         };
-        OutboxDlqRowSchema: {
+        OutboxEventRecord: {
             aggregate_id: string;
+            aggregate_type: string;
+            /** Format: int32 */
+            attempt_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            dlq_at?: string | null;
             event_type: string;
+            /** Format: uuid */
             id: string;
             last_error?: string | null;
             /** Format: int32 */
-            retry_count: number;
+            max_attempts: number;
+            /** Format: date-time */
+            next_attempt_at: string;
+            payload: unknown;
+            /** Format: date-time */
+            published_at?: string | null;
+            status: string;
+            subject: string;
+            trace_id: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PaymentReconciliationResult: {
+            deposit_balance_after: string;
+            duplicate: boolean;
+            invoice_paid_amount: string;
+            invoice_status: string;
+            payment: components["schemas"]["PaymentRecord"];
+        };
+        PaymentRecord: {
+            amount: string;
+            applied_amount: string;
+            bank_name?: string | null;
+            channel: string;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** Format: uuid */
+            customer_id: string;
+            external_reference?: string | null;
+            /** Format: uuid */
+            id: string;
+            idempotency_key: string;
+            /** Format: uuid */
+            invoice_id: string;
+            overpayment_amount: string;
+            proof_storage_key?: string | null;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+            verification_notes?: string | null;
+            /** Format: date-time */
+            verified_at?: string | null;
+            /** Format: uuid */
+            verified_by?: string | null;
         };
         PaymentWebhookPayload: {
             amount: string;
@@ -3695,13 +3848,11 @@ export interface components {
             /** Format: uuid */
             invoice_id: string;
         };
-        PayrollRecapSummarySchema: {
-            allowance_total: string;
+        PayrollRecapSummary: {
             base_salary: string;
             gross_pay: string;
-            net_pay: string;
+            installation_incentive: string;
             overtime_pay: string;
-            psb_commission: string;
         };
         PortalCustomerProfileSchema: {
             billing_address: string;
@@ -3795,7 +3946,7 @@ export interface components {
             /** Format: int32 */
             upload_mbps: number;
         };
-        PppoeSessionDiagnosticsSchema: {
+        PppoeSessionDiagnostics: {
             access_method?: string | null;
             acct_session_id?: string | null;
             framed_ip?: string | null;
@@ -3846,24 +3997,54 @@ export interface components {
             scopes: string[];
             status: string;
         };
-        PurchaseOrderRecordSchema: {
+        PurchaseOrderRecord: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            issued_by?: string | null;
+            /** Format: uuid */
+            item_id: string;
+            notes?: string | null;
             ordered_qty: string;
             po_number: string;
+            /** Format: uuid */
             purchase_request_id: string;
             received_qty: string;
             status: string;
+            /** Format: uuid */
+            target_warehouse_id: string;
             unit_cost: string;
+            /** Format: date-time */
+            updated_at: string;
             vendor_name: string;
         };
-        PurchaseRequestRecordSchema: {
+        PurchaseRequestRecord: {
+            /** Format: date-time */
+            approved_at?: string | null;
+            /** Format: uuid */
+            approved_by?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
             estimated_unit_cost: string;
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
             item_id: string;
+            notes?: string | null;
             pr_number: string;
+            rejection_reason?: string | null;
+            /** Format: uuid */
+            requested_by?: string | null;
             requested_qty: string;
             status: string;
+            /** Format: uuid */
             target_warehouse_id: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         RecordOpticalTelemetryRequest: {
             /** Format: uuid */
@@ -3910,15 +4091,50 @@ export interface components {
             total_collected: string;
             total_invoiced: string;
         };
-        SerializedDeviceRecordSchema: {
+        SerializedDeviceRecord: {
+            /** Format: uuid */
+            assigned_technician_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
             current_warehouse_id?: string | null;
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
             item_id: string;
             mac_address?: string | null;
+            notes?: string | null;
             ownership: string;
             serial_number: string;
             status: string;
+            /** Format: uuid */
+            subscription_id?: string | null;
             unit_cost: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ServicePackageRecord: {
+            burst_ratio?: string | null;
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** Format: int32 */
+            download_mbps: number;
+            /** Format: int32 */
+            fup_gb?: number | null;
+            /** Format: uuid */
+            id: string;
+            is_active: boolean;
+            mrc_amount: string;
+            name: string;
+            otc_amount: string;
+            radius_profile: string;
+            sla_tier: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: int32 */
+            upload_mbps: number;
         };
         ServicePackageRecordSchema: {
             burst_ratio?: string | null;
@@ -3940,21 +4156,39 @@ export interface components {
             /** Format: int32 */
             upload_mbps: number;
         };
-        SlaClockSnapshotSchema: {
-            breached: boolean;
+        ServiceTrafficSampleRecord: {
+            /** Format: uuid */
+            id: string;
+            rx_mbps: string;
+            /** Format: date-time */
+            sampled_at: string;
+            /** Format: uuid */
+            subscription_id: string;
+            tx_mbps: string;
+        };
+        SlaClockSnapshot: {
             /** Format: int64 */
             elapsed_minutes: number;
-            percent_used: string;
+            escalation_level: components["schemas"]["SlaEscalationLevel"];
+            is_breached: boolean;
+            is_paused: boolean;
+            percent_consumed: string;
             /** Format: int64 */
             target_minutes: number;
         };
-        StockBalanceRecordSchema: {
+        /** @enum {string} */
+        SlaEscalationLevel: "none" | "warning75" | "critical90" | "breached";
+        StockBalanceRecord: {
+            /** Format: uuid */
             item_id: string;
             item_name: string;
             quantity_on_hand: string;
             sku: string;
             uom: string;
+            /** Format: date-time */
+            updated_at: string;
             warehouse_code: string;
+            /** Format: uuid */
             warehouse_id: string;
             warehouse_kind: string;
         };
@@ -3970,44 +4204,97 @@ export interface components {
             /** Format: int32 */
             quantity: number;
         };
-        SubscriptionDiagnosticsReportSchema: {
+        SubscriptionDiagnosticsReport: {
+            /** Format: uuid */
             branch_id: string;
             customer_name: string;
             olt_code?: string | null;
+            /** Format: uuid */
             olt_device_id?: string | null;
             olt_vendor?: string | null;
             onu_serial?: string | null;
-            optical?: null | components["schemas"]["OntOpticalSnapshotSchema"];
+            optical?: null | components["schemas"]["OntOpticalSnapshotRecord"];
             package_name: string;
-            pppoe_session: components["schemas"]["PppoeSessionDiagnosticsSchema"];
-            recent_provisioning_logs: components["schemas"]["OltProvisionLogSchema"][];
+            pppoe_session: components["schemas"]["PppoeSessionDiagnostics"];
+            recent_provisioning_logs: components["schemas"]["OltProvisionLogRecord"][];
+            /** Format: uuid */
             subscription_id: string;
             subscription_status: string;
-            traffic_samples: components["schemas"]["TrafficSampleSchema"][];
+            traffic_samples: components["schemas"]["ServiceTrafficSampleRecord"][];
         };
-        TicketCommentRecordSchema: {
+        TicketCommentRecord: {
+            /** Format: uuid */
+            author_id?: string | null;
             body: string;
+            /** Format: date-time */
             created_at: string;
+            customer_notified: boolean;
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
             ticket_id: string;
             visibility: string;
         };
-        TicketRecordSchema: {
+        TicketRecord: {
+            /** Format: uuid */
+            assigned_to?: string | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            calendar_mode: string;
             category: string;
+            /** Format: date-time */
+            closed_at?: string | null;
+            /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            created_by?: string | null;
+            /** Format: uuid */
+            customer_id?: string | null;
             description: string;
+            /** Format: date-time */
+            escalation_75_notified_at?: string | null;
+            /** Format: date-time */
+            escalation_90_notified_at?: string | null;
+            /** Format: date-time */
+            first_response_at?: string | null;
+            /** Format: uuid */
             id: string;
+            impact: string;
             priority: string;
+            /** Format: int32 */
+            resolution_target_minutes: number;
+            /** Format: date-time */
+            resolved_at?: string | null;
+            /** Format: int32 */
+            response_target_minutes: number;
+            /** Format: uuid */
+            serialized_device_id?: string | null;
+            /** Format: uuid */
+            sla_policy_id?: string | null;
             status: string;
             subject: string;
+            /** Format: uuid */
+            subscription_id?: string | null;
             ticket_number: string;
             ticket_type: string;
+            /** Format: int32 */
+            tz_offset_minutes: number;
+            /** Format: date-time */
+            updated_at: string;
+            urgency: string;
+            /** Format: int32 */
+            work_end_hour: number;
+            /** Format: int32 */
+            work_start_hour: number;
         };
-        TicketSlaEvaluationSchema: {
+        TicketSlaEvaluation: {
+            escalation_75_triggered_now: boolean;
+            escalation_90_triggered_now: boolean;
             priority: string;
-            resolution_sla: components["schemas"]["SlaClockSnapshotSchema"];
-            response_sla: components["schemas"]["SlaClockSnapshotSchema"];
+            resolution_sla: components["schemas"]["SlaClockSnapshot"];
+            response_sla: components["schemas"]["SlaClockSnapshot"];
             status: string;
+            /** Format: uuid */
             ticket_id: string;
             ticket_number: string;
         };
@@ -4018,12 +4305,6 @@ export interface components {
             mfa_enrollment_required?: boolean;
             refresh_token: string;
             token_type: string;
-        };
-        TrafficSampleSchema: {
-            id: string;
-            rx_mbps: string;
-            sampled_at: string;
-            tx_mbps: string;
         };
         TransitionSubscriptionRequest: {
             /** Format: date-time */
@@ -4066,19 +4347,20 @@ export interface components {
             approve: boolean;
             notes?: string | null;
         };
-        VerifyPaymentResponseSchema: {
-            deposit_balance_after: string;
-            duplicate: boolean;
-            invoice_paid_amount: string;
-            invoice_status: string;
-        };
-        WarehouseRecordSchema: {
+        WarehouseRecord: {
+            /** Format: uuid */
             branch_id?: string | null;
             code: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
             id: string;
             is_active: boolean;
             name: string;
+            /** Format: uuid */
             technician_user_id?: string | null;
+            /** Format: date-time */
+            updated_at: string;
             warehouse_kind: string;
         };
         WorkOrderRecordSchema: {
@@ -4135,7 +4417,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4186,7 +4470,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4211,7 +4497,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4229,7 +4517,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ArAgingReport"];
+                };
             };
         };
     };
@@ -4247,7 +4537,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ChartOfAccountRecord"][];
+                };
             };
         };
     };
@@ -4283,7 +4575,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["FinancialStatements"];
+                };
             };
         };
     };
@@ -4305,7 +4599,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4327,7 +4623,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4345,7 +4643,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JournalExportRow"][];
+                };
             };
         };
     };
@@ -4367,7 +4667,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4389,7 +4691,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4407,7 +4711,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ArReconciliationSummary"];
+                };
             };
         };
     };
@@ -4425,7 +4731,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4474,7 +4782,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4492,7 +4802,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OutboxEventRecord"][];
+                };
             };
         };
     };
@@ -4513,7 +4825,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4578,7 +4892,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AuditLogRecord"][];
+                };
             };
         };
     };
@@ -4600,7 +4916,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4622,7 +4940,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4640,7 +4960,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4662,7 +4984,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4815,7 +5139,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4837,7 +5163,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4855,7 +5183,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4877,7 +5207,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4898,7 +5230,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4920,7 +5254,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4942,7 +5278,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4963,7 +5301,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -4985,7 +5325,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5010,7 +5352,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5031,7 +5375,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5053,7 +5399,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5075,7 +5423,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5097,7 +5447,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5122,7 +5474,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5144,7 +5498,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5166,7 +5522,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5191,7 +5549,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5237,7 +5597,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5262,7 +5624,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5313,7 +5677,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BranchRecord"][];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -5344,7 +5710,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BranchRecord"];
+                };
             };
             /** @description Invalid branch payload */
             400: {
@@ -5384,7 +5752,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BranchSummarySchema"];
+                    "application/json": components["schemas"]["BranchRecord"];
                 };
             };
         };
@@ -5406,7 +5774,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5431,7 +5801,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5453,7 +5825,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BranchSummarySchema"];
+                    "application/json": components["schemas"]["BranchRecord"];
                 };
             };
         };
@@ -5476,7 +5848,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BranchSummarySchema"];
+                    "application/json": components["schemas"]["BranchRecord"];
                 };
             };
         };
@@ -5495,7 +5867,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5517,7 +5891,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5535,7 +5911,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OdpCoverageCandidate"][];
+                };
             };
         };
     };
@@ -5553,7 +5931,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CrmLeadRecord"][];
+                };
             };
         };
     };
@@ -5575,7 +5955,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CrmLeadRecord"];
+                };
             };
         };
     };
@@ -5600,7 +5982,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5625,7 +6009,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CrmLeadRecord"];
+                };
             };
         };
     };
@@ -5643,7 +6029,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5665,7 +6053,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5686,7 +6076,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5828,7 +6220,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5907,7 +6301,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5925,7 +6321,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5943,7 +6341,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5965,7 +6365,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -5983,7 +6385,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6005,7 +6409,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6027,7 +6433,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6197,7 +6605,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6219,7 +6629,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6237,7 +6649,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EmployeePayrollRecapRow"][];
+                };
             };
         };
     };
@@ -6259,7 +6673,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6277,7 +6693,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StockBalanceRecord"][];
+                };
             };
         };
     };
@@ -6295,7 +6713,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SerializedDeviceRecord"][];
+                };
             };
         };
     };
@@ -6317,7 +6737,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6338,7 +6760,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6363,7 +6787,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6388,7 +6814,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6406,7 +6834,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6431,7 +6861,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6449,7 +6881,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6471,7 +6905,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6489,7 +6925,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6507,7 +6945,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6525,7 +6965,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6547,7 +6989,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6569,7 +7013,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6594,7 +7040,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6616,7 +7064,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6638,7 +7088,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6660,7 +7112,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6682,7 +7136,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6700,7 +7156,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WarehouseRecord"][];
+                };
             };
         };
     };
@@ -6722,7 +7180,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WarehouseRecord"];
+                };
             };
         };
     };
@@ -6740,7 +7200,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InvoiceRecord"][];
+                };
             };
         };
     };
@@ -6765,7 +7227,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6790,7 +7254,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PaymentRecord"];
+                };
             };
             /** @description Invalid manual payment request */
             400: {
@@ -6824,7 +7290,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Invalid payment channel request */
             400: {
@@ -6854,7 +7322,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6919,7 +7389,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6981,7 +7453,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -6999,7 +7473,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7061,7 +7537,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7083,7 +7561,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7145,7 +7625,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7167,7 +7649,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7188,7 +7672,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7250,7 +7736,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7272,7 +7760,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7358,7 +7848,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7379,7 +7871,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7401,7 +7895,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7419,7 +7915,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7437,7 +7935,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7459,7 +7959,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7477,7 +7979,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7499,7 +8003,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7521,7 +8027,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7539,7 +8047,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7561,7 +8071,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7579,7 +8091,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7601,7 +8115,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7623,7 +8139,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7642,7 +8160,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServicePackageRecordSchema"][];
+                    "application/json": components["schemas"]["ServicePackageRecord"][];
                 };
             };
         };
@@ -7719,7 +8237,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PaymentReconciliationResult"];
+                };
             };
         };
     };
@@ -7741,7 +8261,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7762,7 +8284,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7784,7 +8308,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7809,7 +8335,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7827,7 +8355,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7849,7 +8379,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7867,7 +8399,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7889,7 +8423,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7914,7 +8450,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7939,7 +8477,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7960,7 +8500,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -7978,7 +8520,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8000,7 +8544,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8025,7 +8571,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8047,7 +8595,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8068,7 +8618,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8181,7 +8733,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8296,7 +8850,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8314,7 +8870,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8336,7 +8894,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8354,7 +8914,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderRecord"][];
+                };
             };
         };
     };
@@ -8376,7 +8938,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8394,7 +8958,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8416,7 +8982,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestRecord"];
+                };
             };
         };
     };
@@ -8441,7 +9009,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8463,7 +9033,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8488,7 +9060,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8506,7 +9080,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8524,7 +9100,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8546,7 +9124,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8571,7 +9151,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8589,7 +9171,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8610,7 +9194,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8655,7 +9241,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Subscription not found */
             404: {
@@ -8685,7 +9273,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SubscriptionDiagnosticsReport"];
+                };
             };
         };
     };
@@ -8709,7 +9299,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8733,7 +9325,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8758,7 +9352,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8780,7 +9376,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8798,7 +9396,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8838,7 +9438,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8856,7 +9458,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8878,7 +9482,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8896,7 +9502,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketRecord"][];
+                };
             };
         };
     };
@@ -8918,7 +9526,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketRecord"];
+                };
             };
         };
     };
@@ -8939,7 +9549,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketRecord"];
+                };
             };
         };
     };
@@ -8960,7 +9572,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -8985,7 +9599,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -9010,7 +9626,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -9035,7 +9653,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -9056,7 +9676,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketCommentRecord"][];
+                };
             };
         };
     };
@@ -9081,7 +9703,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketCommentRecord"];
+                };
             };
         };
     };
@@ -9102,7 +9726,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketSlaEvaluation"];
+                };
             };
         };
     };
@@ -9127,7 +9753,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TicketRecord"];
+                };
             };
         };
     };
@@ -9149,7 +9777,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -9171,7 +9801,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };
@@ -9193,7 +9825,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };

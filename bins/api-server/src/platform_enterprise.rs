@@ -109,7 +109,7 @@ pub(crate) struct RecordWebhookAttemptPayload {
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List legal entities")
+        (status = 200, description = "List legal entities", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -> Response {
@@ -129,7 +129,7 @@ pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create legal entity")
+        (status = 200, description = "Create legal entity", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_legal_entity_handler(
@@ -191,7 +191,7 @@ pub(crate) async fn create_legal_entity_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Assign branch to entity")
+        (status = 200, description = "Assign branch to entity", body = serde_json::Value)
     )
 )]
 pub(crate) async fn assign_branch_to_entity_handler(
@@ -221,7 +221,7 @@ pub(crate) async fn assign_branch_to_entity_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Allocate entity invoice number")
+        (status = 200, description = "Allocate entity invoice number", body = serde_json::Value)
     )
 )]
 pub(crate) async fn allocate_entity_invoice_number_handler(
@@ -250,7 +250,7 @@ pub(crate) async fn allocate_entity_invoice_number_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Entity tax report")
+        (status = 200, description = "Entity tax report", body = serde_json::Value)
     )
 )]
 pub(crate) async fn entity_tax_report_handler(
@@ -273,7 +273,7 @@ pub(crate) async fn entity_tax_report_handler(
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List approval workflows")
+        (status = 200, description = "List approval workflows", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState>) -> Response {
@@ -293,7 +293,7 @@ pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create approval workflow")
+        (status = 200, description = "Create approval workflow", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_approval_workflow_handler(
@@ -351,7 +351,7 @@ pub(crate) async fn create_approval_workflow_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Submit approval request")
+        (status = 200, description = "Submit approval request", body = serde_json::Value)
     )
 )]
 pub(crate) async fn submit_approval_request_handler(
@@ -388,7 +388,7 @@ pub(crate) async fn submit_approval_request_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Decide approval request")
+        (status = 200, description = "Decide approval request", body = serde_json::Value)
     )
 )]
 pub(crate) async fn decide_approval_request_handler(
@@ -424,7 +424,7 @@ pub(crate) async fn decide_approval_request_handler(
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create public API key")
+        (status = 200, description = "Create public API key", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_public_api_key_handler(
@@ -481,7 +481,7 @@ pub(crate) async fn create_public_api_key_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "API key UUID")),
     responses(
-        (status = 200, description = "Revoke public API key")
+        (status = 200, description = "Revoke public API key", body = serde_json::Value)
     )
 )]
 pub(crate) async fn revoke_public_api_key_handler(
@@ -508,7 +508,7 @@ pub(crate) async fn revoke_public_api_key_handler(
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List webhook subscriptions")
+        (status = 200, description = "List webhook subscriptions", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppState>) -> Response {
@@ -528,7 +528,7 @@ pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppSt
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create webhook subscription")
+        (status = 200, description = "Create webhook subscription", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_webhook_subscription_handler(
@@ -566,7 +566,7 @@ pub(crate) async fn create_webhook_subscription_handler(
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Dispatch webhook event")
+        (status = 200, description = "Dispatch webhook event", body = serde_json::Value)
     )
 )]
 pub(crate) async fn dispatch_webhook_event_handler(
@@ -598,7 +598,7 @@ pub(crate) async fn dispatch_webhook_event_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "List webhook deliveries")
+        (status = 200, description = "List webhook deliveries", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_webhook_deliveries_handler(
@@ -622,7 +622,7 @@ pub(crate) async fn list_webhook_deliveries_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Record webhook delivery attempt")
+        (status = 200, description = "Record webhook delivery attempt", body = serde_json::Value)
     )
 )]
 pub(crate) async fn record_webhook_delivery_attempt_handler(
@@ -662,7 +662,7 @@ pub(crate) struct PublicApiStatusResponse {
     path = "/api/public/v1/openapi.json",
     tag = "Public API",
     responses(
-        (status = 200, description = "OpenAPI 3.1 JSON specification")
+        (status = 200, description = "OpenAPI 3.1 JSON specification", body = serde_json::Value)
     )
 )]
 pub(crate) async fn public_openapi_handler() -> Response {

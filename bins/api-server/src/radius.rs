@@ -40,7 +40,7 @@ pub(crate) struct SessionsQuery {
     tag = "RADIUS",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List radius accounts")
+        (status = 200, description = "List radius accounts", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) -> Response {
@@ -61,7 +61,7 @@ pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) 
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert radius account")
+        (status = 200, description = "Upsert radius account", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_radius_account_handler(
@@ -112,7 +112,7 @@ pub(crate) async fn upsert_radius_account_handler(
     params(("subscription_id" = String, Path, description = "subscription id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Sync radius account")
+        (status = 200, description = "Sync radius account", body = serde_json::Value)
     )
 )]
 pub(crate) async fn sync_radius_account_handler(
@@ -150,7 +150,7 @@ pub(crate) async fn sync_radius_account_handler(
     tag = "RADIUS",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List radius sessions")
+        (status = 200, description = "List radius sessions", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_radius_sessions_handler(
@@ -176,7 +176,7 @@ pub(crate) async fn list_radius_sessions_handler(
     security(("BearerAuth" = [])),
     params(("username" = String, Path, description = "username")),
     responses(
-        (status = 200, description = "Get radius usage")
+        (status = 200, description = "Get radius usage", body = serde_json::Value)
     )
 )]
 pub(crate) async fn get_radius_usage_handler(

@@ -51,7 +51,7 @@ pub(crate) struct CloseParentIncidentRequest {
     path = "/api/v1/webhooks/monitoring/zabbix",
     tag = "Monitoring & Outage",
     responses(
-        (status = 200, description = "Zabbix webhook")
+        (status = 200, description = "Zabbix webhook", body = serde_json::Value)
     )
 )]
 pub(crate) async fn zabbix_webhook_handler(
@@ -81,7 +81,7 @@ pub(crate) async fn zabbix_webhook_handler(
     path = "/api/v1/webhooks/monitoring/prometheus",
     tag = "Monitoring & Outage",
     responses(
-        (status = 200, description = "Prometheus webhook")
+        (status = 200, description = "Prometheus webhook", body = serde_json::Value)
     )
 )]
 pub(crate) async fn prometheus_webhook_handler(
@@ -117,7 +117,7 @@ pub(crate) async fn prometheus_webhook_handler(
     tag = "Monitoring & Outage",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List monitoring alerts")
+        (status = 200, description = "List monitoring alerts", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_monitoring_alerts_handler(
@@ -141,7 +141,7 @@ pub(crate) async fn list_monitoring_alerts_handler(
     tag = "Monitoring & Outage",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Get topology impact")
+        (status = 200, description = "Get topology impact", body = serde_json::Value)
     )
 )]
 pub(crate) async fn get_topology_impact_handler(
@@ -181,7 +181,7 @@ pub(crate) async fn get_topology_impact_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Link child tickets")
+        (status = 200, description = "Link child tickets", body = serde_json::Value)
     )
 )]
 pub(crate) async fn link_child_tickets_handler(
@@ -238,7 +238,7 @@ pub(crate) async fn link_child_tickets_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Close parent incident")
+        (status = 200, description = "Close parent incident", body = serde_json::Value)
     )
 )]
 pub(crate) async fn close_parent_incident_handler(

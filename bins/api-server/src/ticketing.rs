@@ -87,7 +87,7 @@ pub(crate) struct AddAttachmentBody {
     tag = "Ticketing & SLA",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List sla policies")
+        (status = 200, description = "List sla policies", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> Response {
@@ -108,7 +108,7 @@ pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> 
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert sla policy")
+        (status = 200, description = "Upsert sla policy", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_sla_policy_handler(
@@ -132,7 +132,7 @@ pub(crate) async fn upsert_sla_policy_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert sla holiday")
+        (status = 200, description = "Upsert sla holiday", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_sla_holiday_handler(
@@ -155,7 +155,7 @@ pub(crate) async fn upsert_sla_holiday_handler(
     tag = "Ticketing & SLA",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List tickets")
+        (status = 200, description = "List tickets", body = Vec<telcore_db::TicketRecord>)
     )
 )]
 pub(crate) async fn list_tickets_handler(
@@ -187,7 +187,7 @@ pub(crate) async fn list_tickets_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create ticket")
+        (status = 200, description = "Create ticket", body = telcore_db::TicketRecord)
     )
 )]
 pub(crate) async fn create_ticket_handler(
@@ -227,7 +227,7 @@ pub(crate) async fn create_ticket_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Get ticket")
+        (status = 200, description = "Get ticket", body = telcore_db::TicketRecord)
     )
 )]
 pub(crate) async fn get_ticket_handler(
@@ -253,7 +253,7 @@ pub(crate) async fn get_ticket_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition ticket")
+        (status = 200, description = "Transition ticket", body = telcore_db::TicketRecord)
     )
 )]
 pub(crate) async fn transition_ticket_handler(
@@ -285,7 +285,7 @@ pub(crate) async fn transition_ticket_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Evaluate ticket sla")
+        (status = 200, description = "Evaluate ticket sla", body = telcore_db::TicketSlaEvaluation)
     )
 )]
 pub(crate) async fn evaluate_ticket_sla_handler(
@@ -312,7 +312,7 @@ pub(crate) async fn evaluate_ticket_sla_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "List ticket comments")
+        (status = 200, description = "List ticket comments", body = Vec<telcore_db::TicketCommentRecord>)
     )
 )]
 pub(crate) async fn list_ticket_comments_handler(
@@ -339,7 +339,7 @@ pub(crate) async fn list_ticket_comments_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Add ticket comment")
+        (status = 200, description = "Add ticket comment", body = telcore_db::TicketCommentRecord)
     )
 )]
 pub(crate) async fn add_ticket_comment_handler(
@@ -372,7 +372,7 @@ pub(crate) async fn add_ticket_comment_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "List ticket attachments")
+        (status = 200, description = "List ticket attachments", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_ticket_attachments_handler(
@@ -397,7 +397,7 @@ pub(crate) async fn list_ticket_attachments_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Add ticket attachment")
+        (status = 200, description = "Add ticket attachment", body = serde_json::Value)
     )
 )]
 pub(crate) async fn add_ticket_attachment_handler(

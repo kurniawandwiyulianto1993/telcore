@@ -329,36 +329,39 @@ impl Modify for SecurityAddon {
             crate::openapi_schemas::IpamAllocationSchema,
             crate::openapi_schemas::ProvisioningJobSchema,
             crate::openapi_schemas::GenericRecordSchema,
-            crate::openapi_schemas::ArReconciliationSummarySchema,
-            crate::openapi_schemas::ArAgingRowSchema,
-            crate::openapi_schemas::ArAgingReportSchema,
-            crate::openapi_schemas::JournalRowSchema,
-            crate::openapi_schemas::AuditLogRowSchema,
-            crate::openapi_schemas::OutboxDlqRowSchema,
-            crate::openapi_schemas::InvoiceRecordSchema,
-            crate::openapi_schemas::BillingRunResultSchema,
-            crate::openapi_schemas::CoaRowSchema,
-            crate::openapi_schemas::ManualPaymentRecordSchema,
-            crate::openapi_schemas::VerifyPaymentResponseSchema,
-            crate::openapi_schemas::OntOpticalSnapshotSchema,
-            crate::openapi_schemas::PppoeSessionDiagnosticsSchema,
-            crate::openapi_schemas::TrafficSampleSchema,
-            crate::openapi_schemas::OltProvisionLogSchema,
-            crate::openapi_schemas::SubscriptionDiagnosticsReportSchema,
-            crate::openapi_schemas::PayrollRecapSummarySchema,
-            crate::openapi_schemas::EmployeePayrollRecapRowSchema,
-            crate::openapi_schemas::FinancialStatementsSnapshotSchema,
-            crate::openapi_schemas::OdpCoverageCandidateSchema,
-            crate::openapi_schemas::CrmLeadRecordSchema,
-            crate::openapi_schemas::WarehouseRecordSchema,
-            crate::openapi_schemas::StockBalanceRecordSchema,
-            crate::openapi_schemas::SerializedDeviceRecordSchema,
-            crate::openapi_schemas::PurchaseRequestRecordSchema,
-            crate::openapi_schemas::PurchaseOrderRecordSchema,
-            crate::openapi_schemas::TicketRecordSchema,
-            crate::openapi_schemas::TicketCommentRecordSchema,
-            crate::openapi_schemas::SlaClockSnapshotSchema,
-            crate::openapi_schemas::TicketSlaEvaluationSchema,
+            telcore_core::AgingBucket,
+            telcore_core::JournalExportRow,
+            telcore_core::ArAgingRow,
+            telcore_core::FinancialStatements,
+            telcore_core::PayrollRecapSummary,
+            telcore_core::SlaEscalationLevel,
+            telcore_core::SlaClockSnapshot,
+            telcore_db::audit::AuditLogRecord,
+            telcore_db::outbox::OutboxEventRecord,
+            telcore_db::branches::BranchRecord,
+            telcore_db::accounting::ChartOfAccountRecord,
+            telcore_db::accounting::ArAgingReport,
+            telcore_db::accounting::ArReconciliationSummary,
+            telcore_db::billing::InvoiceRecord,
+            telcore_db::catalog::ServicePackageRecord,
+            telcore_db::payments::PaymentRecord,
+            telcore_db::payments::PaymentReconciliationResult,
+            telcore_db::hr::EmployeePayrollRecapRow,
+            telcore_db::olt::OltProvisionLogRecord,
+            telcore_db::olt::OntOpticalSnapshotRecord,
+            telcore_db::olt::ServiceTrafficSampleRecord,
+            telcore_db::olt::PppoeSessionDiagnostics,
+            telcore_db::olt::SubscriptionDiagnosticsReport,
+            telcore_db::OdpCoverageCandidate,
+            telcore_db::CrmLeadRecord,
+            telcore_db::WarehouseRecord,
+            telcore_db::StockBalanceRecord,
+            telcore_db::SerializedDeviceRecord,
+            telcore_db::PurchaseRequestRecord,
+            telcore_db::PurchaseOrderRecord,
+            telcore_db::TicketRecord,
+            telcore_db::TicketCommentRecord,
+            telcore_db::TicketSlaEvaluation,
         )
     ),
     tags(
@@ -521,13 +524,22 @@ mod tests {
         let mut missing = Vec::new();
         let mut checked = 0usize;
 
-        for entry in std::fs::read_dir(&src_dir).expect("read api-server/src") {
-            let path = entry.expect("dir entry").path();
-            if path.extension().and_then(|s| s.to_str()) != Some("rs")
-                || path.file_name().and_then(|s| s.to_str()) == Some("openapi.rs")
-            {
-                continue;
+        fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("read source dir") {
+                let path = entry.expect("dir entry").path();
+                if path.is_dir() {
+                    collect_rs_files(&path, out);
+                } else if path.extension().and_then(|s| s.to_str()) == Some("rs")
+                    && path.file_name().and_then(|s| s.to_str()) != Some("openapi.rs")
+                {
+                    out.push(path);
+                }
             }
+        }
+
+        let mut rs_files = Vec::new();
+        collect_rs_files(&src_dir, &mut rs_files);
+        for path in rs_files {
             let content = std::fs::read_to_string(&path).expect("read source file");
             let mut search_from = 0usize;
             while let Some(rel) = content[search_from..].find(".route(") {

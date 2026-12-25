@@ -130,7 +130,7 @@ pub(crate) struct ImportBankStatementPayload {
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create quotation")
+        (status = 200, description = "Create quotation", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_quotation_handler(
@@ -220,7 +220,7 @@ pub(crate) async fn get_quotation_pdf_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Convert quotation")
+        (status = 200, description = "Convert quotation", body = serde_json::Value)
     )
 )]
 pub(crate) async fn convert_quotation_handler(
@@ -276,7 +276,7 @@ pub(crate) async fn convert_quotation_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create partner")
+        (status = 200, description = "Create partner", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_partner_handler(
@@ -311,7 +311,7 @@ pub(crate) async fn create_partner_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Accrue partner commission")
+        (status = 200, description = "Accrue partner commission", body = serde_json::Value)
     )
 )]
 pub(crate) async fn accrue_partner_commission_handler(
@@ -344,7 +344,7 @@ pub(crate) async fn accrue_partner_commission_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Customer churn risk")
+        (status = 200, description = "Customer churn risk", body = serde_json::Value)
     )
 )]
 pub(crate) async fn customer_churn_risk_handler(
@@ -368,7 +368,7 @@ pub(crate) async fn customer_churn_risk_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert fx rate")
+        (status = 200, description = "Upsert fx rate", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_fx_rate_handler(
@@ -402,7 +402,7 @@ pub(crate) async fn upsert_fx_rate_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Convert fx")
+        (status = 200, description = "Convert fx", body = serde_json::Value)
     )
 )]
 pub(crate) async fn convert_fx_handler(
@@ -433,7 +433,7 @@ pub(crate) async fn convert_fx_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create billing group")
+        (status = 200, description = "Create billing group", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_billing_group_handler(
@@ -469,7 +469,7 @@ pub(crate) async fn create_billing_group_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Split billing group")
+        (status = 200, description = "Split billing group", body = serde_json::Value)
     )
 )]
 pub(crate) async fn split_billing_group_handler(
@@ -494,7 +494,7 @@ pub(crate) async fn split_billing_group_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create promo")
+        (status = 200, description = "Create promo", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_promo_handler(
@@ -531,7 +531,7 @@ pub(crate) async fn create_promo_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Assign promo")
+        (status = 200, description = "Assign promo", body = serde_json::Value)
     )
 )]
 pub(crate) async fn assign_promo_handler(
@@ -561,7 +561,7 @@ pub(crate) async fn assign_promo_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Apply promo cycle")
+        (status = 200, description = "Apply promo cycle", body = serde_json::Value)
     )
 )]
 pub(crate) async fn apply_promo_cycle_handler(
@@ -587,7 +587,7 @@ pub(crate) async fn apply_promo_cycle_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create autodebit mandate")
+        (status = 200, description = "Create autodebit mandate", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_autodebit_mandate_handler(
@@ -621,7 +621,7 @@ pub(crate) async fn create_autodebit_mandate_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Import bank statement")
+        (status = 200, description = "Import bank statement", body = serde_json::Value)
     )
 )]
 pub(crate) async fn import_bank_statement_handler(
@@ -655,7 +655,7 @@ pub(crate) async fn import_bank_statement_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Confirm bank statement line")
+        (status = 200, description = "Confirm bank statement line", body = serde_json::Value)
     )
 )]
 pub(crate) async fn confirm_bank_statement_line_handler(

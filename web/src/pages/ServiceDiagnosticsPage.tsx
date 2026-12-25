@@ -3,12 +3,11 @@ import { useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-export type OntOpticalSnapshot = components['schemas']['OntOpticalSnapshotSchema'];
-export type PppoeSessionDiagnostics = components['schemas']['PppoeSessionDiagnosticsSchema'];
-export type TrafficSample = components['schemas']['TrafficSampleSchema'];
-export type OltProvisionLog = components['schemas']['OltProvisionLogSchema'];
-export type SubscriptionDiagnosticsReport =
-  components['schemas']['SubscriptionDiagnosticsReportSchema'];
+export type OntOpticalSnapshot = components['schemas']['OntOpticalSnapshotRecord'];
+export type PppoeSessionDiagnostics = components['schemas']['PppoeSessionDiagnostics'];
+export type TrafficSample = components['schemas']['ServiceTrafficSampleRecord'];
+export type OltProvisionLog = components['schemas']['OltProvisionLogRecord'];
+export type SubscriptionDiagnosticsReport = components['schemas']['SubscriptionDiagnosticsReport'];
 
 function formatUptime(seconds: number): string {
   const h = Math.floor(seconds / 3600);

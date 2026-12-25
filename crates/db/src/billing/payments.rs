@@ -25,7 +25,7 @@ pub struct InvoicePaymentChannelRecord {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PaymentRecord {
     pub id: Uuid,
     pub invoice_id: Uuid,
@@ -62,7 +62,7 @@ pub struct CustomerDepositLedgerRecord {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PaymentReconciliationResult {
     pub payment: PaymentRecord,
     pub invoice_status: String,

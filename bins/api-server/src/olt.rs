@@ -76,7 +76,7 @@ pub(crate) struct RecordTrafficSampleRequest {
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Discover unconfigured ONTs")
+        (status = 200, description = "Discover unconfigured ONTs", body = serde_json::Value)
     )
 )]
 pub(crate) async fn discover_unconfigured_onts_handler(
@@ -127,7 +127,7 @@ pub(crate) async fn discover_unconfigured_onts_handler(
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List unconfigured ONTs")
+        (status = 200, description = "List unconfigured ONTs", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_unconfigured_onts_handler(
@@ -157,7 +157,7 @@ pub(crate) async fn list_unconfigured_onts_handler(
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Auto-provision ONT on OLT")
+        (status = 200, description = "Auto-provision ONT on OLT", body = serde_json::Value)
     )
 )]
 pub(crate) async fn auto_provision_ont_handler(
@@ -231,7 +231,7 @@ pub(crate) async fn auto_provision_ont_handler(
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List OLT provisioning logs")
+        (status = 200, description = "List OLT provisioning logs", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_olt_provisioning_logs_handler(
@@ -255,7 +255,7 @@ pub(crate) async fn list_olt_provisioning_logs_handler(
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Record optical RX/TX telemetry")
+        (status = 200, description = "Record optical RX/TX telemetry", body = serde_json::Value)
     )
 )]
 pub(crate) async fn record_optical_telemetry_handler(
@@ -289,7 +289,7 @@ pub(crate) async fn record_optical_telemetry_handler(
     tag = "OLT & Diagnostics",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Record subscriber traffic sample")
+        (status = 200, description = "Record subscriber traffic sample", body = serde_json::Value)
     )
 )]
 pub(crate) async fn record_traffic_sample_handler(
@@ -323,7 +323,7 @@ pub(crate) async fn record_traffic_sample_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),
     responses(
-        (status = 200, description = "Get subscription optical & session diagnostics")
+        (status = 200, description = "Get subscription optical & session diagnostics", body = telcore_db::olt::SubscriptionDiagnosticsReport)
     )
 )]
 pub(crate) async fn get_subscription_diagnostics_handler(

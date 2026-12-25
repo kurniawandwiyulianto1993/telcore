@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-type PackageRecord = components['schemas']['ServicePackageRecordSchema'];
+type PackageRecord = components['schemas']['ServicePackageRecord'];
 
 export function CatalogPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

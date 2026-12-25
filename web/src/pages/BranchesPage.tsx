@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-type BranchRecord = components['schemas']['BranchSummarySchema'];
+type BranchRecord = components['schemas']['BranchRecord'];
 
 export function BranchesPage(): React.ReactElement {
   const { client, profile, hasPermission } = useAuth();

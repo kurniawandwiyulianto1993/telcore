@@ -89,7 +89,7 @@ pub(crate) struct OidcCallbackRequest {
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Enroll totp")
+        (status = 200, description = "Enroll totp", body = serde_json::Value)
     )
 )]
 pub(crate) async fn enroll_totp_handler(
@@ -145,7 +145,7 @@ pub(crate) async fn enroll_totp_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Confirm totp")
+        (status = 200, description = "Confirm totp", body = serde_json::Value)
     )
 )]
 pub(crate) async fn confirm_totp_handler(
@@ -199,7 +199,7 @@ pub(crate) async fn confirm_totp_handler(
     tag = "Auth",
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Verify mfa")
+        (status = 200, description = "Verify mfa", body = serde_json::Value)
     )
 )]
 pub(crate) async fn verify_mfa_handler(
@@ -336,7 +336,7 @@ pub(crate) async fn verify_mfa_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Disable totp")
+        (status = 200, description = "Disable totp", body = serde_json::Value)
     )
 )]
 pub(crate) async fn disable_totp_handler(
@@ -416,7 +416,7 @@ pub(crate) async fn disable_totp_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create oidc provider")
+        (status = 200, description = "Create oidc provider", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_oidc_provider_handler(
@@ -478,7 +478,7 @@ pub(crate) async fn create_oidc_provider_handler(
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List oidc providers")
+        (status = 200, description = "List oidc providers", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -> Response {
@@ -500,7 +500,7 @@ pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create oidc mapping")
+        (status = 200, description = "Create oidc mapping", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_oidc_mapping_handler(
@@ -562,7 +562,7 @@ pub(crate) async fn create_oidc_mapping_handler(
     tag = "Auth",
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Oidc callback")
+        (status = 200, description = "Oidc callback", body = serde_json::Value)
     )
 )]
 pub(crate) async fn oidc_callback_handler(

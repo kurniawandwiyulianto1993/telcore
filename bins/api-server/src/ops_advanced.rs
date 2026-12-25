@@ -114,7 +114,7 @@ pub(crate) struct CsatAnalyticsQuery {
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create carrier service")
+        (status = 200, description = "Create carrier service", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_carrier_service_handler(
@@ -179,7 +179,7 @@ pub(crate) async fn create_carrier_service_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Upsert technician profile")
+        (status = 200, description = "Upsert technician profile", body = serde_json::Value)
     )
 )]
 pub(crate) async fn upsert_technician_profile_handler(
@@ -217,7 +217,7 @@ pub(crate) async fn upsert_technician_profile_handler(
     tag = "Operations",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Recommend auto dispatch")
+        (status = 200, description = "Recommend auto dispatch", body = serde_json::Value)
     )
 )]
 pub(crate) async fn recommend_auto_dispatch_handler(
@@ -241,7 +241,7 @@ pub(crate) async fn recommend_auto_dispatch_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create kb article")
+        (status = 200, description = "Create kb article", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_kb_article_handler(
@@ -277,7 +277,7 @@ pub(crate) async fn create_kb_article_handler(
     tag = "Operations",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Suggest kb")
+        (status = 200, description = "Suggest kb", body = serde_json::Value)
     )
 )]
 pub(crate) async fn suggest_kb_handler(
@@ -301,7 +301,7 @@ pub(crate) async fn suggest_kb_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Offline wo sync")
+        (status = 200, description = "Offline wo sync", body = serde_json::Value)
     )
 )]
 pub(crate) async fn offline_wo_sync_handler(
@@ -341,7 +341,7 @@ pub(crate) async fn offline_wo_sync_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Submit csat nps")
+        (status = 200, description = "Submit csat nps", body = serde_json::Value)
     )
 )]
 pub(crate) async fn submit_csat_nps_handler(
@@ -377,7 +377,7 @@ pub(crate) async fn submit_csat_nps_handler(
     tag = "Operations",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Csat nps analytics")
+        (status = 200, description = "Csat nps analytics", body = serde_json::Value)
     )
 )]
 pub(crate) async fn csat_nps_analytics_handler(

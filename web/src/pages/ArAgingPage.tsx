@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-type ArReconciliationSummary = components['schemas']['ArReconciliationSummarySchema'];
-type ArAgingReport = components['schemas']['ArAgingReportSchema'];
-type JournalRow = components['schemas']['JournalRowSchema'];
+type ArReconciliationSummary = components['schemas']['ArReconciliationSummary'];
+type ArAgingReport = components['schemas']['ArAgingReport'];
+type JournalRow = components['schemas']['JournalExportRow'];
 
 export function ArAgingPage(): React.ReactElement {
   const { client } = useAuth();

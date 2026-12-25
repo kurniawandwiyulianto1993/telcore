@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-type CoaRow = components['schemas']['CoaRowSchema'];
+type CoaRow = components['schemas']['ChartOfAccountRecord'];
 
 export function ExportsPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();
@@ -105,7 +105,7 @@ export function ExportsPage(): React.ReactElement {
               <tr key={row.code}>
                 <td>{row.code}</td>
                 <td>{row.name}</td>
-                <td>{row.account_type}</td>
+                <td>{row.category}</td>
               </tr>
             ))}
           </tbody>

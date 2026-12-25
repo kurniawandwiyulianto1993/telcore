@@ -42,7 +42,7 @@ pub struct ExecuteOltProvisionInput {
     pub initial_optical_raw: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OltProvisionLogRecord {
     pub id: Uuid,
     pub olt_device_id: Uuid,
@@ -66,7 +66,7 @@ pub struct OltProvisionLogRecord {
     pub executed_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OntOpticalSnapshotRecord {
     pub id: Uuid,
     pub subscription_id: Uuid,
@@ -81,7 +81,7 @@ pub struct OntOpticalSnapshotRecord {
     pub sampled_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServiceTrafficSampleRecord {
     pub id: Uuid,
     pub subscription_id: Uuid,
@@ -90,7 +90,7 @@ pub struct ServiceTrafficSampleRecord {
     pub sampled_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PppoeSessionDiagnostics {
     pub username: Option<String>,
     pub access_method: Option<String>,
@@ -103,7 +103,7 @@ pub struct PppoeSessionDiagnostics {
     pub output_octets: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SubscriptionDiagnosticsReport {
     pub subscription_id: Uuid,
     pub subscription_status: String,

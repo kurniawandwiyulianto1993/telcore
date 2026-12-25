@@ -66,9 +66,19 @@
         ],
         "type": "object"
       },
-      "ArAgingReportSchema": {
+      "AgingBucket": {
+        "enum": [
+          "days0_to30",
+          "days31_to60",
+          "days61_to90",
+          "over90_days"
+        ],
+        "type": "string"
+      },
+      "ArAgingReport": {
         "properties": {
           "as_of_date": {
+            "format": "date",
             "type": "string"
           },
           "bucket_0_30_total": {
@@ -88,7 +98,7 @@
           },
           "rows": {
             "items": {
-              "$ref": "#/components/schemas/ArAgingRowSchema"
+              "$ref": "#/components/schemas/ArAgingRow"
             },
             "type": "array"
           }
@@ -104,18 +114,32 @@
         ],
         "type": "object"
       },
-      "ArAgingRowSchema": {
+      "ArAgingRow": {
         "properties": {
           "branch_code": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "bucket": {
-            "type": "string"
+            "$ref": "#/components/schemas/AgingBucket"
           },
           "currency": {
             "type": "string"
           },
           "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
             "type": "string"
           },
           "customer_name": {
@@ -129,9 +153,11 @@
             "type": "integer"
           },
           "due_date": {
+            "format": "date",
             "type": "string"
           },
           "invoice_id": {
+            "format": "uuid",
             "type": "string"
           },
           "invoice_number": {
@@ -139,15 +165,22 @@
           },
           "outstanding_amount": {
             "type": "string"
+          },
+          "sales_user_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "invoice_id",
           "invoice_number",
+          "customer_id",
           "customer_code",
           "customer_name",
           "customer_segment",
-          "branch_code",
           "due_date",
           "days_overdue",
           "bucket",
@@ -156,7 +189,7 @@
         ],
         "type": "object"
       },
-      "ArReconciliationSummarySchema": {
+      "ArReconciliationSummary": {
         "properties": {
           "discrepancy": {
             "type": "string"
@@ -199,33 +232,63 @@
         ],
         "type": "object"
       },
-      "AuditLogRowSchema": {
+      "AuditLogRecord": {
         "properties": {
           "action": {
             "type": "string"
           },
+          "actor_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "after_payload": {},
+          "before_payload": {},
+          "branch_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
-            "type": "string"
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "entity_type": {
+            "format": "date-time",
             "type": "string"
           },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
-          "trace_id": {
+          "ip_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "resource_type": {
             "type": "string"
           }
         },
         "required": [
           "id",
           "action",
-          "entity_type",
-          "entity_id",
-          "trace_id",
+          "resource_type",
+          "resource_id",
+          "request_id",
           "created_at"
         ],
         "type": "object"
@@ -352,36 +415,6 @@
         ],
         "type": "object"
       },
-      "BillingRunResultSchema": {
-        "properties": {
-          "billing_run_id": {
-            "type": "string"
-          },
-          "created_count": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "eligible_count": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "run_date": {
-            "type": "string"
-          },
-          "skipped_duplicate_count": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "billing_run_id",
-          "run_date",
-          "eligible_count",
-          "created_count",
-          "skipped_duplicate_count"
-        ],
-        "type": "object"
-      },
       "BranchKpiBreakdownSchema": {
         "properties": {
           "active_customers": {
@@ -455,6 +488,52 @@
         ],
         "type": "object"
       },
+      "BranchRecord": {
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "BranchSummarySchema": {
         "properties": {
           "address": {
@@ -498,22 +577,30 @@
         ],
         "type": "object"
       },
-      "CoaRowSchema": {
+      "ChartOfAccountRecord": {
         "properties": {
-          "account_type": {
+          "category": {
             "type": "string"
           },
           "code": {
             "type": "string"
           },
+          "is_active": {
+            "type": "boolean"
+          },
           "name": {
+            "type": "string"
+          },
+          "normal_side": {
             "type": "string"
           }
         },
         "required": [
           "code",
           "name",
-          "account_type"
+          "category",
+          "normal_side",
+          "is_active"
         ],
         "type": "object"
       },
@@ -1154,9 +1241,17 @@
         ],
         "type": "object"
       },
-      "CrmLeadRecordSchema": {
+      "CrmLeadRecord": {
         "properties": {
+          "assigned_sales_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "branch_id": {
+            "format": "uuid",
             "type": "string"
           },
           "channel": {
@@ -1169,13 +1264,32 @@
             ]
           },
           "converted_customer_id": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
             ]
           },
+          "converted_subscription_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "customer_type": {
             "type": "string"
+          },
+          "desired_package_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "email": {
             "type": [
@@ -1184,9 +1298,9 @@
             ]
           },
           "estimated_cable_meters": {
-            "format": "double",
+            "format": "int32",
             "type": [
-              "number",
+              "integer",
               "null"
             ]
           },
@@ -1194,15 +1308,41 @@
             "type": "string"
           },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "installation_address": {
             "type": "string"
           },
+          "latitude": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "lead_code": {
             "type": "string"
           },
+          "longitude": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lost_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "nearest_odp_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
             "type": [
               "string",
               "null"
@@ -1212,6 +1352,10 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -1224,7 +1368,9 @@
           "installation_address",
           "branch_id",
           "channel",
-          "status"
+          "status",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -1327,7 +1473,7 @@
         ],
         "type": "object"
       },
-      "EmployeePayrollRecapRowSchema": {
+      "EmployeePayrollRecapRow": {
         "properties": {
           "days_present": {
             "format": "int64",
@@ -1340,13 +1486,14 @@
             "type": "string"
           },
           "employee_id": {
+            "format": "uuid",
             "type": "string"
           },
           "full_name": {
             "type": "string"
           },
           "payroll": {
-            "$ref": "#/components/schemas/PayrollRecapSummarySchema"
+            "$ref": "#/components/schemas/PayrollRecapSummary"
           },
           "total_overtime_hours": {
             "type": "string"
@@ -1503,51 +1650,47 @@
         ],
         "type": "object"
       },
-      "FinancialStatementsSnapshotSchema": {
+      "FinancialStatements": {
         "properties": {
-          "net_income": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "balance_sheet_balanced": {
+            "type": "boolean"
           },
-          "period": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "net_cash_flow": {
+            "type": "string"
+          },
+          "net_income": {
+            "type": "string"
           },
           "total_assets": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "total_equity": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
+          },
+          "total_equity_before_income": {
+            "type": "string"
           },
           "total_expenses": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "total_liabilities": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "total_revenue": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           }
         },
+        "required": [
+          "total_assets",
+          "total_liabilities",
+          "total_equity_before_income",
+          "net_income",
+          "total_equity",
+          "balance_sheet_balanced",
+          "total_revenue",
+          "total_expenses",
+          "net_cash_flow"
+        ],
         "type": "object"
       },
       "ForceLogoutResponse": {
@@ -1650,50 +1793,140 @@
         ],
         "type": "object"
       },
-      "InvoiceRecordSchema": {
+      "InvoiceRecord": {
         "properties": {
+          "billable_days": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "billing_cycle_type": {
+            "type": "string"
+          },
+          "billing_model": {
+            "type": "string"
+          },
+          "billing_run_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "currency": {
             "type": "string"
           },
           "customer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cycle_days": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deposit_applied_amount": {
+            "type": "string"
+          },
+          "discount_amount": {
             "type": "string"
           },
           "due_date": {
+            "format": "date",
             "type": "string"
           },
           "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "idempotency_key": {
             "type": "string"
           },
           "invoice_number": {
             "type": "string"
           },
+          "is_prorated": {
+            "type": "boolean"
+          },
           "issue_date": {
+            "format": "date",
             "type": "string"
           },
           "paid_amount": {
+            "type": "string"
+          },
+          "pdf_generated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pdf_storage_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "period_end": {
+            "format": "date",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
             "type": "string"
           },
           "status": {
             "type": "string"
           },
           "subscription_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "subtotal_amount": {
             "type": "string"
           },
           "total_amount": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
             "type": "string"
           }
         },
         "required": [
           "id",
           "invoice_number",
-          "customer_id",
           "subscription_id",
+          "customer_id",
+          "idempotency_key",
+          "billing_model",
+          "billing_cycle_type",
+          "period_start",
+          "period_end",
           "issue_date",
           "due_date",
+          "currency",
+          "subtotal_amount",
+          "discount_amount",
           "total_amount",
           "paid_amount",
+          "deposit_applied_amount",
           "status",
-          "currency"
+          "is_prorated",
+          "billable_days",
+          "cycle_days",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -1772,7 +2005,7 @@
         ],
         "type": "object"
       },
-      "JournalRowSchema": {
+      "JournalExportRow": {
         "properties": {
           "account_code": {
             "type": "string"
@@ -1790,6 +2023,7 @@
             "type": "string"
           },
           "entry_date": {
+            "format": "date",
             "type": "string"
           },
           "entry_number": {
@@ -1827,43 +2061,6 @@
         "required": [
           "identifier",
           "password"
-        ],
-        "type": "object"
-      },
-      "ManualPaymentRecordSchema": {
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "bank_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "proof_storage_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "amount",
-          "status"
         ],
         "type": "object"
       },
@@ -2042,16 +2239,31 @@
         ],
         "type": "object"
       },
-      "OdpCoverageCandidateSchema": {
+      "OdpCoverageCandidate": {
         "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "available_ports": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           },
           "code": {
             "type": "string"
           },
           "estimated_cable_meters": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
             "format": "double",
             "type": "number"
           },
@@ -2059,6 +2271,7 @@
             "type": "string"
           },
           "odp_id": {
+            "format": "uuid",
             "type": "string"
           },
           "port_capacity": {
@@ -2073,7 +2286,7 @@
             "type": "number"
           },
           "used_ports": {
-            "format": "int32",
+            "format": "int64",
             "type": "integer"
           }
         },
@@ -2082,6 +2295,8 @@
           "code",
           "name",
           "splitter_ratio",
+          "latitude",
+          "longitude",
           "port_capacity",
           "used_ports",
           "available_ports",
@@ -2090,12 +2305,39 @@
         ],
         "type": "object"
       },
-      "OltProvisionLogSchema": {
+      "OltProvisionLogRecord": {
         "properties": {
+          "command_payload": {},
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "executed_at": {
+            "format": "date-time",
             "type": "string"
           },
+          "executed_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gem_port_id": {
+            "format": "int32",
+            "type": "integer"
+          },
           "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "line_profile": {
+            "type": "string"
+          },
+          "olt_device_id": {
+            "format": "uuid",
             "type": "string"
           },
           "onu_id": {
@@ -2113,8 +2355,19 @@
             "format": "int32",
             "type": "integer"
           },
+          "service_profile": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
+          },
+          "subscription_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tcont_id": {
+            "format": "int32",
+            "type": "integer"
           },
           "vendor": {
             "type": "string"
@@ -2128,27 +2381,46 @@
           "vlan_id": {
             "format": "int32",
             "type": "integer"
+          },
+          "work_order_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
+          "olt_device_id",
+          "subscription_id",
           "vendor",
           "pon_slot",
           "pon_port",
           "onu_id",
           "onu_serial",
           "vlan_id",
+          "tcont_id",
+          "gem_port_id",
+          "line_profile",
+          "service_profile",
+          "command_payload",
           "status",
           "executed_at"
         ],
         "type": "object"
       },
-      "OntOpticalSnapshotSchema": {
+      "OntOpticalSnapshotRecord": {
         "properties": {
           "health": {
             "type": "string"
           },
           "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "olt_device_id": {
+            "format": "uuid",
             "type": "string"
           },
           "onu_serial": {
@@ -2164,6 +2436,11 @@
             ]
           },
           "sampled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "subscription_id": {
+            "format": "uuid",
             "type": "string"
           },
           "temperature_c": {
@@ -2187,6 +2464,8 @@
         },
         "required": [
           "id",
+          "subscription_id",
+          "olt_device_id",
           "onu_serial",
           "oper_status",
           "health",
@@ -2194,15 +2473,34 @@
         ],
         "type": "object"
       },
-      "OutboxDlqRowSchema": {
+      "OutboxEventRecord": {
         "properties": {
           "aggregate_id": {
             "type": "string"
+          },
+          "aggregate_type": {
+            "type": "string"
+          },
+          "attempt_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dlq_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "event_type": {
             "type": "string"
           },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "last_error": {
@@ -2211,16 +2509,175 @@
               "null"
             ]
           },
-          "retry_count": {
+          "max_attempts": {
             "format": "int32",
             "type": "integer"
+          },
+          "next_attempt_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "payload": {},
+          "published_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "event_type",
+          "aggregate_type",
           "aggregate_id",
-          "retry_count"
+          "event_type",
+          "subject",
+          "trace_id",
+          "payload",
+          "status",
+          "attempt_count",
+          "max_attempts",
+          "next_attempt_at",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "PaymentReconciliationResult": {
+        "properties": {
+          "deposit_balance_after": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "invoice_paid_amount": {
+            "type": "string"
+          },
+          "invoice_status": {
+            "type": "string"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentRecord"
+          }
+        },
+        "required": [
+          "payment",
+          "invoice_status",
+          "invoice_paid_amount",
+          "deposit_balance_after",
+          "duplicate"
+        ],
+        "type": "object"
+      },
+      "PaymentRecord": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "applied_amount": {
+            "type": "string"
+          },
+          "bank_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "external_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "overpayment_amount": {
+            "type": "string"
+          },
+          "proof_storage_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "verification_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "invoice_id",
+          "customer_id",
+          "channel",
+          "amount",
+          "applied_amount",
+          "overpayment_amount",
+          "currency",
+          "status",
+          "idempotency_key",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -2258,34 +2715,26 @@
         ],
         "type": "object"
       },
-      "PayrollRecapSummarySchema": {
+      "PayrollRecapSummary": {
         "properties": {
-          "allowance_total": {
-            "type": "string"
-          },
           "base_salary": {
             "type": "string"
           },
           "gross_pay": {
             "type": "string"
           },
-          "net_pay": {
+          "installation_incentive": {
             "type": "string"
           },
           "overtime_pay": {
-            "type": "string"
-          },
-          "psb_commission": {
             "type": "string"
           }
         },
         "required": [
           "base_salary",
-          "allowance_total",
           "overtime_pay",
-          "psb_commission",
-          "gross_pay",
-          "net_pay"
+          "installation_incentive",
+          "gross_pay"
         ],
         "type": "object"
       },
@@ -2652,7 +3101,7 @@
         ],
         "type": "object"
       },
-      "PppoeSessionDiagnosticsSchema": {
+      "PppoeSessionDiagnostics": {
         "properties": {
           "access_method": {
             "type": [
@@ -2850,10 +3299,32 @@
         ],
         "type": "object"
       },
-      "PurchaseOrderRecordSchema": {
+      "PurchaseOrderRecord": {
         "properties": {
-          "id": {
+          "created_at": {
+            "format": "date-time",
             "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issued_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ordered_qty": {
             "type": "string"
@@ -2862,6 +3333,7 @@
             "type": "string"
           },
           "purchase_request_id": {
+            "format": "uuid",
             "type": "string"
           },
           "received_qty": {
@@ -2870,7 +3342,15 @@
           "status": {
             "type": "string"
           },
+          "target_warehouse_id": {
+            "format": "uuid",
+            "type": "string"
+          },
           "unit_cost": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
             "type": "string"
           },
           "vendor_name": {
@@ -2882,26 +3362,76 @@
           "po_number",
           "purchase_request_id",
           "vendor_name",
+          "target_warehouse_id",
+          "item_id",
           "ordered_qty",
           "received_qty",
           "unit_cost",
-          "status"
+          "status",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
-      "PurchaseRequestRecordSchema": {
+      "PurchaseRequestRecord": {
         "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "estimated_unit_cost": {
             "type": "string"
           },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "item_id": {
+            "format": "uuid",
             "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "pr_number": {
             "type": "string"
+          },
+          "rejection_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "requested_qty": {
             "type": "string"
@@ -2910,6 +3440,11 @@
             "type": "string"
           },
           "target_warehouse_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -2920,7 +3455,9 @@
           "item_id",
           "requested_qty",
           "estimated_unit_cost",
-          "status"
+          "status",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -3081,21 +3618,41 @@
         ],
         "type": "object"
       },
-      "SerializedDeviceRecordSchema": {
+      "SerializedDeviceRecord": {
         "properties": {
+          "assigned_technician_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "current_warehouse_id": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
             ]
           },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "item_id": {
+            "format": "uuid",
             "type": "string"
           },
           "mac_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
             "type": [
               "string",
               "null"
@@ -3110,7 +3667,18 @@
           "status": {
             "type": "string"
           },
+          "subscription_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "unit_cost": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -3120,7 +3688,86 @@
           "serial_number",
           "status",
           "ownership",
-          "unit_cost"
+          "unit_cost",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ServicePackageRecord": {
+        "properties": {
+          "burst_ratio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "download_mbps": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fup_gb": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "mrc_amount": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "otc_amount": {
+            "type": "string"
+          },
+          "radius_profile": {
+            "type": "string"
+          },
+          "sla_tier": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "upload_mbps": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "download_mbps",
+          "upload_mbps",
+          "currency",
+          "otc_amount",
+          "mrc_amount",
+          "sla_tier",
+          "radius_profile",
+          "is_active",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -3198,16 +3845,52 @@
         ],
         "type": "object"
       },
-      "SlaClockSnapshotSchema": {
+      "ServiceTrafficSampleRecord": {
         "properties": {
-          "breached": {
-            "type": "boolean"
+          "id": {
+            "format": "uuid",
+            "type": "string"
           },
+          "rx_mbps": {
+            "type": "string"
+          },
+          "sampled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "subscription_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tx_mbps": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subscription_id",
+          "rx_mbps",
+          "tx_mbps",
+          "sampled_at"
+        ],
+        "type": "object"
+      },
+      "SlaClockSnapshot": {
+        "properties": {
           "elapsed_minutes": {
             "format": "int64",
             "type": "integer"
           },
-          "percent_used": {
+          "escalation_level": {
+            "$ref": "#/components/schemas/SlaEscalationLevel"
+          },
+          "is_breached": {
+            "type": "boolean"
+          },
+          "is_paused": {
+            "type": "boolean"
+          },
+          "percent_consumed": {
             "type": "string"
           },
           "target_minutes": {
@@ -3216,16 +3899,28 @@
           }
         },
         "required": [
-          "target_minutes",
           "elapsed_minutes",
-          "percent_used",
-          "breached"
+          "target_minutes",
+          "percent_consumed",
+          "is_paused",
+          "is_breached",
+          "escalation_level"
         ],
         "type": "object"
       },
-      "StockBalanceRecordSchema": {
+      "SlaEscalationLevel": {
+        "enum": [
+          "none",
+          "warning75",
+          "critical90",
+          "breached"
+        ],
+        "type": "string"
+      },
+      "StockBalanceRecord": {
         "properties": {
           "item_id": {
+            "format": "uuid",
             "type": "string"
           },
           "item_name": {
@@ -3240,10 +3935,15 @@
           "uom": {
             "type": "string"
           },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "warehouse_code": {
             "type": "string"
           },
           "warehouse_id": {
+            "format": "uuid",
             "type": "string"
           },
           "warehouse_kind": {
@@ -3258,7 +3958,8 @@
           "sku",
           "item_name",
           "uom",
-          "quantity_on_hand"
+          "quantity_on_hand",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -3303,9 +4004,10 @@
         ],
         "type": "object"
       },
-      "SubscriptionDiagnosticsReportSchema": {
+      "SubscriptionDiagnosticsReport": {
         "properties": {
           "branch_id": {
+            "format": "uuid",
             "type": "string"
           },
           "customer_name": {
@@ -3318,6 +4020,7 @@
             ]
           },
           "olt_device_id": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -3341,7 +4044,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/OntOpticalSnapshotSchema"
+                "$ref": "#/components/schemas/OntOpticalSnapshotRecord"
               }
             ]
           },
@@ -3349,15 +4052,16 @@
             "type": "string"
           },
           "pppoe_session": {
-            "$ref": "#/components/schemas/PppoeSessionDiagnosticsSchema"
+            "$ref": "#/components/schemas/PppoeSessionDiagnostics"
           },
           "recent_provisioning_logs": {
             "items": {
-              "$ref": "#/components/schemas/OltProvisionLogSchema"
+              "$ref": "#/components/schemas/OltProvisionLogRecord"
             },
             "type": "array"
           },
           "subscription_id": {
+            "format": "uuid",
             "type": "string"
           },
           "subscription_status": {
@@ -3365,7 +4069,7 @@
           },
           "traffic_samples": {
             "items": {
-              "$ref": "#/components/schemas/TrafficSampleSchema"
+              "$ref": "#/components/schemas/ServiceTrafficSampleRecord"
             },
             "type": "array"
           }
@@ -3382,18 +4086,31 @@
         ],
         "type": "object"
       },
-      "TicketCommentRecordSchema": {
+      "TicketCommentRecord": {
         "properties": {
+          "author_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "body": {
             "type": "string"
           },
           "created_at": {
+            "format": "date-time",
             "type": "string"
           },
+          "customer_notified": {
+            "type": "boolean"
+          },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "ticket_id": {
+            "format": "uuid",
             "type": "string"
           },
           "visibility": {
@@ -3405,26 +4122,120 @@
           "ticket_id",
           "visibility",
           "body",
+          "customer_notified",
           "created_at"
         ],
         "type": "object"
       },
-      "TicketRecordSchema": {
+      "TicketRecord": {
         "properties": {
+          "assigned_to": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_mode": {
+            "type": "string"
+          },
           "category": {
             "type": "string"
           },
+          "closed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
+            "format": "date-time",
             "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "description": {
             "type": "string"
           },
+          "escalation_75_notified_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "escalation_90_notified_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_response_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "impact": {
             "type": "string"
           },
           "priority": {
             "type": "string"
+          },
+          "resolution_target_minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "response_target_minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "serialized_device_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sla_policy_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "type": "string"
@@ -3432,11 +4243,37 @@
           "subject": {
             "type": "string"
           },
+          "subscription_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "ticket_number": {
             "type": "string"
           },
           "ticket_type": {
             "type": "string"
+          },
+          "tz_offset_minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "work_end_hour": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "work_start_hour": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -3447,26 +4284,42 @@
           "subject",
           "description",
           "status",
+          "impact",
+          "urgency",
           "priority",
-          "created_at"
+          "calendar_mode",
+          "response_target_minutes",
+          "resolution_target_minutes",
+          "tz_offset_minutes",
+          "work_start_hour",
+          "work_end_hour",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
-      "TicketSlaEvaluationSchema": {
+      "TicketSlaEvaluation": {
         "properties": {
+          "escalation_75_triggered_now": {
+            "type": "boolean"
+          },
+          "escalation_90_triggered_now": {
+            "type": "boolean"
+          },
           "priority": {
             "type": "string"
           },
           "resolution_sla": {
-            "$ref": "#/components/schemas/SlaClockSnapshotSchema"
+            "$ref": "#/components/schemas/SlaClockSnapshot"
           },
           "response_sla": {
-            "$ref": "#/components/schemas/SlaClockSnapshotSchema"
+            "$ref": "#/components/schemas/SlaClockSnapshot"
           },
           "status": {
             "type": "string"
           },
           "ticket_id": {
+            "format": "uuid",
             "type": "string"
           },
           "ticket_number": {
@@ -3479,7 +4332,9 @@
           "priority",
           "status",
           "response_sla",
-          "resolution_sla"
+          "resolution_sla",
+          "escalation_75_triggered_now",
+          "escalation_90_triggered_now"
         ],
         "type": "object"
       },
@@ -3507,29 +4362,6 @@
           "access_token",
           "refresh_token",
           "expires_in"
-        ],
-        "type": "object"
-      },
-      "TrafficSampleSchema": {
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "rx_mbps": {
-            "type": "string"
-          },
-          "sampled_at": {
-            "type": "string"
-          },
-          "tx_mbps": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "rx_mbps",
-          "tx_mbps",
-          "sampled_at"
         ],
         "type": "object"
       },
@@ -3734,32 +4566,10 @@
         ],
         "type": "object"
       },
-      "VerifyPaymentResponseSchema": {
-        "properties": {
-          "deposit_balance_after": {
-            "type": "string"
-          },
-          "duplicate": {
-            "type": "boolean"
-          },
-          "invoice_paid_amount": {
-            "type": "string"
-          },
-          "invoice_status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "invoice_status",
-          "invoice_paid_amount",
-          "deposit_balance_after",
-          "duplicate"
-        ],
-        "type": "object"
-      },
-      "WarehouseRecordSchema": {
+      "WarehouseRecord": {
         "properties": {
           "branch_id": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -3768,7 +4578,12 @@
           "code": {
             "type": "string"
           },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
+            "format": "uuid",
             "type": "string"
           },
           "is_active": {
@@ -3778,10 +4593,15 @@
             "type": "string"
           },
           "technician_user_id": {
+            "format": "uuid",
             "type": [
               "string",
               "null"
             ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
           },
           "warehouse_kind": {
             "type": "string"
@@ -3792,7 +4612,9 @@
           "code",
           "name",
           "warehouse_kind",
-          "is_active"
+          "is_active",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -3978,6 +4800,11 @@
         "operationId": "public_openapi_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "OpenAPI 3.1 JSON specification"
           }
         },
@@ -4034,6 +4861,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create ap bill"
           }
         },
@@ -4071,6 +4903,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Pay ap bill"
           }
         },
@@ -4089,6 +4926,13 @@
         "operationId": "ar_aging_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArAgingReport"
+                }
+              }
+            },
             "description": "Get AR aging report"
           }
         },
@@ -4107,6 +4951,16 @@
         "operationId": "list_coa_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChartOfAccountRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List chart of accounts"
           }
         },
@@ -4143,6 +4997,13 @@
         "operationId": "get_financial_statements_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialStatements"
+                }
+              }
+            },
             "description": "Get financial statements"
           }
         },
@@ -4169,6 +5030,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Register fixed asset"
           }
         },
@@ -4195,6 +5061,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Run monthly depreciation"
           }
         },
@@ -4213,6 +5084,16 @@
         "operationId": "list_journals_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JournalExportRow"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List general ledger journal entries"
           }
         },
@@ -4239,6 +5120,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Post manual journal"
           }
         },
@@ -4265,6 +5151,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Close accounting period"
           }
         },
@@ -4283,6 +5174,13 @@
         "operationId": "ar_reconciliation_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArReconciliationSummary"
+                }
+              }
+            },
             "description": "Get AR reconciliation summary"
           }
         },
@@ -4301,6 +5199,11 @@
         "operationId": "list_addons_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List of service addons"
           }
         },
@@ -4371,6 +5274,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Decide billing adjustment"
           }
         },
@@ -4389,6 +5297,16 @@
         "operationId": "list_outbox_dlq_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OutboxEventRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List dead-letter outbox events"
           }
         },
@@ -4418,6 +5336,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Requeue dead-letter outbox event"
           }
         },
@@ -4519,6 +5442,16 @@
         "operationId": "list_audit_logs_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditLogRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List security & compliance audit logs"
           }
         },
@@ -4545,6 +5478,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Confirm totp"
           }
         },
@@ -4571,6 +5509,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Disable totp"
           }
         },
@@ -4589,6 +5532,11 @@
         "operationId": "enroll_totp_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Enroll totp"
           }
         },
@@ -4615,6 +5563,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Verify mfa"
           }
         },
@@ -4789,6 +5742,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create oidc mapping"
           }
         },
@@ -4815,6 +5773,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Oidc callback"
           }
         },
@@ -4828,6 +5791,11 @@
         "operationId": "list_oidc_providers_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List oidc providers"
           }
         },
@@ -4852,6 +5820,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create oidc provider"
           }
         },
@@ -4881,6 +5854,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Force logout"
           }
         },
@@ -4907,6 +5885,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create autodebit mandate"
           }
         },
@@ -4933,6 +5916,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Import bank statement"
           }
         },
@@ -4962,6 +5950,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Confirm bank statement line"
           }
         },
@@ -4988,6 +5981,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create billing group"
           }
         },
@@ -5025,6 +6023,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Split billing group"
           }
         },
@@ -5054,6 +6057,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Customer churn risk"
           }
         },
@@ -5080,6 +6088,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert fx rate"
           }
         },
@@ -5106,6 +6119,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Convert fx"
           }
         },
@@ -5132,6 +6150,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create partner"
           }
         },
@@ -5169,6 +6192,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Accrue partner commission"
           }
         },
@@ -5195,6 +6223,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create promo"
           }
         },
@@ -5221,6 +6254,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create quotation"
           }
         },
@@ -5258,6 +6296,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Convert quotation"
           }
         },
@@ -5324,6 +6367,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Apply promo cycle"
           }
         },
@@ -5361,6 +6409,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Assign promo"
           }
         },
@@ -5424,6 +6477,16 @@
         "operationId": "list_branches_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BranchRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List of branches visible to caller"
           },
           "401": {
@@ -5460,6 +6523,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchRecord"
+                }
+              }
+            },
             "description": "Branch created"
           },
           "400": {
@@ -5509,6 +6579,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Delete branch"
           }
         },
@@ -5539,7 +6614,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BranchSummarySchema"
+                  "$ref": "#/components/schemas/BranchRecord"
                 }
               }
             },
@@ -5580,6 +6655,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Update branch"
           }
         },
@@ -5612,7 +6692,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BranchSummarySchema"
+                  "$ref": "#/components/schemas/BranchRecord"
                 }
               }
             },
@@ -5648,7 +6728,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BranchSummarySchema"
+                  "$ref": "#/components/schemas/BranchRecord"
                 }
               }
             },
@@ -5670,6 +6750,11 @@
         "operationId": "list_baa_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List baa"
           }
         },
@@ -5694,6 +6779,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Generate baa"
           }
         },
@@ -5712,6 +6802,16 @@
         "operationId": "check_odp_coverage_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OdpCoverageCandidate"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "Check odp coverage"
           }
         },
@@ -5730,6 +6830,16 @@
         "operationId": "list_leads_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CrmLeadRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List leads"
           }
         },
@@ -5754,6 +6864,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmLeadRecord"
+                }
+              }
+            },
             "description": "Create lead"
           }
         },
@@ -5791,6 +6908,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Convert lead"
           }
         },
@@ -5828,6 +6950,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmLeadRecord"
+                }
+              }
+            },
             "description": "Transition lead"
           }
         },
@@ -5846,6 +6975,11 @@
         "operationId": "list_service_changes_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List service changes"
           }
         },
@@ -5870,6 +7004,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Submit service change"
           }
         },
@@ -5899,6 +7038,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Early termination penalty"
           }
         },
@@ -6099,6 +7243,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Get customer deposit"
           }
         },
@@ -6228,6 +7377,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Auto resume subscription"
           }
         },
@@ -6246,6 +7400,11 @@
         "operationId": "list_dunning_executions_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List dunning executions"
           }
         },
@@ -6264,6 +7423,11 @@
         "operationId": "list_dunning_policies_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List dunning policies"
           }
         },
@@ -6288,6 +7452,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert dunning policy"
           }
         },
@@ -6306,6 +7475,11 @@
         "operationId": "list_promise_to_pay_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List promise to pay"
           }
         },
@@ -6330,6 +7504,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create promise to pay"
           }
         },
@@ -6356,6 +7535,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Run dunning cycle"
           }
         },
@@ -6615,6 +7799,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Record employee attendance"
           }
         },
@@ -6641,6 +7830,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create employee"
           }
         },
@@ -6659,6 +7853,16 @@
         "operationId": "get_payroll_recap_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeePayrollRecapRow"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "Get payroll recap"
           }
         },
@@ -6685,6 +7889,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Schedule employee shift"
           }
         },
@@ -6703,6 +7912,16 @@
         "operationId": "list_balances_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockBalanceRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List balances"
           }
         },
@@ -6721,6 +7940,16 @@
         "operationId": "list_devices_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SerializedDeviceRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List devices"
           }
         },
@@ -6745,6 +7974,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Register device"
           }
         },
@@ -6774,6 +8008,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List device history"
           }
         },
@@ -6811,6 +8050,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Transition device"
           }
         },
@@ -6848,6 +8092,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Register device warranty"
           }
         },
@@ -6866,6 +8115,11 @@
         "operationId": "list_dismantle_orders_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List dismantle orders"
           }
         },
@@ -6903,6 +8157,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Transition dismantle order"
           }
         },
@@ -6921,6 +8180,11 @@
         "operationId": "list_items_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List items"
           }
         },
@@ -6945,6 +8209,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create item"
           }
         },
@@ -6963,6 +8232,11 @@
         "operationId": "list_ledger_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List ledger"
           }
         },
@@ -6981,6 +8255,11 @@
         "operationId": "list_reorder_alerts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List reorder alerts"
           }
         },
@@ -6999,6 +8278,11 @@
         "operationId": "evaluate_reorder_alerts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Evaluate reorder alerts"
           }
         },
@@ -7025,6 +8309,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert reorder policy"
           }
         },
@@ -7051,6 +8340,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create rma ticket"
           }
         },
@@ -7088,6 +8382,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Transition rma ticket"
           }
         },
@@ -7114,6 +8413,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Finalize stock opname"
           }
         },
@@ -7140,6 +8444,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Consume stock"
           }
         },
@@ -7166,6 +8475,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Receive stock"
           }
         },
@@ -7192,6 +8506,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Transfer stock"
           }
         },
@@ -7210,6 +8529,16 @@
         "operationId": "list_warehouses_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WarehouseRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List warehouses"
           }
         },
@@ -7234,6 +8563,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseRecord"
+                }
+              }
+            },
             "description": "Create warehouse"
           }
         },
@@ -7252,6 +8588,16 @@
         "operationId": "list_invoices_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvoiceRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List invoices"
           }
         },
@@ -7291,6 +8637,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create billing adjustment"
           }
         },
@@ -7331,6 +8682,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            },
             "description": "Manual payment recorded"
           },
           "400": {
@@ -7381,6 +8739,11 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Payment channel created"
           },
           "400": {
@@ -7420,6 +8783,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Get invoice receivable"
           }
         },
@@ -7508,6 +8876,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Release IPAM allocation"
           }
         },
@@ -7585,6 +8958,11 @@
         "operationId": "list_monitoring_alerts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List monitoring alerts"
           }
         },
@@ -7603,6 +8981,11 @@
         "operationId": "get_topology_impact_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Get topology impact"
           }
         },
@@ -7680,6 +9063,11 @@
         "operationId": "list_nas_coa_configs_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List nas coa configs"
           }
         },
@@ -7704,6 +9092,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert nas coa config"
           }
         },
@@ -7781,6 +9174,11 @@
         "operationId": "list_odp_assignments_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List ODP port assignments"
           }
         },
@@ -7805,6 +9203,11 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Assign ODP port to subscription"
           }
         },
@@ -7834,6 +9237,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Release ODP assignment"
           }
         },
@@ -7911,6 +9319,11 @@
         "operationId": "list_pon_ports_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List OLT PON ports"
           }
         },
@@ -7935,6 +9348,11 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create OLT PON port"
           }
         },
@@ -8046,6 +9464,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Enqueue provisioning job"
           }
         },
@@ -8075,6 +9498,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Retry failed provisioning job"
           }
         },
@@ -8103,6 +9531,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Auto-provision ONT on OLT"
           }
         },
@@ -8121,6 +9554,11 @@
         "operationId": "list_olt_provisioning_logs_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List OLT provisioning logs"
           }
         },
@@ -8139,6 +9577,11 @@
         "operationId": "list_unconfigured_onts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List unconfigured ONTs"
           }
         },
@@ -8167,6 +9610,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Discover unconfigured ONTs"
           }
         },
@@ -8185,6 +9633,11 @@
         "operationId": "recommend_auto_dispatch_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Recommend auto dispatch"
           }
         },
@@ -8211,6 +9664,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create carrier service"
           }
         },
@@ -8237,6 +9695,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Submit csat nps"
           }
         },
@@ -8255,6 +9718,11 @@
         "operationId": "csat_nps_analytics_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Csat nps analytics"
           }
         },
@@ -8281,6 +9749,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create kb article"
           }
         },
@@ -8299,6 +9772,11 @@
         "operationId": "suggest_kb_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Suggest kb"
           }
         },
@@ -8325,6 +9803,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Offline wo sync"
           }
         },
@@ -8351,6 +9834,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert technician profile"
           }
         },
@@ -8373,7 +9861,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ServicePackageRecordSchema"
+                    "$ref": "#/components/schemas/ServicePackageRecord"
                   },
                   "type": "array"
                 }
@@ -8497,6 +9985,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReconciliationResult"
+                }
+              }
+            },
             "description": "Verify manual payment"
           }
         },
@@ -8525,6 +10020,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create public API key"
           }
         },
@@ -8554,6 +10054,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Revoke public API key"
           }
         },
@@ -8580,6 +10085,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Submit approval request"
           }
         },
@@ -8617,6 +10127,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Decide approval request"
           }
         },
@@ -8635,6 +10150,11 @@
         "operationId": "list_approval_workflows_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List approval workflows"
           }
         },
@@ -8661,6 +10181,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create approval workflow"
           }
         },
@@ -8679,6 +10204,11 @@
         "operationId": "list_legal_entities_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List legal entities"
           }
         },
@@ -8705,6 +10235,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create legal entity"
           }
         },
@@ -8742,6 +10277,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Assign branch to entity"
           }
         },
@@ -8779,6 +10319,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Allocate entity invoice number"
           }
         },
@@ -8808,6 +10353,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Entity tax report"
           }
         },
@@ -8826,6 +10376,11 @@
         "operationId": "list_webhook_subscriptions_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List webhook subscriptions"
           }
         },
@@ -8852,6 +10407,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create webhook subscription"
           }
         },
@@ -8891,6 +10451,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Record webhook delivery attempt"
           }
         },
@@ -8919,6 +10484,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Dispatch webhook event"
           }
         },
@@ -8948,6 +10518,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List webhook deliveries"
           }
         },
@@ -9112,6 +10687,11 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Submit package upgrade request"
           }
         },
@@ -9281,6 +10861,11 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Add comment to customer portal ticket"
           }
         },
@@ -9299,6 +10884,11 @@
         "operationId": "list_goods_receipts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List goods receipts"
           }
         },
@@ -9323,6 +10913,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Record goods receipt"
           }
         },
@@ -9341,6 +10936,16 @@
         "operationId": "list_purchase_orders_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PurchaseOrderRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List purchase orders"
           }
         },
@@ -9365,6 +10970,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Create purchase order"
           }
         },
@@ -9383,6 +10993,11 @@
         "operationId": "list_purchase_requests_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List purchase requests"
           }
         },
@@ -9407,6 +11022,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRequestRecord"
+                }
+              }
+            },
             "description": "Create purchase request"
           }
         },
@@ -9444,6 +11066,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Transition purchase request"
           }
         },
@@ -9470,6 +11097,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Submit vendor bill"
           }
         },
@@ -9507,6 +11139,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Review vendor bill"
           }
         },
@@ -9525,6 +11162,11 @@
         "operationId": "list_vendor_price_history_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List vendor price history"
           }
         },
@@ -9543,6 +11185,11 @@
         "operationId": "list_radius_accounts_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List radius accounts"
           }
         },
@@ -9567,6 +11214,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert radius account"
           }
         },
@@ -9604,6 +11256,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Sync radius account"
           }
         },
@@ -9622,6 +11279,11 @@
         "operationId": "list_radius_sessions_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List radius sessions"
           }
         },
@@ -9651,6 +11313,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Get radius usage"
           }
         },
@@ -9715,6 +11382,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Subscription detail"
           },
           "404": {
@@ -9754,6 +11426,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionDiagnosticsReport"
+                }
+              }
+            },
             "description": "Get subscription optical & session diagnostics"
           }
         },
@@ -9793,6 +11472,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Record optical RX/TX telemetry"
           }
         },
@@ -9832,6 +11516,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Record subscriber traffic sample"
           }
         },
@@ -9871,6 +11560,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Subscription state transitioned"
           }
         },
@@ -9897,6 +11591,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert tax config"
           }
         },
@@ -9915,6 +11614,11 @@
         "operationId": "get_active_tax_config_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Get active tax config"
           }
         },
@@ -9959,6 +11663,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert sla holiday"
           }
         },
@@ -9977,6 +11686,11 @@
         "operationId": "list_sla_policies_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List sla policies"
           }
         },
@@ -10001,6 +11715,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Upsert sla policy"
           }
         },
@@ -10019,6 +11738,16 @@
         "operationId": "list_tickets_handler",
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TicketRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List tickets"
           }
         },
@@ -10043,6 +11772,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketRecord"
+                }
+              }
+            },
             "description": "Create ticket"
           }
         },
@@ -10072,6 +11808,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketRecord"
+                }
+              }
+            },
             "description": "Get ticket"
           }
         },
@@ -10101,6 +11844,11 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "List ticket attachments"
           }
         },
@@ -10136,6 +11884,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Add ticket attachment"
           }
         },
@@ -10173,6 +11926,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Link child tickets"
           }
         },
@@ -10210,6 +11968,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Close parent incident"
           }
         },
@@ -10239,6 +12002,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TicketCommentRecord"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "List ticket comments"
           }
         },
@@ -10274,6 +12047,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketCommentRecord"
+                }
+              }
+            },
             "description": "Add ticket comment"
           }
         },
@@ -10303,6 +12083,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketSlaEvaluation"
+                }
+              }
+            },
             "description": "Evaluate ticket sla"
           }
         },
@@ -10340,6 +12127,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketRecord"
+                }
+              }
+            },
             "description": "Transition ticket"
           }
         },
@@ -10366,6 +12160,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Prometheus webhook"
           }
         },
@@ -10387,6 +12186,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Zabbix webhook"
           }
         },
@@ -10408,6 +12212,11 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
             "description": "Payment webhook"
           }
         },

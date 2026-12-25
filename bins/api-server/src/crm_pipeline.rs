@@ -88,7 +88,7 @@ pub(crate) struct GenerateBaaBody {
     tag = "CRM Pipeline",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Check odp coverage")
+        (status = 200, description = "Check odp coverage", body = Vec<telcore_db::OdpCoverageCandidate>)
     )
 )]
 pub(crate) async fn check_odp_coverage_handler(
@@ -113,7 +113,7 @@ pub(crate) async fn check_odp_coverage_handler(
     tag = "CRM Pipeline",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List leads")
+        (status = 200, description = "List leads", body = Vec<telcore_db::CrmLeadRecord>)
     )
 )]
 pub(crate) async fn list_leads_handler(
@@ -137,7 +137,7 @@ pub(crate) async fn list_leads_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create lead")
+        (status = 200, description = "Create lead", body = telcore_db::CrmLeadRecord)
     )
 )]
 pub(crate) async fn create_lead_handler(
@@ -162,7 +162,7 @@ pub(crate) async fn create_lead_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition lead")
+        (status = 200, description = "Transition lead", body = telcore_db::CrmLeadRecord)
     )
 )]
 pub(crate) async fn transition_lead_handler(
@@ -188,7 +188,7 @@ pub(crate) async fn transition_lead_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Convert lead")
+        (status = 200, description = "Convert lead", body = serde_json::Value)
     )
 )]
 pub(crate) async fn convert_lead_handler(
@@ -229,7 +229,7 @@ pub(crate) async fn convert_lead_handler(
     tag = "CRM Pipeline",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List service changes")
+        (status = 200, description = "List service changes", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_service_changes_handler(
@@ -253,7 +253,7 @@ pub(crate) async fn list_service_changes_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Submit service change")
+        (status = 200, description = "Submit service change", body = serde_json::Value)
     )
 )]
 pub(crate) async fn submit_service_change_handler(
@@ -299,7 +299,7 @@ pub(crate) async fn submit_service_change_handler(
     security(("BearerAuth" = [])),
     params(("subscription_id" = String, Path, description = "subscription id")),
     responses(
-        (status = 200, description = "Early termination penalty")
+        (status = 200, description = "Early termination penalty", body = serde_json::Value)
     )
 )]
 pub(crate) async fn early_termination_penalty_handler(
@@ -326,7 +326,7 @@ pub(crate) async fn early_termination_penalty_handler(
     tag = "CRM Pipeline",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List baa")
+        (status = 200, description = "List baa", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_baa_handler(
@@ -350,7 +350,7 @@ pub(crate) async fn list_baa_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Generate baa")
+        (status = 200, description = "Generate baa", body = serde_json::Value)
     )
 )]
 pub(crate) async fn generate_baa_handler(

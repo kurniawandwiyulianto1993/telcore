@@ -4,8 +4,8 @@ import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 import type { InvoiceRecord } from './BillingPage';
 
-type ManualPaymentRecord = components['schemas']['ManualPaymentRecordSchema'];
-type VerifyPaymentResponse = components['schemas']['VerifyPaymentResponseSchema'];
+type ManualPaymentRecord = components['schemas']['PaymentRecord'];
+type VerifyPaymentResponse = components['schemas']['PaymentReconciliationResult'];
 
 export function PaymentsPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

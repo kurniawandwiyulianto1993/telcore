@@ -237,7 +237,7 @@ pub(crate) async fn create_package_handler(
     tag = "Catalog",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List of service packages", body = Vec<crate::openapi_schemas::ServicePackageRecordSchema>)
+        (status = 200, description = "List of service packages", body = Vec<telcore_db::catalog::ServicePackageRecord>)
     )
 )]
 pub(crate) async fn list_packages_handler(
@@ -451,7 +451,7 @@ pub(crate) async fn create_addon_handler(
     tag = "Catalog",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List of service addons")
+        (status = 200, description = "List of service addons", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_addons_handler(State(state): State<AppState>) -> Response {
@@ -603,7 +603,7 @@ pub(crate) async fn create_subscription_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),
     responses(
-        (status = 200, description = "Subscription detail"),
+        (status = 200, description = "Subscription detail", body = serde_json::Value),
         (status = 404, description = "Subscription not found", body = crate::ErrorBody)
     )
 )]
@@ -630,7 +630,7 @@ pub(crate) async fn get_subscription_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),
     responses(
-        (status = 200, description = "Subscription state transitioned")
+        (status = 200, description = "Subscription state transitioned", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transition_subscription_handler(

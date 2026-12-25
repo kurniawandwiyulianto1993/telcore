@@ -83,7 +83,7 @@ pub(crate) struct TransitionDismantleBody {
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List purchase requests")
+        (status = 200, description = "List purchase requests", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_purchase_requests_handler(
@@ -107,7 +107,7 @@ pub(crate) async fn list_purchase_requests_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create purchase request")
+        (status = 200, description = "Create purchase request", body = telcore_db::PurchaseRequestRecord)
     )
 )]
 pub(crate) async fn create_purchase_request_handler(
@@ -142,7 +142,7 @@ pub(crate) async fn create_purchase_request_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition purchase request")
+        (status = 200, description = "Transition purchase request", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transition_purchase_request_handler(
@@ -172,7 +172,7 @@ pub(crate) async fn transition_purchase_request_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List purchase orders")
+        (status = 200, description = "List purchase orders", body = Vec<telcore_db::PurchaseOrderRecord>)
     )
 )]
 pub(crate) async fn list_purchase_orders_handler(
@@ -196,7 +196,7 @@ pub(crate) async fn list_purchase_orders_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create purchase order")
+        (status = 200, description = "Create purchase order", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_purchase_order_handler(
@@ -227,7 +227,7 @@ pub(crate) async fn create_purchase_order_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List goods receipts")
+        (status = 200, description = "List goods receipts", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_goods_receipts_handler(
@@ -251,7 +251,7 @@ pub(crate) async fn list_goods_receipts_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Record goods receipt")
+        (status = 200, description = "Record goods receipt", body = serde_json::Value)
     )
 )]
 pub(crate) async fn record_goods_receipt_handler(
@@ -285,7 +285,7 @@ pub(crate) async fn record_goods_receipt_handler(
     tag = "Inventory & Procurement",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List dismantle orders")
+        (status = 200, description = "List dismantle orders", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_dismantle_orders_handler(
@@ -310,7 +310,7 @@ pub(crate) async fn list_dismantle_orders_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition dismantle order")
+        (status = 200, description = "Transition dismantle order", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transition_dismantle_order_handler(

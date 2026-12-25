@@ -95,7 +95,7 @@ pub struct CustomerDepositResponse {
     params(("id" = Uuid, Path, description = "Invoice UUID")),
     request_body = CreatePaymentChannelRequest,
     responses(
-        (status = 201, description = "Payment channel created"),
+        (status = 201, description = "Payment channel created", body = serde_json::Value),
         (status = 400, description = "Invalid payment channel request", body = crate::ErrorBody)
     )
 )]
@@ -137,7 +137,7 @@ pub(crate) async fn create_payment_channel_handler(
     tag = "Payments",
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Payment webhook")
+        (status = 200, description = "Payment webhook", body = serde_json::Value)
     )
 )]
 pub(crate) async fn payment_webhook_handler(
@@ -219,7 +219,7 @@ pub(crate) async fn payment_webhook_handler(
     params(("id" = Uuid, Path, description = "Invoice UUID")),
     request_body = CreateManualPaymentRequest,
     responses(
-        (status = 201, description = "Manual payment recorded"),
+        (status = 201, description = "Manual payment recorded", body = telcore_db::payments::PaymentRecord),
         (status = 400, description = "Invalid manual payment request", body = crate::ErrorBody)
     )
 )]
@@ -259,7 +259,7 @@ pub(crate) async fn create_manual_payment_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Payment UUID")),
     responses(
-        (status = 200, description = "Verify manual payment")
+        (status = 200, description = "Verify manual payment", body = telcore_db::payments::PaymentReconciliationResult)
     )
 )]
 pub(crate) async fn verify_manual_payment_handler(
@@ -322,7 +322,7 @@ pub(crate) async fn verify_manual_payment_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Get customer deposit")
+        (status = 200, description = "Get customer deposit", body = serde_json::Value)
     )
 )]
 pub(crate) async fn get_customer_deposit_handler(

@@ -117,7 +117,7 @@ pub(crate) struct TransitionDeviceBody {
     tag = "Inventory",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List warehouses")
+        (status = 200, description = "List warehouses", body = Vec<telcore_db::WarehouseRecord>)
     )
 )]
 pub(crate) async fn list_warehouses_handler(
@@ -141,7 +141,7 @@ pub(crate) async fn list_warehouses_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create warehouse")
+        (status = 200, description = "Create warehouse", body = telcore_db::WarehouseRecord)
     )
 )]
 pub(crate) async fn create_warehouse_handler(
@@ -171,7 +171,7 @@ pub(crate) async fn create_warehouse_handler(
     tag = "Inventory",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List items")
+        (status = 200, description = "List items", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Response {
@@ -192,7 +192,7 @@ pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Respons
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Create item")
+        (status = 200, description = "Create item", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_item_handler(
@@ -223,7 +223,7 @@ pub(crate) async fn create_item_handler(
     tag = "Inventory",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List balances")
+        (status = 200, description = "List balances", body = Vec<telcore_db::StockBalanceRecord>)
     )
 )]
 pub(crate) async fn list_balances_handler(
@@ -246,7 +246,7 @@ pub(crate) async fn list_balances_handler(
     tag = "Inventory",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List ledger")
+        (status = 200, description = "List ledger", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_ledger_handler(
@@ -270,7 +270,7 @@ pub(crate) async fn list_ledger_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Receive stock")
+        (status = 200, description = "Receive stock", body = serde_json::Value)
     )
 )]
 pub(crate) async fn receive_stock_handler(
@@ -305,7 +305,7 @@ pub(crate) async fn receive_stock_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transfer stock")
+        (status = 200, description = "Transfer stock", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transfer_stock_handler(
@@ -340,7 +340,7 @@ pub(crate) async fn transfer_stock_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Consume stock")
+        (status = 200, description = "Consume stock", body = serde_json::Value)
     )
 )]
 pub(crate) async fn consume_stock_handler(
@@ -374,7 +374,7 @@ pub(crate) async fn consume_stock_handler(
     tag = "Inventory",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List devices")
+        (status = 200, description = "List devices", body = Vec<telcore_db::SerializedDeviceRecord>)
     )
 )]
 pub(crate) async fn list_devices_handler(
@@ -400,7 +400,7 @@ pub(crate) async fn list_devices_handler(
     security(("BearerAuth" = [])),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Register device")
+        (status = 200, description = "Register device", body = serde_json::Value)
     )
 )]
 pub(crate) async fn register_device_handler(
@@ -438,7 +438,7 @@ pub(crate) async fn register_device_handler(
     params(("id" = String, Path, description = "id")),
     request_body = serde_json::Value,
     responses(
-        (status = 200, description = "Transition device")
+        (status = 200, description = "Transition device", body = serde_json::Value)
     )
 )]
 pub(crate) async fn transition_device_handler(
@@ -475,7 +475,7 @@ pub(crate) async fn transition_device_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "List device history")
+        (status = 200, description = "List device history", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_device_history_handler(

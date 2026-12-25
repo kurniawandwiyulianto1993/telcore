@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-export type InvoiceRecord = components['schemas']['InvoiceRecordSchema'];
-type BillingRunResult = components['schemas']['BillingRunResultSchema'];
+export type InvoiceRecord = components['schemas']['InvoiceRecord'];
+type BillingRunResult = components['schemas']['RunBillingResponse'];
 
 export function BillingPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

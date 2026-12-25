@@ -18,7 +18,7 @@ use crate::{
     DbError,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct OdpCoverageCandidate {
     pub odp_id: Uuid,
     pub code: String,
@@ -34,7 +34,7 @@ pub struct OdpCoverageCandidate {
     pub estimated_cable_meters: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CrmLeadRecord {
     pub id: Uuid,
     pub lead_code: String,

@@ -307,7 +307,7 @@ pub(crate) async fn portal_ticket_detail_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Ticket UUID")),
     responses(
-        (status = 201, description = "Add comment to customer portal ticket")
+        (status = 201, description = "Add comment to customer portal ticket", body = serde_json::Value)
     )
 )]
 pub(crate) async fn portal_add_ticket_comment_handler(
@@ -368,7 +368,7 @@ pub(crate) async fn portal_list_upgrade_options_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Subscription UUID")),
     responses(
-        (status = 201, description = "Submit package upgrade request")
+        (status = 201, description = "Submit package upgrade request", body = serde_json::Value)
     )
 )]
 pub(crate) async fn portal_submit_upgrade_handler(

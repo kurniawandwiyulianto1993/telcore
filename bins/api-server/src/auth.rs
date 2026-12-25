@@ -593,7 +593,7 @@ pub(crate) async fn logout_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "id")),
     responses(
-        (status = 200, description = "Force logout")
+        (status = 200, description = "Force logout", body = serde_json::Value)
     )
 )]
 pub(crate) async fn force_logout_handler(
@@ -652,7 +652,7 @@ pub struct AuditLogQuery {
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List security & compliance audit logs")
+        (status = 200, description = "List security & compliance audit logs", body = Vec<telcore_db::audit::AuditLogRecord>)
     )
 )]
 pub(crate) async fn list_audit_logs_handler(
@@ -696,7 +696,7 @@ pub(crate) async fn list_audit_logs_handler(
     tag = "Auth",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List dead-letter outbox events")
+        (status = 200, description = "List dead-letter outbox events", body = Vec<telcore_db::outbox::OutboxEventRecord>)
     )
 )]
 pub(crate) async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
@@ -718,7 +718,7 @@ pub(crate) async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Re
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Outbox event UUID")),
     responses(
-        (status = 200, description = "Requeue dead-letter outbox event")
+        (status = 200, description = "Requeue dead-letter outbox event", body = serde_json::Value)
     )
 )]
 pub(crate) async fn requeue_outbox_dlq_handler(
