@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH scoped_branches AS (\n            SELECT id, code, name\n            FROM branches\n            WHERE ($3::uuid IS NULL OR id = $3)\n              AND ($4::uuid[] IS NULL OR id = ANY($4))\n        ),\n        sub_agg AS (\n            SELECT\n                csl.branch_id,\n                COUNT(DISTINCT s.customer_id)::bigint AS active_customers,\n                COUNT(*)::bigint AS active_subscriptions,\n                COALESCE(SUM(GREATEST(sp.mrc_amount - s.discount_amount, 0) + COALESCE(ad.addons_mrc, 0)), 0)::numeric(18,4) AS mrr\n            FROM subscriptions s\n            JOIN service_packages sp ON sp.id = s.package_id\n            JOIN customer_service_locations csl ON csl.id = s.service_location_id\n            JOIN customers c ON c.id = s.customer_id\n            LEFT JOIN (\n                SELECT sa.subscription_id, SUM(a.mrc_amount * sa.quantity) AS addons_mrc\n                FROM subscription_addons sa\n                JOIN service_addons a ON a.id = sa.addon_id\n                GROUP BY sa.subscription_id\n            ) ad ON ad.subscription_id = s.id\n            WHERE s.status = 'active'\n              AND ($5::text IS NULL OR c.customer_type = $5)\n            GROUP BY csl.branch_id\n        ),\n        inv_agg AS (\n            SELECT\n                i.branch_id,\n                COALESCE(SUM(i.total_amount), 0)::numeric(18,4) AS total_invoiced,\n                COALESCE(SUM(i.paid_amount + i.deposit_applied_amount), 0)::numeric(18,4) AS total_collected\n            FROM invoices i\n            JOIN customers c ON c.id = i.customer_id\n            WHERE i.status <> 'void'\n              AND i.issue_date >= $1\n              AND i.issue_date <= $2\n              AND ($5::text IS NULL OR c.customer_type = $5)\n            GROUP BY i.branch_id\n        ),\n        tkt_agg AS (\n            SELECT\n                t.branch_id,\n                COUNT(*)::bigint AS total_tickets,\n                COUNT(*) FILTER (\n                    WHERE GREATEST(\n                        EXTRACT(EPOCH FROM (COALESCE(t.resolved_at, NOW()) - t.created_at)) / 60.0\n                        - COALESCE((\n                            SELECT SUM(\n                                GREATEST(\n                                    EXTRACT(EPOCH FROM (\n                                        LEAST(COALESCE(p.resumed_at, COALESCE(t.resolved_at, NOW())), COALESCE(t.resolved_at, NOW()))\n                                        - p.paused_at\n                                    )) / 60.0,\n                                    0\n                                )\n                            )\n                            FROM ticket_sla_pauses p\n                            WHERE p.ticket_id = t.id\n                        ), 0),\n                        0\n                    ) <= t.resolution_target_minutes\n                )::bigint AS compliant_tickets\n            FROM tickets t\n            LEFT JOIN customers c ON c.id = t.customer_id\n            WHERE t.status <> 'cancelled'\n              AND t.created_at >= $1::date\n              AND t.created_at < ($2::date + INTERVAL '1 day')\n              AND ($5::text IS NULL OR c.customer_type = $5)\n            GROUP BY t.branch_id\n        )\n        SELECT\n            b.id AS branch_id,\n            b.code AS branch_code,\n            b.name AS branch_name,\n            COALESCE(sa.active_customers, 0)::bigint AS \"active_customers!\",\n            COALESCE(sa.active_subscriptions, 0)::bigint AS \"active_subscriptions!\",\n            COALESCE(sa.mrr, 0)::numeric(18,4) AS \"mrr!\",\n            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS \"total_invoiced!\",\n            COALESCE(ia.total_collected, 0)::numeric(18,4) AS \"total_collected!\",\n            COALESCE(ta.total_tickets, 0)::bigint AS \"total_tickets!\",\n            COALESCE(ta.compliant_tickets, 0)::bigint AS \"compliant_tickets!\"\n        FROM scoped_branches b\n        LEFT JOIN sub_agg sa ON sa.branch_id = b.id\n        LEFT JOIN inv_agg ia ON ia.branch_id = b.id\n        LEFT JOIN tkt_agg ta ON ta.branch_id = b.id\n        ORDER BY b.code ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "branch_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "branch_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "active_customers!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "active_subscriptions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "mrr!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "total_invoiced!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_collected!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "total_tickets!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "compliant_tickets!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date",
+        "Uuid",
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4ce0b3960bf1c3b264f5d2d711bb421b1311098d66cdcc84e53665cf33948e89"
+}

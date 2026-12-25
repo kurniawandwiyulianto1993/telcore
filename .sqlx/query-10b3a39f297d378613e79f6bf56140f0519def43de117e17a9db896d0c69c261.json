@@ -1,0 +1,97 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO b2b_quotations (\n            quote_number, version, customer_id, currency, valid_until,\n            items_json, subtotal, discount_total, net_total, status, created_by\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft', $10)\n        RETURNING id, quote_number, version, customer_id, currency, valid_until,\n                  items_json, subtotal, discount_total, net_total, status, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "quote_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "currency",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "valid_until",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "items_json",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 7,
+        "name": "subtotal",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 8,
+        "name": "discount_total",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "net_total",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Int4",
+        "Uuid",
+        "Varchar",
+        "Date",
+        "Jsonb",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "10b3a39f297d378613e79f6bf56140f0519def43de117e17a9db896d0c69c261"
+}

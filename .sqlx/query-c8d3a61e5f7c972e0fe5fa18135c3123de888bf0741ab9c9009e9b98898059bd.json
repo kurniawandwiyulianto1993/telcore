@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH active_subs AS (\n            SELECT\n                s.id,\n                s.customer_id,\n                GREATEST(sp.mrc_amount - s.discount_amount, 0) + COALESCE(ad.addons_mrc, 0) AS effective_mrc\n            FROM subscriptions s\n            JOIN service_packages sp ON sp.id = s.package_id\n            JOIN customer_service_locations csl ON csl.id = s.service_location_id\n            JOIN customers c ON c.id = s.customer_id\n            LEFT JOIN (\n                SELECT\n                    sa.subscription_id,\n                    SUM(a.mrc_amount * sa.quantity) AS addons_mrc\n                FROM subscription_addons sa\n                JOIN service_addons a ON a.id = sa.addon_id\n                GROUP BY sa.subscription_id\n            ) ad ON ad.subscription_id = s.id\n            WHERE s.status = 'active'\n              AND ($3::uuid IS NULL OR csl.branch_id = $3)\n              AND ($4::uuid[] IS NULL OR csl.branch_id = ANY($4))\n              AND ($5::text IS NULL OR c.customer_type = $5)\n        ),\n        period_transitions AS (\n            SELECT\n                h.to_status,\n                h.from_status,\n                h.subscription_id\n            FROM subscription_status_history h\n            JOIN subscriptions s ON s.id = h.subscription_id\n            JOIN customer_service_locations csl ON csl.id = s.service_location_id\n            JOIN customers c ON c.id = s.customer_id\n            WHERE h.effective_date >= $1::date\n              AND h.effective_date < ($2::date + INTERVAL '1 day')\n              AND h.to_status IN ('active', 'terminated')\n              AND ($3::uuid IS NULL OR csl.branch_id = $3)\n              AND ($4::uuid[] IS NULL OR csl.branch_id = ANY($4))\n              AND ($5::text IS NULL OR c.customer_type = $5)\n        )\n        SELECT\n            COALESCE((SELECT SUM(effective_mrc) FROM active_subs), 0)::numeric(18,4) AS \"mrr!\",\n            (SELECT COUNT(DISTINCT customer_id) FROM active_subs)::bigint AS \"active_customers!\",\n            (SELECT COUNT(*) FROM active_subs)::bigint AS \"active_subscriptions!\",\n            (SELECT COUNT(DISTINCT subscription_id)\n             FROM period_transitions\n             WHERE to_status = 'active' AND from_status IS DISTINCT FROM 'suspended')::bigint AS \"new_subscriptions!\",\n            (SELECT COUNT(DISTINCT subscription_id)\n             FROM period_transitions\n             WHERE to_status = 'terminated')::bigint AS \"churned_subscriptions!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mrr!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 1,
+        "name": "active_customers!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "active_subscriptions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "new_subscriptions!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "churned_subscriptions!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date",
+        "Uuid",
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c8d3a61e5f7c972e0fe5fa18135c3123de888bf0741ab9c9009e9b98898059bd"
+}

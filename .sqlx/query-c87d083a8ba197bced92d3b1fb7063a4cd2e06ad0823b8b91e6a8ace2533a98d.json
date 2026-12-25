@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO fixed_assets (\n            id, asset_code, name, asset_category, acquisition_date,\n            acquisition_cost, salvage_value, useful_life_months,\n            accumulated_depreciation, net_book_value, status, acquisition_journal_entry_id\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $6, 'active', $9)\n        RETURNING id, asset_code, name, asset_category, acquisition_date,\n                  acquisition_cost, salvage_value, useful_life_months,\n                  accumulated_depreciation, net_book_value, status, acquisition_journal_entry_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "asset_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "asset_category",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "acquisition_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "acquisition_cost",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 6,
+        "name": "salvage_value",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 7,
+        "name": "useful_life_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "accumulated_depreciation",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 9,
+        "name": "net_book_value",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "acquisition_journal_entry_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Date",
+        "Numeric",
+        "Numeric",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "c87d083a8ba197bced92d3b1fb7063a4cd2e06ad0823b8b91e6a8ace2533a98d"
+}

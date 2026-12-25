@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, asset_code, name, acquisition_cost, salvage_value, useful_life_months, accumulated_depreciation\n        FROM fixed_assets\n        WHERE status = 'active'\n          AND acquisition_date <= $1\n          AND NOT EXISTS (\n              SELECT 1 FROM fixed_asset_depreciations d\n              WHERE d.asset_id = fixed_assets.id AND d.period_ym = $2\n          )\n        FOR UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "asset_code",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "acquisition_cost",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 4,
+        "name": "salvage_value",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 5,
+        "name": "useful_life_months",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "accumulated_depreciation",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "768e5397fdc9cf300ebc015667111105e3a51284d767cf44daa632d45d4b9be9"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE b2b_quotations SET status = 'converted' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf0f1fb9f064263f6af908cfee223fb0e9d418dec167ee3c872a55972d695f59"
+}

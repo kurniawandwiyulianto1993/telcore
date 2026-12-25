@@ -3,7 +3,7 @@ use std::time::Instant;
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     compute_arpu, compute_churn_rate_percent, compute_collection_ratio_percent,
     compute_sla_compliance_percent, validate_analytics_date_range, CustomerSegmentFilter,
@@ -90,7 +90,7 @@ pub async fn get_executive_kpis(
     let allowed_branches = query.allowed_branch_ids.as_deref();
 
     // 1. MRR, active customers/subscriptions, new activations & churn
-    let sub_fut = sqlx::query(
+    let sub_fut = sqlx::query!(
         r#"
         WITH active_subs AS (
             SELECT
@@ -131,26 +131,26 @@ pub async fn get_executive_kpis(
               AND ($5::text IS NULL OR c.customer_type = $5)
         )
         SELECT
-            COALESCE((SELECT SUM(effective_mrc) FROM active_subs), 0)::numeric(18,4) AS mrr,
-            (SELECT COUNT(DISTINCT customer_id) FROM active_subs)::bigint AS active_customers,
-            (SELECT COUNT(*) FROM active_subs)::bigint AS active_subscriptions,
+            COALESCE((SELECT SUM(effective_mrc) FROM active_subs), 0)::numeric(18,4) AS "mrr!",
+            (SELECT COUNT(DISTINCT customer_id) FROM active_subs)::bigint AS "active_customers!",
+            (SELECT COUNT(*) FROM active_subs)::bigint AS "active_subscriptions!",
             (SELECT COUNT(DISTINCT subscription_id)
              FROM period_transitions
-             WHERE to_status = 'active' AND from_status IS DISTINCT FROM 'suspended')::bigint AS new_subscriptions,
+             WHERE to_status = 'active' AND from_status IS DISTINCT FROM 'suspended')::bigint AS "new_subscriptions!",
             (SELECT COUNT(DISTINCT subscription_id)
              FROM period_transitions
-             WHERE to_status = 'terminated')::bigint AS churned_subscriptions
+             WHERE to_status = 'terminated')::bigint AS "churned_subscriptions!"
         "#,
+        query.period_start,
+        query.period_end,
+        query.branch_id,
+        allowed_branches,
+        segment_filter,
     )
-    .bind(query.period_start)
-    .bind(query.period_end)
-    .bind(query.branch_id)
-    .bind(allowed_branches)
-    .bind(segment_filter)
     .fetch_one(pool);
 
     // 2. Invoices, Collections & Sub-ledger Reconciliation
-    let billing_fut = sqlx::query(
+    let billing_fut = sqlx::query!(
         r#"
         WITH scoped_invoices AS (
             SELECT
@@ -168,8 +168,8 @@ pub async fn get_executive_kpis(
               AND ($5::text IS NULL OR c.customer_type = $5)
         )
         SELECT
-            COALESCE((SELECT SUM(total_amount) FROM scoped_invoices), 0)::numeric(18,4) AS total_invoiced,
-            COALESCE((SELECT SUM(paid_amount + deposit_applied_amount) FROM scoped_invoices), 0)::numeric(18,4) AS total_collected,
+            COALESCE((SELECT SUM(total_amount) FROM scoped_invoices), 0)::numeric(18,4) AS "total_invoiced!",
+            COALESCE((SELECT SUM(paid_amount + deposit_applied_amount) FROM scoped_invoices), 0)::numeric(18,4) AS "total_collected!",
             COALESCE((
                 SELECT SUM(jel.debit)
                 FROM journal_entries je
@@ -177,25 +177,25 @@ pub async fn get_executive_kpis(
                 WHERE je.reference_type = 'invoice_issued'
                   AND je.reference_id IN (SELECT id FROM scoped_invoices)
                   AND jel.account_code = $6
-            ), 0)::numeric(18,4) AS subledger_ar_billed,
+            ), 0)::numeric(18,4) AS "subledger_ar_billed!",
             COALESCE((
                 SELECT SUM(p.applied_amount)
                 FROM payments p
                 WHERE p.status = 'settled'
                   AND p.invoice_id IN (SELECT id FROM scoped_invoices)
-            ), 0)::numeric(18,4) AS subledger_settled_payments
+            ), 0)::numeric(18,4) AS "subledger_settled_payments!"
         "#,
+        query.period_start,
+        query.period_end,
+        query.branch_id,
+        allowed_branches,
+        segment_filter,
+        COA_ACCOUNTS_RECEIVABLE,
     )
-    .bind(query.period_start)
-    .bind(query.period_end)
-    .bind(query.branch_id)
-    .bind(allowed_branches)
-    .bind(segment_filter)
-    .bind(COA_ACCOUNTS_RECEIVABLE)
     .fetch_one(pool);
 
     // 3. Ticket SLA Compliance
-    let sla_fut = sqlx::query(
+    let sla_fut = sqlx::query!(
         r#"
         WITH scoped_tickets AS (
             SELECT
@@ -237,21 +237,21 @@ pub async fn get_executive_kpis(
             FROM scoped_tickets st
         )
         SELECT
-            COUNT(*)::bigint AS total_tickets,
-            COUNT(*) FILTER (WHERE is_compliant)::bigint AS sla_compliant_tickets,
-            COUNT(*) FILTER (WHERE NOT is_compliant)::bigint AS sla_breached_tickets
+            COUNT(*)::bigint AS "total_tickets!",
+            COUNT(*) FILTER (WHERE is_compliant)::bigint AS "sla_compliant_tickets!",
+            COUNT(*) FILTER (WHERE NOT is_compliant)::bigint AS "sla_breached_tickets!"
         FROM ticket_eval
         "#,
+        query.period_start,
+        query.period_end,
+        query.branch_id,
+        allowed_branches,
+        segment_filter,
     )
-    .bind(query.period_start)
-    .bind(query.period_end)
-    .bind(query.branch_id)
-    .bind(allowed_branches)
-    .bind(segment_filter)
     .fetch_one(pool);
 
     // 4. Segment Breakdown (Residential vs Corporate)
-    let seg_fut = sqlx::query(
+    let seg_fut = sqlx::query!(
         r#"
         WITH segments AS (
             SELECT unnest(ARRAY['residential', 'corporate']) AS segment
@@ -294,28 +294,28 @@ pub async fn get_executive_kpis(
             GROUP BY c.customer_type
         )
         SELECT
-            seg.segment,
-            COALESCE(sa.active_customers, 0)::bigint AS active_customers,
-            COALESCE(sa.active_subscriptions, 0)::bigint AS active_subscriptions,
-            COALESCE(sa.mrr, 0)::numeric(18,4) AS mrr,
-            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS total_invoiced,
-            COALESCE(ia.total_collected, 0)::numeric(18,4) AS total_collected
+            seg.segment AS "segment!",
+            COALESCE(sa.active_customers, 0)::bigint AS "active_customers!",
+            COALESCE(sa.active_subscriptions, 0)::bigint AS "active_subscriptions!",
+            COALESCE(sa.mrr, 0)::numeric(18,4) AS "mrr!",
+            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS "total_invoiced!",
+            COALESCE(ia.total_collected, 0)::numeric(18,4) AS "total_collected!"
         FROM segments seg
         LEFT JOIN sub_agg sa ON sa.segment = seg.segment
         LEFT JOIN inv_agg ia ON ia.segment = seg.segment
         WHERE ($5::text IS NULL OR seg.segment = $5)
         ORDER BY seg.segment ASC
         "#,
+        query.period_start,
+        query.period_end,
+        query.branch_id,
+        allowed_branches,
+        segment_filter,
     )
-    .bind(query.period_start)
-    .bind(query.period_end)
-    .bind(query.branch_id)
-    .bind(allowed_branches)
-    .bind(segment_filter)
     .fetch_all(pool);
 
     // 5. Branch Breakdown
-    let branch_fut = sqlx::query(
+    let branch_fut = sqlx::query!(
         r#"
         WITH scoped_branches AS (
             SELECT id, code, name
@@ -391,25 +391,25 @@ pub async fn get_executive_kpis(
             b.id AS branch_id,
             b.code AS branch_code,
             b.name AS branch_name,
-            COALESCE(sa.active_customers, 0)::bigint AS active_customers,
-            COALESCE(sa.active_subscriptions, 0)::bigint AS active_subscriptions,
-            COALESCE(sa.mrr, 0)::numeric(18,4) AS mrr,
-            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS total_invoiced,
-            COALESCE(ia.total_collected, 0)::numeric(18,4) AS total_collected,
-            COALESCE(ta.total_tickets, 0)::bigint AS total_tickets,
-            COALESCE(ta.compliant_tickets, 0)::bigint AS compliant_tickets
+            COALESCE(sa.active_customers, 0)::bigint AS "active_customers!",
+            COALESCE(sa.active_subscriptions, 0)::bigint AS "active_subscriptions!",
+            COALESCE(sa.mrr, 0)::numeric(18,4) AS "mrr!",
+            COALESCE(ia.total_invoiced, 0)::numeric(18,4) AS "total_invoiced!",
+            COALESCE(ia.total_collected, 0)::numeric(18,4) AS "total_collected!",
+            COALESCE(ta.total_tickets, 0)::bigint AS "total_tickets!",
+            COALESCE(ta.compliant_tickets, 0)::bigint AS "compliant_tickets!"
         FROM scoped_branches b
         LEFT JOIN sub_agg sa ON sa.branch_id = b.id
         LEFT JOIN inv_agg ia ON ia.branch_id = b.id
         LEFT JOIN tkt_agg ta ON ta.branch_id = b.id
         ORDER BY b.code ASC
         "#,
+        query.period_start,
+        query.period_end,
+        query.branch_id,
+        allowed_branches,
+        segment_filter,
     )
-    .bind(query.period_start)
-    .bind(query.period_end)
-    .bind(query.branch_id)
-    .bind(allowed_branches)
-    .bind(segment_filter)
     .fetch_all(pool);
 
     let sub_row = sub_fut.await?;
@@ -418,11 +418,11 @@ pub async fn get_executive_kpis(
     let seg_rows = seg_fut.await?;
     let branch_rows = branch_fut.await?;
 
-    let mrr: Decimal = sub_row.try_get("mrr")?;
-    let active_customers: i64 = sub_row.try_get("active_customers")?;
-    let active_subscriptions: i64 = sub_row.try_get("active_subscriptions")?;
-    let new_subscriptions: i64 = sub_row.try_get("new_subscriptions")?;
-    let churned_subscriptions: i64 = sub_row.try_get("churned_subscriptions")?;
+    let mrr = sub_row.mrr;
+    let active_customers = sub_row.active_customers;
+    let active_subscriptions = sub_row.active_subscriptions;
+    let new_subscriptions = sub_row.new_subscriptions;
+    let churned_subscriptions = sub_row.churned_subscriptions;
 
     let arpu =
         compute_arpu(mrr, active_customers).map_err(|e| DbError::Validation(e.to_string()))?;
@@ -432,31 +432,31 @@ pub async fn get_executive_kpis(
     )
     .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let total_invoiced: Decimal = billing_row.try_get("total_invoiced")?;
-    let total_collected: Decimal = billing_row.try_get("total_collected")?;
-    let subledger_ar_billed: Decimal = billing_row.try_get("subledger_ar_billed")?;
-    let subledger_settled_payments: Decimal = billing_row.try_get("subledger_settled_payments")?;
+    let total_invoiced = billing_row.total_invoiced;
+    let total_collected = billing_row.total_collected;
+    let subledger_ar_billed = billing_row.subledger_ar_billed;
+    let subledger_settled_payments = billing_row.subledger_settled_payments;
     let collection_ratio_percent =
         compute_collection_ratio_percent(total_collected, total_invoiced)
             .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let total_tickets: i64 = sla_row.try_get("total_tickets")?;
-    let sla_compliant_tickets: i64 = sla_row.try_get("sla_compliant_tickets")?;
-    let sla_breached_tickets: i64 = sla_row.try_get("sla_breached_tickets")?;
+    let total_tickets = sla_row.total_tickets;
+    let sla_compliant_tickets = sla_row.sla_compliant_tickets;
+    let sla_breached_tickets = sla_row.sla_breached_tickets;
     let sla_compliance_percent =
         compute_sla_compliance_percent(sla_compliant_tickets, total_tickets)
             .map_err(|e| DbError::Validation(e.to_string()))?;
 
     let mut segment_breakdown = Vec::with_capacity(seg_rows.len());
     for row in seg_rows {
-        let seg_mrr: Decimal = row.try_get("mrr")?;
-        let seg_cust: i64 = row.try_get("active_customers")?;
-        let seg_invoiced: Decimal = row.try_get("total_invoiced")?;
-        let seg_collected: Decimal = row.try_get("total_collected")?;
+        let seg_mrr = row.mrr;
+        let seg_cust = row.active_customers;
+        let seg_invoiced = row.total_invoiced;
+        let seg_collected = row.total_collected;
         segment_breakdown.push(SegmentKpiBreakdown {
-            segment: row.try_get("segment")?,
+            segment: row.segment,
             active_customers: seg_cust,
-            active_subscriptions: row.try_get("active_subscriptions")?,
+            active_subscriptions: row.active_subscriptions,
             mrr: seg_mrr,
             arpu: compute_arpu(seg_mrr, seg_cust)
                 .map_err(|e| DbError::Validation(e.to_string()))?,
@@ -469,17 +469,17 @@ pub async fn get_executive_kpis(
 
     let mut branch_breakdown = Vec::with_capacity(branch_rows.len());
     for row in branch_rows {
-        let b_invoiced: Decimal = row.try_get("total_invoiced")?;
-        let b_collected: Decimal = row.try_get("total_collected")?;
-        let b_tickets: i64 = row.try_get("total_tickets")?;
-        let b_compliant: i64 = row.try_get("compliant_tickets")?;
+        let b_invoiced = row.total_invoiced;
+        let b_collected = row.total_collected;
+        let b_tickets = row.total_tickets;
+        let b_compliant = row.compliant_tickets;
         branch_breakdown.push(BranchKpiBreakdown {
-            branch_id: row.try_get("branch_id")?,
-            branch_code: row.try_get("branch_code")?,
-            branch_name: row.try_get("branch_name")?,
-            active_customers: row.try_get("active_customers")?,
-            active_subscriptions: row.try_get("active_subscriptions")?,
-            mrr: row.try_get("mrr")?,
+            branch_id: row.branch_id,
+            branch_code: row.branch_code,
+            branch_name: row.branch_name,
+            active_customers: row.active_customers,
+            active_subscriptions: row.active_subscriptions,
+            mrr: row.mrr,
             total_invoiced: b_invoiced,
             total_collected: b_collected,
             collection_ratio_percent: compute_collection_ratio_percent(b_collected, b_invoiced)

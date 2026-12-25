@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH scoped_invoices AS (\n            SELECT\n                i.id,\n                i.total_amount,\n                i.paid_amount,\n                i.deposit_applied_amount\n            FROM invoices i\n            JOIN customers c ON c.id = i.customer_id\n            WHERE i.status <> 'void'\n              AND i.issue_date >= $1\n              AND i.issue_date <= $2\n              AND ($3::uuid IS NULL OR i.branch_id = $3)\n              AND ($4::uuid[] IS NULL OR i.branch_id = ANY($4))\n              AND ($5::text IS NULL OR c.customer_type = $5)\n        )\n        SELECT\n            COALESCE((SELECT SUM(total_amount) FROM scoped_invoices), 0)::numeric(18,4) AS \"total_invoiced!\",\n            COALESCE((SELECT SUM(paid_amount + deposit_applied_amount) FROM scoped_invoices), 0)::numeric(18,4) AS \"total_collected!\",\n            COALESCE((\n                SELECT SUM(jel.debit)\n                FROM journal_entries je\n                JOIN journal_entry_lines jel ON jel.journal_entry_id = je.id\n                WHERE je.reference_type = 'invoice_issued'\n                  AND je.reference_id IN (SELECT id FROM scoped_invoices)\n                  AND jel.account_code = $6\n            ), 0)::numeric(18,4) AS \"subledger_ar_billed!\",\n            COALESCE((\n                SELECT SUM(p.applied_amount)\n                FROM payments p\n                WHERE p.status = 'settled'\n                  AND p.invoice_id IN (SELECT id FROM scoped_invoices)\n            ), 0)::numeric(18,4) AS \"subledger_settled_payments!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total_invoiced!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 1,
+        "name": "total_collected!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 2,
+        "name": "subledger_ar_billed!",
+        "type_info": "Numeric"
+      },
+      {
+        "ordinal": 3,
+        "name": "subledger_settled_payments!",
+        "type_info": "Numeric"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date",
+        "Uuid",
+        "UuidArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "481a923fa23a667548db000817a7bf957d41d154319780c419983074c9e46f59"
+}
