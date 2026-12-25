@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     calculate_partner_commission, calculate_quotation_totals, evaluate_churn_risk,
     render_quotation_pdf, ChurnRiskEvaluation, QuotationLineItem, QuotationPdfInput,
@@ -98,17 +98,17 @@ pub async fn create_quotation_version(
         calculate_quotation_totals(&input.items).map_err(|e| DbError::Validation(e.to_string()))?;
 
     let mut tx = pool.begin().await?;
-    let next_ver: i32 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(version), 0) + 1 FROM b2b_quotations WHERE quote_number = $1",
+    let next_ver: i32 = sqlx::query_scalar!(
+        r#"SELECT COALESCE(MAX(version), 0) + 1 AS "next_ver!" FROM b2b_quotations WHERE quote_number = $1"#,
+        &qnum,
     )
-    .bind(&qnum)
     .fetch_one(&mut *tx)
     .await?;
 
     let items_json =
         serde_json::to_value(&input.items).map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO b2b_quotations (
             quote_number, version, customer_id, currency, valid_until,
@@ -118,37 +118,37 @@ pub async fn create_quotation_version(
         RETURNING id, quote_number, version, customer_id, currency, valid_until,
                   items_json, subtotal, discount_total, net_total, status, created_at
         "#,
+        &qnum,
+        next_ver,
+        input.customer_id,
+        &currency,
+        input.valid_until,
+        items_json,
+        totals.subtotal,
+        totals.discount_total,
+        totals.net_total,
+        input.created_by,
     )
-    .bind(&qnum)
-    .bind(next_ver)
-    .bind(input.customer_id)
-    .bind(&currency)
-    .bind(input.valid_until)
-    .bind(items_json)
-    .bind(totals.subtotal)
-    .bind(totals.discount_total)
-    .bind(totals.net_total)
-    .bind(input.created_by)
     .fetch_one(&mut *tx)
     .await?;
 
     tx.commit().await?;
 
-    let items: Vec<QuotationLineItem> = serde_json::from_value(row.get("items_json"))
-        .map_err(|e| DbError::Validation(e.to_string()))?;
+    let items: Vec<QuotationLineItem> =
+        serde_json::from_value(row.items_json).map_err(|e| DbError::Validation(e.to_string()))?;
     Ok(QuotationRecord {
-        id: row.get("id"),
-        quote_number: row.get("quote_number"),
-        version: row.get("version"),
-        customer_id: row.get("customer_id"),
-        currency: row.get("currency"),
-        valid_until: row.get("valid_until"),
+        id: row.id,
+        quote_number: row.quote_number,
+        version: row.version,
+        customer_id: row.customer_id,
+        currency: row.currency,
+        valid_until: row.valid_until,
         items,
-        subtotal: row.get("subtotal"),
-        discount_total: row.get("discount_total"),
-        net_total: row.get("net_total"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
+        subtotal: row.subtotal,
+        discount_total: row.discount_total,
+        net_total: row.net_total,
+        status: row.status,
+        created_at: row.created_at,
     })
 }
 
@@ -156,7 +156,7 @@ pub async fn generate_quotation_pdf_bytes(
     pool: &PgPool,
     quotation_id: Uuid,
 ) -> Result<Vec<u8>, DbError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT q.quote_number, q.version, c.full_name AS customer_name,
                q.currency, q.valid_until, q.items_json
@@ -164,21 +164,21 @@ pub async fn generate_quotation_pdf_bytes(
         JOIN customers c ON c.id = q.customer_id
         WHERE q.id = $1
         "#,
+        quotation_id,
     )
-    .bind(quotation_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| DbError::Validation("quotation tidak ditemukan".into()))?;
 
-    let items: Vec<QuotationLineItem> = serde_json::from_value(row.get("items_json"))
-        .map_err(|e| DbError::Validation(e.to_string()))?;
+    let items: Vec<QuotationLineItem> =
+        serde_json::from_value(row.items_json).map_err(|e| DbError::Validation(e.to_string()))?;
 
     render_quotation_pdf(&QuotationPdfInput {
-        quote_number: row.get("quote_number"),
-        version: row.get("version"),
-        customer_name: row.get("customer_name"),
-        currency: row.get("currency"),
-        valid_until: row.get("valid_until"),
+        quote_number: row.quote_number,
+        version: row.version,
+        customer_name: row.customer_name,
+        currency: row.currency,
+        valid_until: row.valid_until,
         items,
     })
     .map_err(|e| DbError::Validation(e.to_string()))
@@ -199,40 +199,41 @@ pub async fn convert_quotation_to_contract(
     }
 
     let mut tx = pool.begin().await?;
-    let q = sqlx::query(
+    let q = sqlx::query!(
         "SELECT id, customer_id, currency, net_total, status FROM b2b_quotations WHERE id = $1 FOR UPDATE",
+        quotation_id,
     )
-    .bind(quotation_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| DbError::Validation("quotation tidak ditemukan".into()))?;
 
-    let status: String = q.get("status");
-    if status == "converted" {
+    if q.status == "converted" {
         return Err(DbError::Conflict(
             "quotation sudah pernah dikonversi ke kontrak".into(),
         ));
     }
 
-    sqlx::query("UPDATE b2b_quotations SET status = 'converted' WHERE id = $1")
-        .bind(quotation_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query!(
+        "UPDATE b2b_quotations SET status = 'converted' WHERE id = $1",
+        quotation_id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO b2b_contracts (contract_number, quotation_id, customer_id, currency, total_value, start_date, end_date, status)
         VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
         RETURNING id, contract_number, quotation_id, customer_id, currency, total_value, start_date, end_date, status, created_at
         "#,
+        &cnum,
+        quotation_id,
+        q.customer_id,
+        q.currency,
+        q.net_total,
+        start_date,
+        end_date,
     )
-    .bind(&cnum)
-    .bind(quotation_id)
-    .bind(q.get::<Uuid, _>("customer_id"))
-    .bind(q.get::<String, _>("currency"))
-    .bind(q.get::<Decimal, _>("net_total"))
-    .bind(start_date)
-    .bind(end_date)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
@@ -245,16 +246,16 @@ pub async fn convert_quotation_to_contract(
     tx.commit().await?;
 
     Ok(ContractRecord {
-        id: row.get("id"),
-        contract_number: row.get("contract_number"),
-        quotation_id: row.get("quotation_id"),
-        customer_id: row.get("customer_id"),
-        currency: row.get("currency"),
-        total_value: row.get("total_value"),
-        start_date: row.get("start_date"),
-        end_date: row.get("end_date"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
+        id: row.id,
+        contract_number: row.contract_number,
+        quotation_id: row.quotation_id,
+        customer_id: row.customer_id,
+        currency: row.currency,
+        total_value: row.total_value,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        status: row.status,
+        created_at: row.created_at,
     })
 }
 
@@ -274,17 +275,17 @@ pub async fn create_sales_partner(
     let _ = calculate_partner_commission(Decimal::from(100), input.commission_percent)
         .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO sales_partners (code, name, partner_type, commission_percent)
         VALUES ($1, $2, $3, $4)
         RETURNING id, code, name, partner_type, commission_percent, is_active, created_at
         "#,
+        code,
+        name,
+        ptype,
+        input.commission_percent,
     )
-    .bind(code)
-    .bind(name)
-    .bind(ptype)
-    .bind(input.commission_percent)
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -295,13 +296,13 @@ pub async fn create_sales_partner(
     })?;
 
     Ok(PartnerRecord {
-        id: row.get("id"),
-        code: row.get("code"),
-        name: row.get("name"),
-        partner_type: row.get("partner_type"),
-        commission_percent: row.get("commission_percent"),
-        is_active: row.get("is_active"),
-        created_at: row.get("created_at"),
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        partner_type: row.partner_type,
+        commission_percent: row.commission_percent,
+        is_active: row.is_active,
+        created_at: row.created_at,
     })
 }
 
@@ -312,10 +313,10 @@ pub async fn accrue_partner_commission(
     invoice_id: Option<Uuid>,
     deal_amount: Decimal,
 ) -> Result<PartnerCommissionRecord, DbError> {
-    let pct: Decimal = sqlx::query_scalar(
+    let pct: Decimal = sqlx::query_scalar!(
         "SELECT commission_percent FROM sales_partners WHERE id = $1 AND is_active = TRUE",
+        partner_id,
     )
-    .bind(partner_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| DbError::Validation("partner aktif tidak ditemukan".into()))?;
@@ -323,32 +324,32 @@ pub async fn accrue_partner_commission(
     let comm = calculate_partner_commission(deal_amount, pct)
         .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO partner_commissions (partner_id, contract_id, invoice_id, deal_amount, commission_percent, commission_amount, status)
         VALUES ($1, $2, $3, $4, $5, $6, 'accrued')
         RETURNING id, partner_id, contract_id, invoice_id, deal_amount, commission_percent, commission_amount, status, created_at
         "#,
+        partner_id,
+        contract_id,
+        invoice_id,
+        deal_amount,
+        pct,
+        comm,
     )
-    .bind(partner_id)
-    .bind(contract_id)
-    .bind(invoice_id)
-    .bind(deal_amount)
-    .bind(pct)
-    .bind(comm)
     .fetch_one(pool)
     .await?;
 
     Ok(PartnerCommissionRecord {
-        id: row.get("id"),
-        partner_id: row.get("partner_id"),
-        contract_id: row.get("contract_id"),
-        invoice_id: row.get("invoice_id"),
-        deal_amount: row.get("deal_amount"),
-        commission_percent: row.get("commission_percent"),
-        commission_amount: row.get("commission_amount"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
+        id: row.id,
+        partner_id: row.partner_id,
+        contract_id: row.contract_id,
+        invoice_id: row.invoice_id,
+        deal_amount: row.deal_amount,
+        commission_percent: row.commission_percent,
+        commission_amount: row.commission_amount,
+        status: row.status,
+        created_at: row.created_at,
     })
 }
 
@@ -356,28 +357,28 @@ pub async fn compute_customer_churn_risk(
     pool: &PgPool,
     customer_id: Uuid,
 ) -> Result<ChurnRiskEvaluation, DbError> {
-    let tickets_30d: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM tickets WHERE customer_id = $1 AND created_at >= NOW() - INTERVAL '30 days'",
+    let tickets_30d: i64 = sqlx::query_scalar!(
+        r#"SELECT COUNT(*)::bigint AS "count!" FROM tickets WHERE customer_id = $1 AND created_at >= NOW() - INTERVAL '30 days'"#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_one(pool)
     .await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT
-            COUNT(*) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE)::bigint AS late_count,
-            COALESCE(MAX(GREATEST((CURRENT_DATE - due_date)::int, 0)) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE), 0) AS max_overdue_days
+            COUNT(*) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE)::bigint AS "late_count!",
+            COALESCE(MAX(GREATEST((CURRENT_DATE - due_date)::int, 0)) FILTER (WHERE status IN ('overdue', 'issued', 'partially_paid') AND due_date < CURRENT_DATE), 0) AS "max_overdue_days!"
         FROM invoices
         WHERE customer_id = $1
         "#,
+        customer_id,
     )
-    .bind(customer_id)
     .fetch_one(pool)
     .await?;
 
-    let late_count: i64 = row.get("late_count");
-    let max_overdue_days: i32 = row.get("max_overdue_days");
+    let late_count = row.late_count;
+    let max_overdue_days = row.max_overdue_days;
 
     evaluate_churn_risk(tickets_30d as i32, late_count as i32, max_overdue_days)
         .map_err(|e| DbError::Validation(e.to_string()))

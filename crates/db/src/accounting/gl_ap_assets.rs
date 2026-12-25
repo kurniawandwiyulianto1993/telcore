@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     build_financial_statements, calculate_monthly_straight_line_depreciation,
     validate_manual_journal_lines, AccountBalanceRow, FinancialStatements, ManualJournalLineInput,
@@ -101,7 +101,7 @@ async fn insert_balanced_journal_tx(
     let total =
         validate_manual_journal_lines(lines).map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let journal_id: Uuid = sqlx::query_scalar(
+    let journal_id: Uuid = sqlx::query_scalar!(
         r#"
         INSERT INTO journal_entries (
             entry_number, entry_date, reference_type, reference_id,
@@ -110,14 +110,14 @@ async fn insert_balanced_journal_tx(
         VALUES ($1, $2, $3, $4, 'IDR', $5, $6, $6, $7)
         RETURNING id
         "#,
+        entry_number,
+        entry_date,
+        reference_type,
+        reference_id,
+        description,
+        total,
+        idempotency_key,
     )
-    .bind(entry_number)
-    .bind(entry_date)
-    .bind(reference_type)
-    .bind(reference_id)
-    .bind(description)
-    .bind(total)
-    .bind(idempotency_key)
     .fetch_one(&mut **tx)
     .await
     .map_err(|e| match &e {
@@ -131,17 +131,17 @@ async fn insert_balanced_journal_tx(
     })?;
 
     for line in lines {
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO journal_entry_lines (journal_entry_id, account_code, debit, credit, memo)
             VALUES ($1, $2, $3, $4, $5)
             "#,
+            journal_id,
+            line.account_code.trim(),
+            line.debit,
+            line.credit,
+            line.memo.trim(),
         )
-        .bind(journal_id)
-        .bind(line.account_code.trim())
-        .bind(line.debit)
-        .bind(line.credit)
-        .bind(line.memo.trim())
         .execute(&mut **tx)
         .await?;
     }
@@ -182,7 +182,7 @@ pub async fn close_accounting_period(
             "format period_ym harus YYYY-MM dan end_date >= start_date".into(),
         ));
     }
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO accounting_periods (period_ym, start_date, end_date, status, closed_by, closed_at)
         VALUES ($1, $2, $3, 'closed', $4, NOW())
@@ -190,21 +190,21 @@ pub async fn close_accounting_period(
         DO UPDATE SET status = 'closed', closed_by = EXCLUDED.closed_by, closed_at = NOW()
         RETURNING id, period_ym, start_date, end_date, status, closed_at
         "#,
+        ym,
+        start_date,
+        end_date,
+        closed_by,
     )
-    .bind(ym)
-    .bind(start_date)
-    .bind(end_date)
-    .bind(closed_by)
     .fetch_one(pool)
     .await?;
 
     Ok(AccountingPeriodRecord {
-        id: row.get("id"),
-        period_ym: row.get("period_ym"),
-        start_date: row.get("start_date"),
-        end_date: row.get("end_date"),
-        status: row.get("status"),
-        closed_at: row.get("closed_at"),
+        id: row.id,
+        period_ym: row.period_ym,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        status: row.status,
+        closed_at: row.closed_at,
     })
 }
 
@@ -248,36 +248,36 @@ pub async fn create_ap_bill(
     )
     .await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO ap_bills (id, bill_number, vendor_name, expense_account_code, bill_date, due_date, amount, status, accrual_journal_entry_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8)
         RETURNING id, bill_number, vendor_name, expense_account_code, bill_date, due_date, amount, status, accrual_journal_entry_id, payment_journal_entry_id
         "#,
+        bill_id,
+        input.bill_number.trim(),
+        input.vendor_name.trim(),
+        input.expense_account_code.trim(),
+        input.bill_date,
+        input.due_date,
+        input.amount,
+        jid,
     )
-    .bind(bill_id)
-    .bind(input.bill_number.trim())
-    .bind(input.vendor_name.trim())
-    .bind(input.expense_account_code.trim())
-    .bind(input.bill_date)
-    .bind(input.due_date)
-    .bind(input.amount)
-    .bind(jid)
     .fetch_one(&mut *tx)
     .await?;
 
     tx.commit().await?;
     Ok(ApBillRecord {
-        id: row.get("id"),
-        bill_number: row.get("bill_number"),
-        vendor_name: row.get("vendor_name"),
-        expense_account_code: row.get("expense_account_code"),
-        bill_date: row.get("bill_date"),
-        due_date: row.get("due_date"),
-        amount: row.get("amount"),
-        status: row.get("status"),
-        accrual_journal_entry_id: row.get("accrual_journal_entry_id"),
-        payment_journal_entry_id: row.get("payment_journal_entry_id"),
+        id: row.id,
+        bill_number: row.bill_number,
+        vendor_name: row.vendor_name,
+        expense_account_code: row.expense_account_code,
+        bill_date: row.bill_date,
+        due_date: row.due_date,
+        amount: row.amount,
+        status: row.status,
+        accrual_journal_entry_id: row.accrual_journal_entry_id,
+        payment_journal_entry_id: row.payment_journal_entry_id,
     })
 }
 
@@ -287,21 +287,20 @@ pub async fn pay_ap_bill(
     payment_date: NaiveDate,
 ) -> Result<ApBillRecord, DbError> {
     let mut tx = pool.begin().await?;
-    let cur = sqlx::query(
+    let cur = sqlx::query!(
         "SELECT bill_number, vendor_name, amount, status FROM ap_bills WHERE id = $1 FOR UPDATE",
+        bill_id,
     )
-    .bind(bill_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| DbError::Validation("tagihan AP tidak ditemukan".into()))?;
 
-    let status: String = cur.get("status");
-    if status == "paid" {
+    if cur.status == "paid" {
         return Err(DbError::Conflict("tagihan AP sudah lunas".into()));
     }
-    let bill_number: String = cur.get("bill_number");
-    let vendor_name: String = cur.get("vendor_name");
-    let amount: Decimal = cur.get("amount");
+    let bill_number = cur.bill_number;
+    let vendor_name = cur.vendor_name;
+    let amount = cur.amount;
 
     let pay_jid = insert_balanced_journal_tx(
         &mut tx,
@@ -328,31 +327,31 @@ pub async fn pay_ap_bill(
     )
     .await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         UPDATE ap_bills
         SET status = 'paid', payment_journal_entry_id = $2, paid_at = NOW()
         WHERE id = $1
         RETURNING id, bill_number, vendor_name, expense_account_code, bill_date, due_date, amount, status, accrual_journal_entry_id, payment_journal_entry_id
         "#,
+        bill_id,
+        pay_jid,
     )
-    .bind(bill_id)
-    .bind(pay_jid)
     .fetch_one(&mut *tx)
     .await?;
 
     tx.commit().await?;
     Ok(ApBillRecord {
-        id: row.get("id"),
-        bill_number: row.get("bill_number"),
-        vendor_name: row.get("vendor_name"),
-        expense_account_code: row.get("expense_account_code"),
-        bill_date: row.get("bill_date"),
-        due_date: row.get("due_date"),
-        amount: row.get("amount"),
-        status: row.get("status"),
-        accrual_journal_entry_id: row.get("accrual_journal_entry_id"),
-        payment_journal_entry_id: row.get("payment_journal_entry_id"),
+        id: row.id,
+        bill_number: row.bill_number,
+        vendor_name: row.vendor_name,
+        expense_account_code: row.expense_account_code,
+        bill_date: row.bill_date,
+        due_date: row.due_date,
+        amount: row.amount,
+        status: row.status,
+        accrual_journal_entry_id: row.accrual_journal_entry_id,
+        payment_journal_entry_id: row.payment_journal_entry_id,
     })
 }
 
@@ -360,53 +359,57 @@ pub async fn get_financial_statements(
     pool: &PgPool,
     as_of_date: Option<NaiveDate>,
 ) -> Result<FinancialStatements, DbError> {
-    let rows = match as_of_date {
-        Some(dt) => {
-            sqlx::query(
-                r#"
-                SELECT c.code, c.name, c.category, c.normal_side,
-                       COALESCE(SUM(l.debit), 0) AS total_debit,
-                       COALESCE(SUM(l.credit), 0) AS total_credit
-                FROM chart_of_accounts c
-                LEFT JOIN journal_entry_lines l ON l.account_code = c.code
-                LEFT JOIN journal_entries e ON e.id = l.journal_entry_id AND e.entry_date <= $1
-                WHERE e.id IS NOT NULL OR l.id IS NULL
-                GROUP BY c.code, c.name, c.category, c.normal_side
-                ORDER BY c.code ASC
-                "#,
-            )
-            .bind(dt)
-            .fetch_all(pool)
-            .await?
-        }
-        None => {
-            sqlx::query(
-                r#"
-                SELECT c.code, c.name, c.category, c.normal_side,
-                       COALESCE(SUM(l.debit), 0) AS total_debit,
-                       COALESCE(SUM(l.credit), 0) AS total_credit
-                FROM chart_of_accounts c
-                LEFT JOIN journal_entry_lines l ON l.account_code = c.code
-                GROUP BY c.code, c.name, c.category, c.normal_side
-                ORDER BY c.code ASC
-                "#,
-            )
-            .fetch_all(pool)
-            .await?
-        }
-    };
-
-    let balances: Vec<AccountBalanceRow> = rows
+    let balances: Vec<AccountBalanceRow> = match as_of_date {
+        Some(dt) => sqlx::query!(
+            r#"
+            SELECT c.code, c.name, c.category, c.normal_side,
+                   COALESCE(SUM(l.debit), 0) AS "total_debit!",
+                   COALESCE(SUM(l.credit), 0) AS "total_credit!"
+            FROM chart_of_accounts c
+            LEFT JOIN journal_entry_lines l ON l.account_code = c.code
+            LEFT JOIN journal_entries e ON e.id = l.journal_entry_id AND e.entry_date <= $1
+            WHERE e.id IS NOT NULL OR l.id IS NULL
+            GROUP BY c.code, c.name, c.category, c.normal_side
+            ORDER BY c.code ASC
+            "#,
+            dt,
+        )
+        .fetch_all(pool)
+        .await?
         .into_iter()
         .map(|r| AccountBalanceRow {
-            account_code: r.get("code"),
-            account_name: r.get("name"),
-            category: r.get("category"),
-            normal_side: r.get("normal_side"),
-            total_debit: r.get("total_debit"),
-            total_credit: r.get("total_credit"),
+            account_code: r.code,
+            account_name: r.name,
+            category: r.category,
+            normal_side: r.normal_side,
+            total_debit: r.total_debit,
+            total_credit: r.total_credit,
         })
-        .collect();
+        .collect(),
+        None => sqlx::query!(
+            r#"
+            SELECT c.code, c.name, c.category, c.normal_side,
+                   COALESCE(SUM(l.debit), 0) AS "total_debit!",
+                   COALESCE(SUM(l.credit), 0) AS "total_credit!"
+            FROM chart_of_accounts c
+            LEFT JOIN journal_entry_lines l ON l.account_code = c.code
+            GROUP BY c.code, c.name, c.category, c.normal_side
+            ORDER BY c.code ASC
+            "#,
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|r| AccountBalanceRow {
+            account_code: r.code,
+            account_name: r.name,
+            category: r.category,
+            normal_side: r.normal_side,
+            total_debit: r.total_debit,
+            total_credit: r.total_credit,
+        })
+        .collect(),
+    };
 
     Ok(build_financial_statements(&balances))
 }
@@ -463,7 +466,7 @@ pub async fn register_fixed_asset(
     )
     .await?;
 
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO fixed_assets (
             id, asset_code, name, asset_category, acquisition_date,
@@ -475,33 +478,33 @@ pub async fn register_fixed_asset(
                   acquisition_cost, salvage_value, useful_life_months,
                   accumulated_depreciation, net_book_value, status, acquisition_journal_entry_id
         "#,
+        asset_id,
+        &code,
+        input.name.trim(),
+        &cat,
+        input.acquisition_date,
+        input.acquisition_cost,
+        input.salvage_value,
+        input.useful_life_months,
+        acq_jid,
     )
-    .bind(asset_id)
-    .bind(&code)
-    .bind(input.name.trim())
-    .bind(&cat)
-    .bind(input.acquisition_date)
-    .bind(input.acquisition_cost)
-    .bind(input.salvage_value)
-    .bind(input.useful_life_months)
-    .bind(acq_jid)
     .fetch_one(&mut *tx)
     .await?;
 
     tx.commit().await?;
     Ok(FixedAssetRecord {
-        id: row.get("id"),
-        asset_code: row.get("asset_code"),
-        name: row.get("name"),
-        asset_category: row.get("asset_category"),
-        acquisition_date: row.get("acquisition_date"),
-        acquisition_cost: row.get("acquisition_cost"),
-        salvage_value: row.get("salvage_value"),
-        useful_life_months: row.get("useful_life_months"),
-        accumulated_depreciation: row.get("accumulated_depreciation"),
-        net_book_value: row.get("net_book_value"),
-        status: row.get("status"),
-        acquisition_journal_entry_id: row.get("acquisition_journal_entry_id"),
+        id: row.id,
+        asset_code: row.asset_code,
+        name: row.name,
+        asset_category: row.asset_category,
+        acquisition_date: row.acquisition_date,
+        acquisition_cost: row.acquisition_cost,
+        salvage_value: row.salvage_value,
+        useful_life_months: row.useful_life_months,
+        accumulated_depreciation: row.accumulated_depreciation,
+        net_book_value: row.net_book_value,
+        status: row.status,
+        acquisition_journal_entry_id: row.acquisition_journal_entry_id,
     })
 }
 
@@ -518,7 +521,7 @@ pub async fn run_monthly_depreciation(
     }
 
     let mut tx = pool.begin().await?;
-    let assets = sqlx::query(
+    let assets = sqlx::query!(
         r#"
         SELECT id, asset_code, name, acquisition_cost, salvage_value, useful_life_months, accumulated_depreciation
         FROM fixed_assets
@@ -530,9 +533,9 @@ pub async fn run_monthly_depreciation(
           )
         FOR UPDATE
         "#,
+        depreciation_date,
+        ym,
     )
-    .bind(depreciation_date)
-    .bind(ym)
     .fetch_all(&mut *tx)
     .await?;
 
@@ -540,14 +543,14 @@ pub async fn run_monthly_depreciation(
     let mut total_dep = Decimal::ZERO;
 
     for a in assets {
-        let asset_id: Uuid = a.get("id");
-        let asset_code: String = a.get("asset_code");
-        let name: String = a.get("name");
+        let asset_id = a.id;
+        let asset_code = a.asset_code;
+        let name = a.name;
         let calc = calculate_monthly_straight_line_depreciation(
-            a.get("acquisition_cost"),
-            a.get("salvage_value"),
-            a.get("useful_life_months"),
-            a.get("accumulated_depreciation"),
+            a.acquisition_cost,
+            a.salvage_value,
+            a.useful_life_months,
+            a.accumulated_depreciation,
         )
         .map_err(|e| DbError::Validation(e.to_string()))?;
 
@@ -580,17 +583,17 @@ pub async fn run_monthly_depreciation(
         )
         .await?;
 
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO fixed_asset_depreciations (asset_id, period_ym, depreciation_date, depreciation_amount, journal_entry_id)
             VALUES ($1, $2, $3, $4, $5)
             "#,
+            asset_id,
+            ym,
+            depreciation_date,
+            calc.monthly_amount,
+            jid,
         )
-        .bind(asset_id)
-        .bind(ym)
-        .bind(depreciation_date)
-        .bind(calc.monthly_amount)
-        .bind(jid)
         .execute(&mut *tx)
         .await?;
 
@@ -599,13 +602,13 @@ pub async fn run_monthly_depreciation(
         } else {
             "active"
         };
-        sqlx::query(
+        sqlx::query!(
             "UPDATE fixed_assets SET accumulated_depreciation = $2, net_book_value = $3, status = $4 WHERE id = $1",
+            asset_id,
+            calc.new_accumulated_depreciation,
+            calc.new_net_book_value,
+            new_status,
         )
-        .bind(asset_id)
-        .bind(calc.new_accumulated_depreciation)
-        .bind(calc.new_net_book_value)
-        .bind(new_status)
         .execute(&mut *tx)
         .await?;
 
