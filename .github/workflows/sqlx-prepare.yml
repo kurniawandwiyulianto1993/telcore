@@ -1,0 +1,63 @@
+name: SQLx Prepare (Temporary)
+
+on:
+  push:
+    branches:
+      - fix/issue-125-mnt-11-sqlx-macros-batch4
+
+env:
+  CARGO_TERM_COLOR: always
+  DATABASE_URL: postgres://telcore:telcore@127.0.0.1:5432/telcore
+
+jobs:
+  sqlx-prepare:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: telcore
+          POSTGRES_PASSWORD: telcore
+          POSTGRES_DB: telcore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U telcore -d telcore"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install sqlx-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli
+
+      - name: Apply PostgreSQL migrations
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          fi
+          for f in crates/db/migrations/*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Run cargo sqlx prepare
+        run: cargo sqlx prepare --workspace -- --all-targets
+
+      - name: Upload .sqlx offline cache
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlx-offline-cache
+          path: .sqlx/
+          retention-days: 3
+          include-hidden-files: true

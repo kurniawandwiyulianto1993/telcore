@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use telcore_core::{
     apply_time_bounded_promo, convert_multi_currency_invoice, match_bank_transactions_to_invoices,
     parse_bank_statement_csv, parse_bank_statement_mt940, split_bill_across_cost_centers,
@@ -142,7 +142,8 @@ pub async fn upsert_fx_rate(
     {
         return Err(DbError::Validation("parameter kurs FX tidak valid".into()));
     }
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        FxRateRecord,
         r#"
         INSERT INTO fx_rates (currency, effective_date, transaction_rate, tax_rate)
         VALUES ($1, $2, $3, $4)
@@ -150,22 +151,15 @@ pub async fn upsert_fx_rate(
         DO UPDATE SET transaction_rate = EXCLUDED.transaction_rate, tax_rate = EXCLUDED.tax_rate
         RETURNING id, currency, effective_date, transaction_rate, tax_rate, created_at
         "#,
+        &cur,
+        input.effective_date,
+        input.transaction_rate,
+        input.tax_rate,
     )
-    .bind(&cur)
-    .bind(input.effective_date)
-    .bind(input.transaction_rate)
-    .bind(input.tax_rate)
     .fetch_one(pool)
     .await?;
 
-    Ok(FxRateRecord {
-        id: row.get("id"),
-        currency: row.get("currency"),
-        effective_date: row.get("effective_date"),
-        transaction_rate: row.get("transaction_rate"),
-        tax_rate: row.get("tax_rate"),
-        created_at: row.get("created_at"),
-    })
+    Ok(row)
 }
 
 pub async fn convert_amount_with_latest_fx(
@@ -175,7 +169,7 @@ pub async fn convert_amount_with_latest_fx(
     ppn_rate: Decimal,
 ) -> Result<MultiCurrencyConversion, DbError> {
     let cur = currency.trim().to_uppercase();
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT transaction_rate, tax_rate
         FROM fx_rates
@@ -183,8 +177,8 @@ pub async fn convert_amount_with_latest_fx(
         ORDER BY effective_date DESC
         LIMIT 1
         "#,
+        &cur,
     )
-    .bind(&cur)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| DbError::Validation(format!("kurs FX untuk {cur} belum tersedia")))?;
@@ -192,8 +186,8 @@ pub async fn convert_amount_with_latest_fx(
     convert_multi_currency_invoice(
         &cur,
         foreign_amount,
-        row.get("transaction_rate"),
-        row.get("tax_rate"),
+        row.transaction_rate,
+        row.tax_rate,
         ppn_rate,
     )
     .map_err(|e| DbError::Validation(e.to_string()))
@@ -228,17 +222,17 @@ pub async fn create_billing_group(
     }
 
     let mut tx = pool.begin().await?;
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         INSERT INTO billing_groups (code, customer_id, mode, name)
         VALUES ($1, $2, $3, $4)
         RETURNING id, code, customer_id, mode, name, created_at
         "#,
+        &code,
+        input.customer_id,
+        &mode,
+        input.name.trim(),
     )
-    .bind(&code)
-    .bind(input.customer_id)
-    .bind(&mode)
-    .bind(input.name.trim())
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
@@ -248,18 +242,18 @@ pub async fn create_billing_group(
         _ => DbError::Sqlx(e),
     })?;
 
-    let group_id: Uuid = row.get("id");
+    let group_id = row.id;
     for m in &input.members {
-        sqlx::query(
+        sqlx::query!(
             r#"
             INSERT INTO billing_group_members (billing_group_id, subscription_id, cost_center_code, share_percent)
             VALUES ($1, $2, $3, $4)
             "#,
+            group_id,
+            m.subscription_id,
+            m.cost_center_code.trim().to_uppercase(),
+            m.share_percent,
         )
-        .bind(group_id)
-        .bind(m.subscription_id)
-        .bind(m.cost_center_code.trim().to_uppercase())
-        .bind(m.share_percent)
         .execute(&mut *tx)
         .await?;
     }
@@ -268,12 +262,12 @@ pub async fn create_billing_group(
 
     Ok(BillingGroupRecord {
         id: group_id,
-        code: row.get("code"),
-        customer_id: row.get("customer_id"),
-        mode: row.get("mode"),
-        name: row.get("name"),
+        code: row.code,
+        customer_id: row.customer_id,
+        mode: row.mode,
+        name: row.name,
         members: input.members,
-        created_at: row.get("created_at"),
+        created_at: row.created_at,
     })
 }
 
@@ -282,10 +276,10 @@ pub async fn calculate_billing_group_split(
     billing_group_id: Uuid,
     total_amount: Decimal,
 ) -> Result<Vec<SplitAllocationResult>, DbError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         "SELECT cost_center_code, share_percent FROM billing_group_members WHERE billing_group_id = $1 ORDER BY created_at ASC",
+        billing_group_id,
     )
-    .bind(billing_group_id)
     .fetch_all(pool)
     .await?;
     if rows.is_empty() {
@@ -294,8 +288,8 @@ pub async fn calculate_billing_group_split(
     let specs: Vec<SplitAllocationSpec> = rows
         .into_iter()
         .map(|r| SplitAllocationSpec {
-            cost_center_code: r.get("cost_center_code"),
-            share_percent: r.get("share_percent"),
+            cost_center_code: r.cost_center_code,
+            share_percent: r.share_percent,
         })
         .collect();
     split_bill_across_cost_centers(total_amount, &specs)
@@ -312,19 +306,20 @@ pub async fn create_promo_campaign(
             "parameter promo campaign tidak valid".into(),
         ));
     }
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        PromoCampaignRecord,
         r#"
         INSERT INTO promo_campaigns (code, name, discount_percent, discount_amount, duration_months, min_amount)
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, code, name, discount_percent, discount_amount, duration_months, min_amount, is_active, created_at
         "#,
+        code,
+        input.name.trim(),
+        input.discount_percent,
+        input.discount_amount,
+        input.duration_months,
+        input.min_amount,
     )
-    .bind(code)
-    .bind(input.name.trim())
-    .bind(input.discount_percent)
-    .bind(input.discount_amount)
-    .bind(input.duration_months)
-    .bind(input.min_amount)
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -334,17 +329,7 @@ pub async fn create_promo_campaign(
         _ => DbError::Sqlx(e),
     })?;
 
-    Ok(PromoCampaignRecord {
-        id: row.get("id"),
-        code: row.get("code"),
-        name: row.get("name"),
-        discount_percent: row.get("discount_percent"),
-        discount_amount: row.get("discount_amount"),
-        duration_months: row.get("duration_months"),
-        min_amount: row.get("min_amount"),
-        is_active: row.get("is_active"),
-        created_at: row.get("created_at"),
-    })
+    Ok(row)
 }
 
 pub async fn assign_promo_to_subscription(
@@ -352,22 +337,23 @@ pub async fn assign_promo_to_subscription(
     subscription_id: Uuid,
     promo_code: &str,
 ) -> Result<Uuid, DbError> {
-    let promo_id: Uuid =
-        sqlx::query_scalar("SELECT id FROM promo_campaigns WHERE code = $1 AND is_active = TRUE")
-            .bind(promo_code.trim().to_uppercase())
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(|| DbError::Validation("promo aktif tidak ditemukan".into()))?;
+    let promo_id: Uuid = sqlx::query_scalar!(
+        "SELECT id FROM promo_campaigns WHERE code = $1 AND is_active = TRUE",
+        promo_code.trim().to_uppercase(),
+    )
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| DbError::Validation("promo aktif tidak ditemukan".into()))?;
 
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = sqlx::query_scalar!(
         r#"
         INSERT INTO subscription_promos (subscription_id, promo_id, months_applied, status)
         VALUES ($1, $2, 0, 'active')
         RETURNING id
         "#,
+        subscription_id,
+        promo_id,
     )
-    .bind(subscription_id)
-    .bind(promo_id)
     .fetch_one(pool)
     .await
     .map_err(|e| match &e {
@@ -385,7 +371,7 @@ pub async fn apply_subscription_promo_for_cycle(
     base_amount: Decimal,
 ) -> Result<SubscriptionPromoCycleOutcome, DbError> {
     let mut tx = pool.begin().await?;
-    let row = sqlx::query(
+    let row = sqlx::query!(
         r#"
         SELECT sp.id, sp.months_applied, sp.status,
                p.code, p.discount_percent, p.discount_amount, p.duration_months, p.min_amount
@@ -394,39 +380,40 @@ pub async fn apply_subscription_promo_for_cycle(
         WHERE sp.id = $1
         FOR UPDATE
         "#,
+        subscription_promo_id,
     )
-    .bind(subscription_promo_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| DbError::Validation("subscription promo tidak ditemukan".into()))?;
 
-    let months_applied: i32 = row.get("months_applied");
-    let next_month_index = months_applied + 1;
+    let next_month_index = row.months_applied + 1;
     let rule = PromoRule {
-        code: row.get("code"),
-        discount_percent: row.get("discount_percent"),
-        discount_amount: row.get("discount_amount"),
-        duration_months: row.get("duration_months"),
-        min_amount: row.get("min_amount"),
+        code: row.code,
+        discount_percent: row.discount_percent,
+        discount_amount: row.discount_amount,
+        duration_months: row.duration_months,
+        min_amount: row.min_amount,
     };
 
     let application = apply_time_bounded_promo(base_amount, &rule, next_month_index)
         .map_err(|e| DbError::Validation(e.to_string()))?;
 
     let new_status = if application.expired {
-        sqlx::query(
+        sqlx::query!(
             "UPDATE subscription_promos SET status = 'expired', expired_at = COALESCE(expired_at, NOW()) WHERE id = $1",
+            subscription_promo_id,
         )
-        .bind(subscription_promo_id)
         .execute(&mut *tx)
         .await?;
         "expired".to_string()
     } else {
-        sqlx::query("UPDATE subscription_promos SET months_applied = $2 WHERE id = $1")
-            .bind(subscription_promo_id)
-            .bind(next_month_index)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE subscription_promos SET months_applied = $2 WHERE id = $1",
+            subscription_promo_id,
+            next_month_index,
+        )
+        .execute(&mut *tx)
+        .await?;
         "active".to_string()
     };
 
@@ -453,29 +440,22 @@ pub async fn create_autodebit_mandate(
             "parameter mandat auto-debit tidak valid".into(),
         ));
     }
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        AutodebitMandateRecord,
         r#"
         INSERT INTO autodebit_mandates (customer_id, provider, account_masked, max_debit_amount, status)
         VALUES ($1, $2, $3, $4, 'active')
         RETURNING id, customer_id, provider, account_masked, max_debit_amount, status, authorized_at
         "#,
+        input.customer_id,
+        input.provider.trim(),
+        input.account_masked.trim(),
+        input.max_debit_amount,
     )
-    .bind(input.customer_id)
-    .bind(input.provider.trim())
-    .bind(input.account_masked.trim())
-    .bind(input.max_debit_amount)
     .fetch_one(pool)
     .await?;
 
-    Ok(AutodebitMandateRecord {
-        id: row.get("id"),
-        customer_id: row.get("customer_id"),
-        provider: row.get("provider"),
-        account_masked: row.get("account_masked"),
-        max_debit_amount: row.get("max_debit_amount"),
-        status: row.get("status"),
-        authorized_at: row.get("authorized_at"),
-    })
+    Ok(row)
 }
 
 pub async fn import_bank_statement_and_match(
@@ -498,9 +478,9 @@ pub async fn import_bank_statement_and_match(
     }
     .map_err(|e| DbError::Validation(e.to_string()))?;
 
-    let inv_rows = sqlx::query(
+    let inv_rows = sqlx::query!(
         r#"
-        SELECT i.id, i.invoice_number, (i.total_amount - i.paid_amount) AS outstanding_amount, c.full_name AS customer_name
+        SELECT i.id, i.invoice_number, (i.total_amount - i.paid_amount) AS "outstanding_amount!", c.full_name AS customer_name
         FROM invoices i
         JOIN customers c ON c.id = i.customer_id
         WHERE i.status IN ('issued', 'partially_paid', 'overdue')
@@ -512,29 +492,29 @@ pub async fn import_bank_statement_and_match(
     let candidates: Vec<OpenInvoiceCandidate> = inv_rows
         .into_iter()
         .map(|r| OpenInvoiceCandidate {
-            invoice_id: r.get("id"),
-            invoice_number: r.get("invoice_number"),
-            outstanding_amount: r.get("outstanding_amount"),
-            customer_name: r.get("customer_name"),
+            invoice_id: r.id,
+            invoice_number: r.invoice_number,
+            outstanding_amount: r.outstanding_amount,
+            customer_name: r.customer_name,
         })
         .collect();
 
     let suggestions = match_bank_transactions_to_invoices(&parsed, &candidates);
 
     let mut tx = pool.begin().await?;
-    let import_id: Uuid = sqlx::query_scalar(
+    let import_id: Uuid = sqlx::query_scalar!(
         r#"
         INSERT INTO bank_statement_imports (bank_name, format, filename, total_lines, matched_lines, imported_by)
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
         "#,
+        bank_name.trim(),
+        &fmt,
+        filename.trim(),
+        parsed.len() as i32,
+        suggestions.len() as i32,
+        imported_by,
     )
-    .bind(bank_name.trim())
-    .bind(&fmt)
-    .bind(filename.trim())
-    .bind(parsed.len() as i32)
-    .bind(suggestions.len() as i32)
-    .bind(imported_by)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -546,7 +526,8 @@ pub async fn import_bank_statement_and_match(
         } else {
             "unmatched"
         };
-        let row = sqlx::query(
+        let row = sqlx::query_as!(
+            BankStatementLineRecord,
             r#"
             INSERT INTO bank_statement_lines (
                 import_id, value_date, amount, is_credit, reference, description,
@@ -556,33 +537,21 @@ pub async fn import_bank_statement_and_match(
             RETURNING id, import_id, value_date, amount, is_credit, reference, description,
                       suggested_invoice_id, match_confidence, match_reason, status
             "#,
+            import_id,
+            item.value_date,
+            item.amount,
+            item.is_credit,
+            &item.reference,
+            &item.description,
+            matched.map(|m| m.invoice_id),
+            matched.map(|m| m.confidence.as_str()),
+            matched.map(|m| m.matched_reason.as_str()),
+            status,
         )
-        .bind(import_id)
-        .bind(item.value_date)
-        .bind(item.amount)
-        .bind(item.is_credit)
-        .bind(&item.reference)
-        .bind(&item.description)
-        .bind(matched.map(|m| m.invoice_id))
-        .bind(matched.map(|m| m.confidence.as_str()))
-        .bind(matched.map(|m| m.matched_reason.as_str()))
-        .bind(status)
         .fetch_one(&mut *tx)
         .await?;
 
-        lines.push(BankStatementLineRecord {
-            id: row.get("id"),
-            import_id: row.get("import_id"),
-            value_date: row.get("value_date"),
-            amount: row.get("amount"),
-            is_credit: row.get("is_credit"),
-            reference: row.get("reference"),
-            description: row.get("description"),
-            suggested_invoice_id: row.get("suggested_invoice_id"),
-            match_confidence: row.get("match_confidence"),
-            match_reason: row.get("match_reason"),
-            status: row.get("status"),
-        });
+        lines.push(row);
     }
 
     tx.commit().await?;
@@ -602,7 +571,8 @@ pub async fn confirm_bank_statement_match(
     line_id: Uuid,
     confirmed_by: Option<Uuid>,
 ) -> Result<BankStatementLineRecord, DbError> {
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        BankStatementLineRecord,
         r#"
         UPDATE bank_statement_lines
         SET status = 'confirmed', confirmed_by = $2, confirmed_at = NOW()
@@ -610,26 +580,14 @@ pub async fn confirm_bank_statement_match(
         RETURNING id, import_id, value_date, amount, is_credit, reference, description,
                   suggested_invoice_id, match_confidence, match_reason, status
         "#,
+        line_id,
+        confirmed_by,
     )
-    .bind(line_id)
-    .bind(confirmed_by)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| {
         DbError::Validation("baris mutasi bank dengan saran invoice tidak ditemukan".into())
     })?;
 
-    Ok(BankStatementLineRecord {
-        id: row.get("id"),
-        import_id: row.get("import_id"),
-        value_date: row.get("value_date"),
-        amount: row.get("amount"),
-        is_credit: row.get("is_credit"),
-        reference: row.get("reference"),
-        description: row.get("description"),
-        suggested_invoice_id: row.get("suggested_invoice_id"),
-        match_confidence: row.get("match_confidence"),
-        match_reason: row.get("match_reason"),
-        status: row.get("status"),
-    })
+    Ok(row)
 }
