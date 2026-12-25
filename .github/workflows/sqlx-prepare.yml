@@ -60,3 +60,4 @@ jobs:
           name: sqlx-offline-cache
           path: .sqlx/
           retention-days: 3
+          include-hidden-files: true
