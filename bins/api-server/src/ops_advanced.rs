@@ -107,6 +107,16 @@ pub(crate) struct CsatAnalyticsQuery {
     pub technician_id: Option<Uuid>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ops/carrier-services",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create carrier service", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_carrier_service_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -162,6 +172,16 @@ pub(crate) async fn create_carrier_service_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ops/technicians/profile",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert technician profile", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn upsert_technician_profile_handler(
     State(state): State<AppState>,
     Json(payload): Json<UpsertTechnicianProfilePayload>,
@@ -191,6 +211,15 @@ pub(crate) async fn upsert_technician_profile_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ops/auto-dispatch",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Recommend auto dispatch", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn recommend_auto_dispatch_handler(
     State(state): State<AppState>,
     Query(query): Query<AutoDispatchQuery>,
@@ -205,6 +234,16 @@ pub(crate) async fn recommend_auto_dispatch_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ops/kb/articles",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create kb article", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_kb_article_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -232,6 +271,15 @@ pub(crate) async fn create_kb_article_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ops/kb/suggest",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Suggest kb", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn suggest_kb_handler(
     State(state): State<AppState>,
     Query(query): Query<SuggestKbQuery>,
@@ -246,6 +294,16 @@ pub(crate) async fn suggest_kb_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ops/offline-sync",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Offline wo sync", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn offline_wo_sync_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -276,6 +334,16 @@ pub(crate) async fn offline_wo_sync_handler(
     (StatusCode::OK, Json(json!({ "synced": outcomes }))).into_response()
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ops/csat-nps",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Submit csat nps", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn submit_csat_nps_handler(
     State(state): State<AppState>,
     Json(payload): Json<SubmitCsatNpsPayload>,
@@ -303,6 +371,15 @@ pub(crate) async fn submit_csat_nps_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ops/csat-nps/analytics",
+    tag = "Operations",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Csat nps analytics", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn csat_nps_analytics_handler(
     State(state): State<AppState>,
     Query(query): Query<CsatAnalyticsQuery>,

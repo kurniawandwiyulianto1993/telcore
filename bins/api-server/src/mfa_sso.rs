@@ -83,6 +83,15 @@ pub(crate) struct OidcCallbackRequest {
     pub id_token: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/2fa/enroll",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Enroll totp", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn enroll_totp_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -129,6 +138,16 @@ pub(crate) async fn enroll_totp_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/2fa/confirm",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Confirm totp", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn confirm_totp_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -174,6 +193,15 @@ pub(crate) async fn confirm_totp_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/2fa/verify",
+    tag = "Auth",
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Verify mfa", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn verify_mfa_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -301,6 +329,16 @@ pub(crate) async fn verify_mfa_handler(
         .into_response()
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/2fa/disable",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Disable totp", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn disable_totp_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -371,6 +409,16 @@ pub(crate) async fn disable_totp_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/sso/providers",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create oidc provider", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_oidc_provider_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -424,6 +472,15 @@ pub(crate) async fn create_oidc_provider_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/sso/providers",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List oidc providers", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -436,6 +493,16 @@ pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/sso/mappings",
+    tag = "Auth",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create oidc mapping", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_oidc_mapping_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -489,6 +556,15 @@ pub(crate) async fn create_oidc_mapping_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/sso/oidc/callback",
+    tag = "Auth",
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Oidc callback", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn oidc_callback_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,

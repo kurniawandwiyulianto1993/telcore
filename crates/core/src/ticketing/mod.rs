@@ -197,7 +197,7 @@ pub struct SlaPauseInterval {
     pub resumed_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SlaEscalationLevel {
     None,
@@ -206,7 +206,7 @@ pub enum SlaEscalationLevel {
     Breached,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SlaClockSnapshot {
     pub elapsed_minutes: i64,
     pub target_minutes: i64,

@@ -12,7 +12,7 @@ use telcore_core::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ChartOfAccountRecord {
     pub code: String,
     pub name: String,
@@ -46,7 +46,7 @@ pub struct ArAgingFilter {
     pub sales_user_id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ArAgingReport {
     pub as_of_date: NaiveDate,
     pub bucket_0_30_total: Decimal,
@@ -57,7 +57,7 @@ pub struct ArAgingReport {
     pub rows: Vec<ArAgingRow>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ArReconciliationSummary {
     pub total_invoiced: Decimal,
     pub total_approved_debits: Decimal,

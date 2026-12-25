@@ -1,23 +1,10 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface AuditLogRow {
-  id: string;
-  action: string;
-  entity_type: string;
-  entity_id: string;
-  trace_id: string;
-  created_at: string;
-}
-
-interface OutboxDlqRow {
-  id: string;
-  event_type: string;
-  aggregate_id: string;
-  retry_count: number;
-  last_error: string | null;
-}
+type AuditLogRow = components['schemas']['AuditLogRecord'];
+type OutboxDlqRow = components['schemas']['OutboxEventRecord'];
 
 export function AuditPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();
@@ -79,9 +66,9 @@ export function AuditPage(): React.ReactElement {
                 <td>{row.created_at}</td>
                 <td>{row.action}</td>
                 <td>
-                  {row.entity_type} ({row.entity_id})
+                  {row.resource_type} ({row.resource_id})
                 </td>
-                <td>{row.trace_id}</td>
+                <td>{row.request_id}</td>
               </tr>
             ))}
           </tbody>
@@ -105,7 +92,7 @@ export function AuditPage(): React.ReactElement {
               <tr key={row.id}>
                 <td>{row.event_type}</td>
                 <td>{row.aggregate_id}</td>
-                <td>{row.retry_count}</td>
+                <td>{row.attempt_count}</td>
                 <td>{row.last_error ?? '-'}</td>
                 {canRequeue && (
                   <td>

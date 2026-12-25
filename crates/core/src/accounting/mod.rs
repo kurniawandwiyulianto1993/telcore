@@ -71,7 +71,7 @@ pub struct JournalEntryDraft {
     pub lines: Vec<JournalLineDraft>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AgingBucket {
     Days0To30,
@@ -91,7 +91,7 @@ impl AgingBucket {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct JournalExportRow {
     pub entry_number: String,
     pub entry_date: NaiveDate,
@@ -119,7 +119,7 @@ pub struct InvoiceExportRow {
     pub currency: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ArAgingRow {
     pub invoice_id: Uuid,
     pub invoice_number: String,

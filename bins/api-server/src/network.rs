@@ -128,7 +128,7 @@ pub(crate) async fn create_device_handler(
     tag = "Network & IPAM",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List OLT PON ports")
+        (status = 200, description = "List OLT PON ports", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Response {
@@ -148,7 +148,7 @@ pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Res
     tag = "Network & IPAM",
     security(("BearerAuth" = [])),
     responses(
-        (status = 201, description = "Create OLT PON port")
+        (status = 201, description = "Create OLT PON port", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_pon_port_handler(
@@ -287,7 +287,7 @@ pub(crate) async fn create_odp_handler(
     tag = "Network & IPAM",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List ODP port assignments")
+        (status = 200, description = "List ODP port assignments", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) -> Response {
@@ -307,7 +307,7 @@ pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) 
     tag = "Network & IPAM",
     security(("BearerAuth" = [])),
     responses(
-        (status = 201, description = "Assign ODP port to subscription")
+        (status = 201, description = "Assign ODP port to subscription", body = serde_json::Value)
     )
 )]
 pub(crate) async fn assign_odp_port_handler(
@@ -341,7 +341,7 @@ pub(crate) async fn assign_odp_port_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Assignment UUID")),
     responses(
-        (status = 200, description = "Release ODP assignment")
+        (status = 200, description = "Release ODP assignment", body = serde_json::Value)
     )
 )]
 pub(crate) async fn release_odp_assignment_handler(
@@ -471,7 +471,7 @@ pub(crate) async fn allocate_ipam_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Allocation UUID")),
     responses(
-        (status = 200, description = "Release IPAM allocation")
+        (status = 200, description = "Release IPAM allocation", body = serde_json::Value)
     )
 )]
 pub(crate) async fn release_ipam_allocation_handler(

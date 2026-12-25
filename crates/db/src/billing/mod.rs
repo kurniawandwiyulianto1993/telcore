@@ -31,7 +31,7 @@ pub struct BillingRunRecord {
     pub completed_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct InvoiceRecord {
     pub id: Uuid,
     pub invoice_number: String,

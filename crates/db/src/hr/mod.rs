@@ -52,7 +52,7 @@ pub struct RecordAttendanceInput {
     pub notes: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EmployeePayrollRecapRow {
     pub employee_id: Uuid,
     pub employee_code: String,

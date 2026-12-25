@@ -12,7 +12,7 @@ pub struct PayrollRecapInput {
     pub psb_incentive_rate: Decimal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct PayrollRecapSummary {
     pub base_salary: Decimal,
     pub overtime_pay: Decimal,

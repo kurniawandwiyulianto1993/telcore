@@ -81,6 +81,15 @@ pub(crate) struct AddAttachmentBody {
     pub size_bytes: i64,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/sla-policies",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List sla policies", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -92,6 +101,16 @@ pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> 
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/sla-policies",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert sla policy", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn upsert_sla_policy_handler(
     State(state): State<AppState>,
     Json(body): Json<UpsertSlaPolicyInput>,
@@ -106,6 +125,16 @@ pub(crate) async fn upsert_sla_policy_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/sla-holidays",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert sla holiday", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn upsert_sla_holiday_handler(
     State(state): State<AppState>,
     Json(body): Json<UpsertHolidayBody>,
@@ -120,6 +149,15 @@ pub(crate) async fn upsert_sla_holiday_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/tickets",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List tickets", body = Vec<telcore_db::TicketRecord>)
+    )
+)]
 pub(crate) async fn list_tickets_handler(
     State(state): State<AppState>,
     Query(q): Query<TicketsQuery>,
@@ -142,6 +180,16 @@ pub(crate) async fn list_tickets_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create ticket", body = telcore_db::TicketRecord)
+    )
+)]
 pub(crate) async fn create_ticket_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -172,6 +220,16 @@ pub(crate) async fn create_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/tickets/{id}",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Get ticket", body = telcore_db::TicketRecord)
+    )
+)]
 pub(crate) async fn get_ticket_handler(
     State(state): State<AppState>,
     Path(ticket_id): Path<Uuid>,
@@ -187,6 +245,17 @@ pub(crate) async fn get_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets/{id}/transition",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition ticket", body = telcore_db::TicketRecord)
+    )
+)]
 pub(crate) async fn transition_ticket_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -209,6 +278,16 @@ pub(crate) async fn transition_ticket_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/tickets/{id}/sla",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Evaluate ticket sla", body = telcore_db::TicketSlaEvaluation)
+    )
+)]
 pub(crate) async fn evaluate_ticket_sla_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -226,6 +305,16 @@ pub(crate) async fn evaluate_ticket_sla_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/tickets/{id}/comments",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "List ticket comments", body = Vec<telcore_db::TicketCommentRecord>)
+    )
+)]
 pub(crate) async fn list_ticket_comments_handler(
     State(state): State<AppState>,
     Path(ticket_id): Path<Uuid>,
@@ -242,6 +331,17 @@ pub(crate) async fn list_ticket_comments_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets/{id}/comments",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Add ticket comment", body = telcore_db::TicketCommentRecord)
+    )
+)]
 pub(crate) async fn add_ticket_comment_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -265,6 +365,16 @@ pub(crate) async fn add_ticket_comment_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/ticketing/tickets/{id}/attachments",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "List ticket attachments", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_ticket_attachments_handler(
     State(state): State<AppState>,
     Path(ticket_id): Path<Uuid>,
@@ -279,6 +389,17 @@ pub(crate) async fn list_ticket_attachments_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets/{id}/attachments",
+    tag = "Ticketing & SLA",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Add ticket attachment", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn add_ticket_attachment_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

@@ -120,6 +120,16 @@ pub(crate) struct PayrollRecapQuery {
     pub end_date: NaiveDate,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/manual-journals",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Post manual journal", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn post_manual_journal_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -166,6 +176,16 @@ pub(crate) async fn post_manual_journal_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/periods/close",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Close accounting period", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn close_accounting_period_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -208,6 +228,15 @@ pub(crate) async fn close_accounting_period_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/accounting/financial-statements",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get financial statements", body = telcore_core::FinancialStatements)
+    )
+)]
 pub(crate) async fn get_financial_statements_handler(
     State(state): State<AppState>,
     Query(query): Query<FinancialStatementsQuery>,
@@ -222,6 +251,16 @@ pub(crate) async fn get_financial_statements_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/ap-bills",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create ap bill", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_ap_bill_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreateApBillPayload>,
@@ -248,6 +287,17 @@ pub(crate) async fn create_ap_bill_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/ap-bills/{id}/pay",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Pay ap bill", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn pay_ap_bill_handler(
     State(state): State<AppState>,
     Path(bill_id): Path<Uuid>,
@@ -263,6 +313,16 @@ pub(crate) async fn pay_ap_bill_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/fixed-assets",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Register fixed asset", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn register_fixed_asset_handler(
     State(state): State<AppState>,
     Json(payload): Json<RegisterFixedAssetPayload>,
@@ -290,6 +350,16 @@ pub(crate) async fn register_fixed_asset_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounting/fixed-assets/depreciate",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Run monthly depreciation", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn run_monthly_depreciation_handler(
     State(state): State<AppState>,
     Json(payload): Json<RunDepreciationPayload>,
@@ -304,6 +374,16 @@ pub(crate) async fn run_monthly_depreciation_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/hr/employees",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create employee", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_employee_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreateEmployeePayload>,
@@ -332,6 +412,16 @@ pub(crate) async fn create_employee_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/hr/shifts",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Schedule employee shift", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn schedule_employee_shift_handler(
     State(state): State<AppState>,
     Json(payload): Json<CreateShiftPayload>,
@@ -357,6 +447,16 @@ pub(crate) async fn schedule_employee_shift_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/hr/attendances",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Record employee attendance", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn record_employee_attendance_handler(
     State(state): State<AppState>,
     Json(payload): Json<RecordAttendancePayload>,
@@ -384,6 +484,15 @@ pub(crate) async fn record_employee_attendance_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/hr/payroll-recap",
+    tag = "Accounting & HR",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get payroll recap", body = Vec<telcore_db::hr::EmployeePayrollRecapRow>)
+    )
+)]
 pub(crate) async fn get_payroll_recap_handler(
     State(state): State<AppState>,
     Query(query): Query<PayrollRecapQuery>,

@@ -66,7 +66,7 @@ pub struct ListJournalsQuery {
     tag = "Accounting",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List general ledger journal entries")
+        (status = 200, description = "List general ledger journal entries", body = Vec<telcore_core::JournalExportRow>)
     )
 )]
 pub(crate) async fn list_journals_handler(
@@ -89,7 +89,7 @@ pub(crate) async fn list_journals_handler(
     tag = "Accounting",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List chart of accounts")
+        (status = 200, description = "List chart of accounts", body = Vec<telcore_db::accounting::ChartOfAccountRecord>)
     )
 )]
 pub(crate) async fn list_coa_handler(State(state): State<AppState>) -> Response {
@@ -109,7 +109,7 @@ pub(crate) async fn list_coa_handler(State(state): State<AppState>) -> Response 
     tag = "Accounting",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Get AR reconciliation summary")
+        (status = 200, description = "Get AR reconciliation summary", body = telcore_db::accounting::ArReconciliationSummary)
     )
 )]
 pub(crate) async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
@@ -129,7 +129,7 @@ pub(crate) async fn ar_reconciliation_handler(State(state): State<AppState>) -> 
     tag = "Accounting",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Get AR aging report")
+        (status = 200, description = "Get AR aging report", body = telcore_db::accounting::ArAgingReport)
     )
 )]
 pub(crate) async fn ar_aging_handler(

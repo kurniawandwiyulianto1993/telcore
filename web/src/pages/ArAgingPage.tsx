@@ -1,54 +1,11 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface ArReconciliationSummary {
-  total_invoiced: string;
-  total_approved_debits: string;
-  total_approved_credits: string;
-  total_payments_applied: string;
-  operational_ar_balance: string;
-  gl_ar_debit_total: string;
-  gl_ar_credit_total: string;
-  gl_ar_balance: string;
-  discrepancy: string;
-}
-
-interface ArAgingRow {
-  invoice_id: string;
-  invoice_number: string;
-  customer_code: string;
-  customer_name: string;
-  customer_segment: string;
-  branch_code: string;
-  due_date: string;
-  days_overdue: number;
-  bucket: string;
-  outstanding_amount: string;
-  currency: string;
-}
-
-interface ArAgingReport {
-  as_of_date: string;
-  bucket_0_30_total: string;
-  bucket_31_60_total: string;
-  bucket_61_90_total: string;
-  bucket_over_90_total: string;
-  grand_total_outstanding: string;
-  rows: ArAgingRow[];
-}
-
-interface JournalRow {
-  entry_number: string;
-  entry_date: string;
-  reference_type: string;
-  account_code: string;
-  account_name: string;
-  debit: string;
-  credit: string;
-  currency: string;
-  memo: string;
-}
+type ArReconciliationSummary = components['schemas']['ArReconciliationSummary'];
+type ArAgingReport = components['schemas']['ArAgingReport'];
+type JournalRow = components['schemas']['JournalExportRow'];
 
 export function ArAgingPage(): React.ReactElement {
   const { client } = useAuth();

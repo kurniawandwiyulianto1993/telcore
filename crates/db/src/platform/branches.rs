@@ -5,7 +5,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use telcore_core::{validate_branch_name, BranchCode};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct BranchRecord {
     pub id: Uuid,
     pub code: String,

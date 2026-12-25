@@ -114,7 +114,16 @@ pub struct CoretaxExportQuery {
     pub tax_config_code: Option<String>,
 }
 
-async fn get_active_tax_config_handler(State(state): State<AppState>) -> Response {
+#[utoipa::path(
+    get,
+    path = "/api/v1/tax-configs/active",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get active tax config", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn get_active_tax_config_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -125,7 +134,17 @@ async fn get_active_tax_config_handler(State(state): State<AppState>) -> Respons
     }
 }
 
-async fn upsert_tax_config_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/tax-configs",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert tax config", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn upsert_tax_config_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -196,7 +215,7 @@ async fn upsert_tax_config_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Invoice UUID")),
     responses(
-        (status = 200, description = "Create billing adjustment")
+        (status = 200, description = "Create billing adjustment", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_billing_adjustment_handler(
@@ -293,7 +312,17 @@ pub(crate) async fn create_billing_adjustment_handler(
     (StatusCode::CREATED, Json(record)).into_response()
 }
 
-async fn get_invoice_receivable_handler(
+#[utoipa::path(
+    get,
+    path = "/api/v1/invoices/{id}/receivable",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Get invoice receivable", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn get_invoice_receivable_handler(
     State(state): State<AppState>,
     Path(invoice_id): Path<Uuid>,
 ) -> Response {
@@ -308,7 +337,18 @@ async fn get_invoice_receivable_handler(
     }
 }
 
-async fn decide_billing_adjustment_handler(
+#[utoipa::path(
+    post,
+    path = "/api/v1/adjustments/{id}/decision",
+    tag = "Billing",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Decide billing adjustment", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn decide_billing_adjustment_handler(
     State(state): State<AppState>,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
@@ -417,7 +457,7 @@ pub struct RunBillingResponse {
     tag = "Billing",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List invoices")
+        (status = 200, description = "List invoices", body = Vec<telcore_db::billing::InvoiceRecord>)
     )
 )]
 pub(crate) async fn list_invoices_handler(

@@ -253,7 +253,7 @@ export function AccountingHrPage(): React.ReactElement {
                 <th>Nama</th>
                 <th>Departemen</th>
                 <th>Hadir (Hari)</th>
-                <th>Gaji Bersih</th>
+                <th>Gaji Kotor</th>
               </tr>
             </thead>
             <tbody>
@@ -268,7 +268,7 @@ export function AccountingHrPage(): React.ReactElement {
                     <td>{row.full_name}</td>
                     <td>{row.department}</td>
                     <td>{row.days_present}</td>
-                    <td>{row.payroll.net_pay}</td>
+                    <td>{row.payroll.gross_pay}</td>
                   </tr>
                 ))
               )}

@@ -139,6 +139,141 @@ impl Modify for SecurityAddon {
         crate::platform_enterprise::revoke_public_api_key_handler,
         crate::platform_enterprise::list_webhook_subscriptions_handler,
         crate::platform_enterprise::create_webhook_subscription_handler,
+        crate::accounting_hr::post_manual_journal_handler,
+        crate::accounting_hr::close_accounting_period_handler,
+        crate::accounting_hr::get_financial_statements_handler,
+        crate::accounting_hr::create_ap_bill_handler,
+        crate::accounting_hr::pay_ap_bill_handler,
+        crate::accounting_hr::register_fixed_asset_handler,
+        crate::accounting_hr::run_monthly_depreciation_handler,
+        crate::accounting_hr::create_employee_handler,
+        crate::accounting_hr::schedule_employee_shift_handler,
+        crate::accounting_hr::record_employee_attendance_handler,
+        crate::accounting_hr::get_payroll_recap_handler,
+        crate::auth::force_logout_handler,
+        crate::b2b_billing::create_quotation_handler,
+        crate::b2b_billing::get_quotation_pdf_handler,
+        crate::b2b_billing::convert_quotation_handler,
+        crate::b2b_billing::create_partner_handler,
+        crate::b2b_billing::accrue_partner_commission_handler,
+        crate::b2b_billing::customer_churn_risk_handler,
+        crate::b2b_billing::upsert_fx_rate_handler,
+        crate::b2b_billing::convert_fx_handler,
+        crate::b2b_billing::create_billing_group_handler,
+        crate::b2b_billing::split_billing_group_handler,
+        crate::b2b_billing::create_promo_handler,
+        crate::b2b_billing::assign_promo_handler,
+        crate::b2b_billing::apply_promo_cycle_handler,
+        crate::b2b_billing::create_autodebit_mandate_handler,
+        crate::b2b_billing::import_bank_statement_handler,
+        crate::b2b_billing::confirm_bank_statement_line_handler,
+        crate::billing::get_active_tax_config_handler,
+        crate::billing::upsert_tax_config_handler,
+        crate::billing::get_invoice_receivable_handler,
+        crate::billing::decide_billing_adjustment_handler,
+        crate::branches::update_branch_handler,
+        crate::branches::delete_branch_handler,
+        crate::crm_pipeline::check_odp_coverage_handler,
+        crate::crm_pipeline::list_leads_handler,
+        crate::crm_pipeline::create_lead_handler,
+        crate::crm_pipeline::transition_lead_handler,
+        crate::crm_pipeline::convert_lead_handler,
+        crate::crm_pipeline::list_service_changes_handler,
+        crate::crm_pipeline::submit_service_change_handler,
+        crate::crm_pipeline::early_termination_penalty_handler,
+        crate::crm_pipeline::list_baa_handler,
+        crate::crm_pipeline::generate_baa_handler,
+        crate::dunning::list_dunning_policies_handler,
+        crate::dunning::upsert_dunning_policy_handler,
+        crate::dunning::list_promise_to_pay_handler,
+        crate::dunning::create_promise_to_pay_handler,
+        crate::dunning::run_dunning_cycle_handler,
+        crate::dunning::auto_resume_subscription_handler,
+        crate::dunning::list_dunning_executions_handler,
+        crate::inventory::list_warehouses_handler,
+        crate::inventory::create_warehouse_handler,
+        crate::inventory::list_items_handler,
+        crate::inventory::create_item_handler,
+        crate::inventory::list_balances_handler,
+        crate::inventory::list_ledger_handler,
+        crate::inventory::receive_stock_handler,
+        crate::inventory::transfer_stock_handler,
+        crate::inventory::consume_stock_handler,
+        crate::inventory::list_devices_handler,
+        crate::inventory::register_device_handler,
+        crate::inventory::transition_device_handler,
+        crate::inventory::list_device_history_handler,
+        crate::inventory_advanced::submit_vendor_bill_handler,
+        crate::inventory_advanced::review_vendor_bill_handler,
+        crate::inventory_advanced::list_vendor_price_history_handler,
+        crate::inventory_advanced::register_device_warranty_handler,
+        crate::inventory_advanced::create_rma_ticket_handler,
+        crate::inventory_advanced::transition_rma_ticket_handler,
+        crate::inventory_advanced::upsert_reorder_policy_handler,
+        crate::inventory_advanced::evaluate_reorder_alerts_handler,
+        crate::inventory_advanced::list_reorder_alerts_handler,
+        crate::inventory_advanced::finalize_stock_opname_handler,
+        crate::mfa_sso::verify_mfa_handler,
+        crate::mfa_sso::oidc_callback_handler,
+        crate::mfa_sso::enroll_totp_handler,
+        crate::mfa_sso::confirm_totp_handler,
+        crate::mfa_sso::disable_totp_handler,
+        crate::mfa_sso::list_oidc_providers_handler,
+        crate::mfa_sso::create_oidc_provider_handler,
+        crate::mfa_sso::create_oidc_mapping_handler,
+        crate::monitoring_outage::zabbix_webhook_handler,
+        crate::monitoring_outage::prometheus_webhook_handler,
+        crate::monitoring_outage::list_monitoring_alerts_handler,
+        crate::monitoring_outage::get_topology_impact_handler,
+        crate::monitoring_outage::link_child_tickets_handler,
+        crate::monitoring_outage::close_parent_incident_handler,
+        crate::ops_advanced::create_carrier_service_handler,
+        crate::ops_advanced::upsert_technician_profile_handler,
+        crate::ops_advanced::recommend_auto_dispatch_handler,
+        crate::ops_advanced::create_kb_article_handler,
+        crate::ops_advanced::suggest_kb_handler,
+        crate::ops_advanced::offline_wo_sync_handler,
+        crate::ops_advanced::submit_csat_nps_handler,
+        crate::ops_advanced::csat_nps_analytics_handler,
+        crate::payments::payment_webhook_handler,
+        crate::payments::get_customer_deposit_handler,
+        crate::platform_enterprise::assign_branch_to_entity_handler,
+        crate::platform_enterprise::allocate_entity_invoice_number_handler,
+        crate::platform_enterprise::entity_tax_report_handler,
+        crate::platform_enterprise::submit_approval_request_handler,
+        crate::platform_enterprise::decide_approval_request_handler,
+        crate::platform_enterprise::dispatch_webhook_event_handler,
+        crate::platform_enterprise::list_webhook_deliveries_handler,
+        crate::platform_enterprise::record_webhook_delivery_attempt_handler,
+        crate::procurement::list_purchase_requests_handler,
+        crate::procurement::create_purchase_request_handler,
+        crate::procurement::transition_purchase_request_handler,
+        crate::procurement::list_purchase_orders_handler,
+        crate::procurement::create_purchase_order_handler,
+        crate::procurement::list_goods_receipts_handler,
+        crate::procurement::record_goods_receipt_handler,
+        crate::procurement::list_dismantle_orders_handler,
+        crate::procurement::transition_dismantle_order_handler,
+        crate::provisioning::list_nas_coa_configs_handler,
+        crate::provisioning::upsert_nas_coa_config_handler,
+        crate::provisioning::enqueue_provisioning_job_handler,
+        crate::radius::list_radius_accounts_handler,
+        crate::radius::upsert_radius_account_handler,
+        crate::radius::sync_radius_account_handler,
+        crate::radius::list_radius_sessions_handler,
+        crate::radius::get_radius_usage_handler,
+        crate::ticketing::list_sla_policies_handler,
+        crate::ticketing::upsert_sla_policy_handler,
+        crate::ticketing::upsert_sla_holiday_handler,
+        crate::ticketing::list_tickets_handler,
+        crate::ticketing::create_ticket_handler,
+        crate::ticketing::get_ticket_handler,
+        crate::ticketing::transition_ticket_handler,
+        crate::ticketing::evaluate_ticket_sla_handler,
+        crate::ticketing::list_ticket_comments_handler,
+        crate::ticketing::add_ticket_comment_handler,
+        crate::ticketing::list_ticket_attachments_handler,
+        crate::ticketing::add_ticket_attachment_handler,
     ),
     components(
         schemas(
@@ -194,6 +329,39 @@ impl Modify for SecurityAddon {
             crate::openapi_schemas::IpamAllocationSchema,
             crate::openapi_schemas::ProvisioningJobSchema,
             crate::openapi_schemas::GenericRecordSchema,
+            telcore_core::AgingBucket,
+            telcore_core::JournalExportRow,
+            telcore_core::ArAgingRow,
+            telcore_core::FinancialStatements,
+            telcore_core::PayrollRecapSummary,
+            telcore_core::SlaEscalationLevel,
+            telcore_core::SlaClockSnapshot,
+            telcore_db::audit::AuditLogRecord,
+            telcore_db::outbox::OutboxEventRecord,
+            telcore_db::branches::BranchRecord,
+            telcore_db::accounting::ChartOfAccountRecord,
+            telcore_db::accounting::ArAgingReport,
+            telcore_db::accounting::ArReconciliationSummary,
+            telcore_db::billing::InvoiceRecord,
+            telcore_db::catalog::ServicePackageRecord,
+            telcore_db::payments::PaymentRecord,
+            telcore_db::payments::PaymentReconciliationResult,
+            telcore_db::hr::EmployeePayrollRecapRow,
+            telcore_db::olt::OltProvisionLogRecord,
+            telcore_db::olt::OntOpticalSnapshotRecord,
+            telcore_db::olt::ServiceTrafficSampleRecord,
+            telcore_db::olt::PppoeSessionDiagnostics,
+            telcore_db::olt::SubscriptionDiagnosticsReport,
+            telcore_db::OdpCoverageCandidate,
+            telcore_db::CrmLeadRecord,
+            telcore_db::WarehouseRecord,
+            telcore_db::StockBalanceRecord,
+            telcore_db::SerializedDeviceRecord,
+            telcore_db::PurchaseRequestRecord,
+            telcore_db::PurchaseOrderRecord,
+            telcore_db::TicketRecord,
+            telcore_db::TicketCommentRecord,
+            telcore_db::TicketSlaEvaluation,
         )
     ),
     tags(
@@ -211,7 +379,17 @@ impl Modify for SecurityAddon {
         (name = "Customer Portal", description = "Self-service customer portal endpoints"),
         (name = "Analytics", description = "Executive KPIs and branch/segment reporting"),
         (name = "Accounting", description = "General ledger journals, COA, AR reconciliation, aging, and exports"),
-        (name = "Platform Enterprise", description = "Legal entities, approval workflows, public API keys, and webhooks")
+        (name = "Platform Enterprise", description = "Legal entities, approval workflows, public API keys, and webhooks"),
+        (name = "Accounting & HR", description = "Manual journals, period closing, financial statements, AP bills, fixed assets, HR & payroll"),
+        (name = "B2B Billing", description = "B2B quotations, partners, commissions, churn risk, FX rates, billing groups, promos, auto-debit & bank statements"),
+        (name = "CRM Pipeline", description = "ODP coverage checks, leads pipeline, service changes, penalties & BAA"),
+        (name = "Dunning", description = "Dunning policies, promise-to-pay, cycles, auto-resume & execution logs"),
+        (name = "Inventory", description = "Warehouses, catalog items, stock balances, ledger & serialized devices"),
+        (name = "Inventory & Procurement", description = "Purchase requests/orders, goods receipts, dismantle orders, vendor bills, RMA, reorder alerts & stock opname"),
+        (name = "Monitoring & Outage", description = "Zabbix/Prometheus webhooks, alerts, topology impact & parent/child incident linking"),
+        (name = "Operations", description = "Carrier services, technician profiles, auto-dispatch, KB suggestions, offline sync & CSAT/NPS"),
+        (name = "RADIUS", description = "RADIUS accounts, sync, active sessions & usage reports"),
+        (name = "Ticketing & SLA", description = "SLA policies/holidays, tickets, transitions, comments & attachments")
     )
 )]
 pub struct ApiDoc;
@@ -332,6 +510,95 @@ mod tests {
         assert_eq!(
             committed, generated,
             "web/openapi.json is out of sync with Rust utoipa OpenAPI spec. Run `just openapi-sync`."
+        );
+    }
+
+    #[test]
+    fn all_router_routes_are_documented_in_openapi() {
+        const EXCLUDED_PATHS: &[&str] = &["/metrics"];
+
+        let spec = openapi_spec();
+        let paths = spec["paths"].as_object().expect("paths must be object");
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+
+        let mut missing = Vec::new();
+        let mut checked = 0usize;
+
+        fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("read source dir") {
+                let path = entry.expect("dir entry").path();
+                if path.is_dir() {
+                    collect_rs_files(&path, out);
+                } else if path.extension().and_then(|s| s.to_str()) == Some("rs")
+                    && path.file_name().and_then(|s| s.to_str()) != Some("openapi.rs")
+                {
+                    out.push(path);
+                }
+            }
+        }
+
+        let mut rs_files = Vec::new();
+        collect_rs_files(&src_dir, &mut rs_files);
+        for path in rs_files {
+            let content = std::fs::read_to_string(&path).expect("read source file");
+            let mut search_from = 0usize;
+            while let Some(rel) = content[search_from..].find(".route(") {
+                let start = search_from + rel + ".route(".len();
+                let bytes = content.as_bytes();
+                let mut depth = 1usize;
+                let mut i = start;
+                while i < bytes.len() && depth > 0 {
+                    match bytes[i] {
+                        b'(' => depth += 1,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                let args = &content[start..i.saturating_sub(1)];
+                search_from = i;
+
+                let trimmed = args.trim_start();
+                let Some(after_quote) = trimmed.strip_prefix('"') else {
+                    continue;
+                };
+                let Some(end_quote) = after_quote.find('"') else {
+                    continue;
+                };
+                let route_path = &after_quote[..end_quote];
+                if EXCLUDED_PATHS.contains(&route_path) {
+                    continue;
+                }
+                let handlers = &after_quote[end_quote + 1..];
+
+                for method in ["get", "post", "put", "patch", "delete"] {
+                    let needle = format!("{method}(");
+                    if handlers.contains(&needle) {
+                        checked += 1;
+                        let documented = paths
+                            .get(route_path)
+                            .and_then(|v| v.as_object())
+                            .is_some_and(|ops| ops.contains_key(method));
+                        if !documented {
+                            missing.push(format!(
+                                "{} {route_path} ({})",
+                                method.to_uppercase(),
+                                path.display()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(
+            checked >= 150,
+            "expected >= 150 router operations checked, got {checked}"
+        );
+        assert!(
+            missing.is_empty(),
+            "Undocumented router routes missing from OpenAPI spec:\n{}",
+            missing.join("\n")
         );
     }
 }

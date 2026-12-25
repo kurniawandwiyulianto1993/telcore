@@ -77,6 +77,15 @@ pub(crate) struct TransitionDismantleBody {
     pub notes: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/procurement/purchase-requests",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List purchase requests", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_purchase_requests_handler(
     State(state): State<AppState>,
     Query(q): Query<StatusQuery>,
@@ -91,6 +100,16 @@ pub(crate) async fn list_purchase_requests_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/purchase-requests",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create purchase request", body = telcore_db::PurchaseRequestRecord)
+    )
+)]
 pub(crate) async fn create_purchase_request_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -115,6 +134,17 @@ pub(crate) async fn create_purchase_request_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/purchase-requests/{id}/transition",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition purchase request", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn transition_purchase_request_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -136,6 +166,15 @@ pub(crate) async fn transition_purchase_request_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/procurement/purchase-orders",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List purchase orders", body = Vec<telcore_db::PurchaseOrderRecord>)
+    )
+)]
 pub(crate) async fn list_purchase_orders_handler(
     State(state): State<AppState>,
     Query(q): Query<StatusQuery>,
@@ -150,6 +189,16 @@ pub(crate) async fn list_purchase_orders_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/purchase-orders",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create purchase order", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_purchase_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -172,6 +221,15 @@ pub(crate) async fn create_purchase_order_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/procurement/goods-receipts",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List goods receipts", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_goods_receipts_handler(
     State(state): State<AppState>,
     Query(q): Query<GoodsReceiptsQuery>,
@@ -186,6 +244,16 @@ pub(crate) async fn list_goods_receipts_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/procurement/goods-receipts",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Record goods receipt", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn record_goods_receipt_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -211,6 +279,15 @@ pub(crate) async fn record_goods_receipt_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/dismantle-orders",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List dismantle orders", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_dismantle_orders_handler(
     State(state): State<AppState>,
     Query(q): Query<DismantleQuery>,
@@ -225,6 +302,17 @@ pub(crate) async fn list_dismantle_orders_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/dismantle-orders/{id}/transition",
+    tag = "Inventory & Procurement",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition dismantle order", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn transition_dismantle_order_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

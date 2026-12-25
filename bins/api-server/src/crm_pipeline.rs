@@ -82,6 +82,15 @@ pub(crate) struct GenerateBaaBody {
     pub lock_in_months: Option<i32>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/crm/coverage/odp",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Check odp coverage", body = Vec<telcore_db::OdpCoverageCandidate>)
+    )
+)]
 pub(crate) async fn check_odp_coverage_handler(
     State(state): State<AppState>,
     Query(q): Query<OdpCoverageQuery>,
@@ -98,6 +107,15 @@ pub(crate) async fn check_odp_coverage_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/crm/leads",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List leads", body = Vec<telcore_db::CrmLeadRecord>)
+    )
+)]
 pub(crate) async fn list_leads_handler(
     State(state): State<AppState>,
     Query(q): Query<LeadsQuery>,
@@ -112,6 +130,16 @@ pub(crate) async fn list_leads_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/crm/leads",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create lead", body = telcore_db::CrmLeadRecord)
+    )
+)]
 pub(crate) async fn create_lead_handler(
     State(state): State<AppState>,
     Json(body): Json<CreateLeadInput>,
@@ -126,6 +154,17 @@ pub(crate) async fn create_lead_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/crm/leads/{id}/transition",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition lead", body = telcore_db::CrmLeadRecord)
+    )
+)]
 pub(crate) async fn transition_lead_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -141,6 +180,17 @@ pub(crate) async fn transition_lead_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/crm/leads/{id}/convert",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Convert lead", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn convert_lead_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -173,6 +223,15 @@ pub(crate) async fn convert_lead_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/crm/service-changes",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List service changes", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_service_changes_handler(
     State(state): State<AppState>,
     Query(q): Query<ServiceChangesQuery>,
@@ -187,6 +246,16 @@ pub(crate) async fn list_service_changes_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/crm/service-changes",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Submit service change", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn submit_service_change_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -223,6 +292,16 @@ pub(crate) async fn submit_service_change_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/crm/subscriptions/{subscription_id}/early-termination-penalty",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    params(("subscription_id" = String, Path, description = "subscription id")),
+    responses(
+        (status = 200, description = "Early termination penalty", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn early_termination_penalty_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -241,6 +320,15 @@ pub(crate) async fn early_termination_penalty_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/crm/baa",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List baa", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_baa_handler(
     State(state): State<AppState>,
     Query(q): Query<BaaQuery>,
@@ -255,6 +343,16 @@ pub(crate) async fn list_baa_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/crm/baa",
+    tag = "CRM Pipeline",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Generate baa", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn generate_baa_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

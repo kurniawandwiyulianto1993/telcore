@@ -1,18 +1,9 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { components } from '../api/schema';
 import { useAuth } from '../auth/AuthContext';
 
-interface PackageRecord {
-  id: string;
-  code: string;
-  name: string;
-  download_mbps: number;
-  upload_mbps: number;
-  mrc_amount: string;
-  otc_amount: string;
-  currency: string;
-  sla_tier: string;
-}
+type PackageRecord = components['schemas']['ServicePackageRecord'];
 
 export function CatalogPage(): React.ReactElement {
   const { client, hasPermission } = useAuth();

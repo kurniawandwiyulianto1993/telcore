@@ -188,13 +188,13 @@ export function TicketingSlaPage(): React.ReactElement {
             <div className="kpi-row">
               <div className="kpi-card">
                 <span>Response SLA</span>
-                <strong>{slaEval.response_sla.percent_used}%</strong>
-                <small>{slaEval.response_sla.breached ? 'Breached' : 'On Track'}</small>
+                <strong>{slaEval.response_sla.percent_consumed}%</strong>
+                <small>{slaEval.response_sla.is_breached ? 'Breached' : 'On Track'}</small>
               </div>
               <div className="kpi-card">
                 <span>Resolution SLA</span>
-                <strong>{slaEval.resolution_sla.percent_used}%</strong>
-                <small>{slaEval.resolution_sla.breached ? 'Breached' : 'On Track'}</small>
+                <strong>{slaEval.resolution_sla.percent_consumed}%</strong>
+                <small>{slaEval.resolution_sla.is_breached ? 'Breached' : 'On Track'}</small>
               </div>
             </div>
           )}

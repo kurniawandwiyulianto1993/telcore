@@ -26,7 +26,7 @@ pub struct AccountBalanceRow {
     pub total_credit: Decimal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct FinancialStatements {
     pub total_assets: Decimal,
     pub total_liabilities: Decimal,

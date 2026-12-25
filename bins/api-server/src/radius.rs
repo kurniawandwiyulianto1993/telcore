@@ -34,6 +34,15 @@ pub(crate) struct SessionsQuery {
     pub username: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/radius/accounts",
+    tag = "RADIUS",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List radius accounts", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -45,6 +54,16 @@ pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) 
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/radius/accounts",
+    tag = "RADIUS",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert radius account", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn upsert_radius_account_handler(
     State(state): State<AppState>,
     Json(body): Json<CreateRadiusAccountRequest>,
@@ -85,6 +104,17 @@ pub(crate) async fn upsert_radius_account_handler(
     (StatusCode::CREATED, Json(account)).into_response()
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/radius/accounts/{subscription_id}/sync",
+    tag = "RADIUS",
+    security(("BearerAuth" = [])),
+    params(("subscription_id" = String, Path, description = "subscription id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Sync radius account", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn sync_radius_account_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -114,6 +144,15 @@ pub(crate) async fn sync_radius_account_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/radius/sessions",
+    tag = "RADIUS",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List radius sessions", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_radius_sessions_handler(
     State(state): State<AppState>,
     Query(query): Query<SessionsQuery>,
@@ -130,6 +169,16 @@ pub(crate) async fn list_radius_sessions_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/radius/usage/{username}",
+    tag = "RADIUS",
+    security(("BearerAuth" = [])),
+    params(("username" = String, Path, description = "username")),
+    responses(
+        (status = 200, description = "Get radius usage", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn get_radius_usage_handler(
     State(state): State<AppState>,
     Path(username): Path<String>,

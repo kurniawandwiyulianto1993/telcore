@@ -111,6 +111,15 @@ pub(crate) struct TransitionDeviceBody {
     pub notes: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/warehouses",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List warehouses", body = Vec<telcore_db::WarehouseRecord>)
+    )
+)]
 pub(crate) async fn list_warehouses_handler(
     State(state): State<AppState>,
     Query(q): Query<WarehousesQuery>,
@@ -125,6 +134,16 @@ pub(crate) async fn list_warehouses_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/warehouses",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create warehouse", body = telcore_db::WarehouseRecord)
+    )
+)]
 pub(crate) async fn create_warehouse_handler(
     State(state): State<AppState>,
     Json(body): Json<CreateWarehouseBody>,
@@ -146,6 +165,15 @@ pub(crate) async fn create_warehouse_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/items",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List items", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -157,6 +185,16 @@ pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Respons
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/items",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create item", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_item_handler(
     State(state): State<AppState>,
     Json(body): Json<CreateItemBody>,
@@ -179,6 +217,15 @@ pub(crate) async fn create_item_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/balances",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List balances", body = Vec<telcore_db::StockBalanceRecord>)
+    )
+)]
 pub(crate) async fn list_balances_handler(
     State(state): State<AppState>,
     Query(q): Query<BalancesQuery>,
@@ -193,6 +240,15 @@ pub(crate) async fn list_balances_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/ledger",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List ledger", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_ledger_handler(
     State(state): State<AppState>,
     Query(q): Query<LedgerQuery>,
@@ -207,6 +263,16 @@ pub(crate) async fn list_ledger_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/stock/receive",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Receive stock", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn receive_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -232,6 +298,16 @@ pub(crate) async fn receive_stock_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/stock/transfer",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transfer stock", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn transfer_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -257,6 +333,16 @@ pub(crate) async fn transfer_stock_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/stock/consume",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Consume stock", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn consume_stock_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -282,6 +368,15 @@ pub(crate) async fn consume_stock_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/devices",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List devices", body = Vec<telcore_db::SerializedDeviceRecord>)
+    )
+)]
 pub(crate) async fn list_devices_handler(
     State(state): State<AppState>,
     Query(q): Query<DevicesQuery>,
@@ -298,6 +393,16 @@ pub(crate) async fn list_devices_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/devices",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Register device", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn register_device_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -325,6 +430,17 @@ pub(crate) async fn register_device_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/inventory/devices/{id}/transition",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Transition device", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn transition_device_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -352,6 +468,16 @@ pub(crate) async fn transition_device_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/inventory/devices/{id}/history",
+    tag = "Inventory",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "List device history", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_device_history_handler(
     State(state): State<AppState>,
     Path(device_id): Path<Uuid>,

@@ -79,7 +79,7 @@ pub struct ListBranchesQuery {
     security(("BearerAuth" = [])),
     request_body = CreateBranchRequest,
     responses(
-        (status = 201, description = "Branch created"),
+        (status = 201, description = "Branch created", body = telcore_db::branches::BranchRecord),
         (status = 400, description = "Invalid branch payload", body = crate::ErrorBody),
         (status = 401, description = "Unauthorized", body = crate::ErrorBody)
     )
@@ -173,7 +173,7 @@ pub(crate) async fn create_branch_handler(
     tag = "Branches",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List of branches visible to caller"),
+        (status = 200, description = "List of branches visible to caller", body = Vec<telcore_db::branches::BranchRecord>),
         (status = 401, description = "Unauthorized", body = crate::ErrorBody)
     )
 )]
@@ -207,7 +207,7 @@ pub(crate) async fn list_branches_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Get branch detail", body = crate::openapi_schemas::BranchSummarySchema)
+        (status = 200, description = "Get branch detail", body = telcore_db::branches::BranchRecord)
     )
 )]
 pub(crate) async fn get_branch_handler(
@@ -226,7 +226,17 @@ pub(crate) async fn get_branch_handler(
     }
 }
 
-async fn update_branch_handler(
+#[utoipa::path(
+    patch,
+    path = "/api/v1/branches/{id}",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Update branch", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn update_branch_handler(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateBranchRequest>,
@@ -270,7 +280,7 @@ async fn update_branch_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Activate branch", body = crate::openapi_schemas::BranchSummarySchema)
+        (status = 200, description = "Activate branch", body = telcore_db::branches::BranchRecord)
     )
 )]
 pub(crate) async fn activate_branch_handler(
@@ -287,7 +297,7 @@ pub(crate) async fn activate_branch_handler(
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "Branch UUID")),
     responses(
-        (status = 200, description = "Deactivate branch", body = crate::openapi_schemas::BranchSummarySchema)
+        (status = 200, description = "Deactivate branch", body = telcore_db::branches::BranchRecord)
     )
 )]
 pub(crate) async fn deactivate_branch_handler(
@@ -310,7 +320,20 @@ async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -
     }
 }
 
-async fn delete_branch_handler(State(state): State<AppState>, Path(id): Path<Uuid>) -> Response {
+#[utoipa::path(
+    delete,
+    path = "/api/v1/branches/{id}",
+    tag = "Branches",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Delete branch", body = serde_json::Value)
+    )
+)]
+pub(crate) async fn delete_branch_handler(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
         Err(resp) => return resp,

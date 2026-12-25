@@ -48,6 +48,15 @@ pub(crate) struct DunningExecutionsQuery {
     pub limit: Option<i64>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/dunning/policies",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List dunning policies", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>) -> Response {
     let pool = match require_db(&state) {
         Ok(p) => p,
@@ -59,6 +68,16 @@ pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>)
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/dunning/policies",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Upsert dunning policy", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn upsert_dunning_policy_handler(
     State(state): State<AppState>,
     Json(body): Json<UpsertDunningPolicyInput>,
@@ -73,6 +92,15 @@ pub(crate) async fn upsert_dunning_policy_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/dunning/promise-to-pay",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List promise to pay", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_promise_to_pay_handler(
     State(state): State<AppState>,
     Query(query): Query<PromiseToPayQuery>,
@@ -87,6 +115,16 @@ pub(crate) async fn list_promise_to_pay_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/dunning/promise-to-pay",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Create promise to pay", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn create_promise_to_pay_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -117,6 +155,16 @@ pub(crate) async fn create_promise_to_pay_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/dunning/run",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Run dunning cycle", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn run_dunning_cycle_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -142,6 +190,17 @@ pub(crate) async fn run_dunning_cycle_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/dunning/auto-resume/{subscription_id}",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    params(("subscription_id" = String, Path, description = "subscription id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Auto resume subscription", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn auto_resume_subscription_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -163,6 +222,15 @@ pub(crate) async fn auto_resume_subscription_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/dunning/executions",
+    tag = "Dunning",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List dunning executions", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_dunning_executions_handler(
     State(state): State<AppState>,
     Query(query): Query<DunningExecutionsQuery>,

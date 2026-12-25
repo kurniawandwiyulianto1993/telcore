@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::DbError;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PurchaseRequestRecord {
     pub id: Uuid,
     pub pr_number: String,
@@ -49,7 +49,7 @@ pub struct TransitionPurchaseRequestInput {
     pub rejection_reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PurchaseOrderRecord {
     pub id: Uuid,
     pub po_number: String,

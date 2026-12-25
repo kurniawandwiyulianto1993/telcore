@@ -46,6 +46,14 @@ pub(crate) struct CloseParentIncidentRequest {
     pub resolution_note: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/webhooks/monitoring/zabbix",
+    tag = "Monitoring & Outage",
+    responses(
+        (status = 200, description = "Zabbix webhook", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn zabbix_webhook_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -68,6 +76,14 @@ pub(crate) async fn zabbix_webhook_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/webhooks/monitoring/prometheus",
+    tag = "Monitoring & Outage",
+    responses(
+        (status = 200, description = "Prometheus webhook", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn prometheus_webhook_handler(
     State(state): State<AppState>,
     Extension(trace_id): Extension<TraceId>,
@@ -95,6 +111,15 @@ pub(crate) async fn prometheus_webhook_handler(
     (StatusCode::ACCEPTED, Json(json!({ "ingested": results }))).into_response()
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/monitoring/alerts",
+    tag = "Monitoring & Outage",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "List monitoring alerts", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_monitoring_alerts_handler(
     State(state): State<AppState>,
     Query(params): Query<ListAlertsQuery>,
@@ -110,6 +135,15 @@ pub(crate) async fn list_monitoring_alerts_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/monitoring/impact",
+    tag = "Monitoring & Outage",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Get topology impact", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn get_topology_impact_handler(
     State(state): State<AppState>,
     Query(params): Query<TopologyImpactQuery>,
@@ -139,6 +173,17 @@ pub(crate) async fn get_topology_impact_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets/{id}/children",
+    tag = "Monitoring & Outage",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Link child tickets", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn link_child_tickets_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -185,6 +230,17 @@ pub(crate) async fn link_child_tickets_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/ticketing/tickets/{id}/close-parent",
+    tag = "Monitoring & Outage",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Close parent incident", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn close_parent_incident_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,

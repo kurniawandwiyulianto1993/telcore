@@ -6,7 +6,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use telcore_core::{validate_package_spec, AddonKind, CatalogCode, SlaTier, SubscriptionStatus};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServicePackageRecord {
     pub id: Uuid,
     pub code: String,

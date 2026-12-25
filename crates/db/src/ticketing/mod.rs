@@ -54,7 +54,7 @@ pub struct SlaHolidayRecord {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TicketRecord {
     pub id: Uuid,
     pub ticket_number: String,
@@ -113,7 +113,7 @@ pub struct TransitionTicketInput {
     pub actor_id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TicketCommentRecord {
     pub id: Uuid,
     pub ticket_id: Uuid,
@@ -155,7 +155,7 @@ pub struct AddTicketAttachmentInput {
     pub uploaded_by: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TicketSlaEvaluation {
     pub ticket_id: Uuid,
     pub ticket_number: String,

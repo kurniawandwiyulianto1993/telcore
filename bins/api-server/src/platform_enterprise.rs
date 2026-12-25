@@ -105,11 +105,11 @@ pub(crate) struct RecordWebhookAttemptPayload {
 
 #[utoipa::path(
     get,
-    path = "/api/v1/legal-entities",
+    path = "/api/v1/platform/entities",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List legal entities")
+        (status = 200, description = "List legal entities", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -> Response {
@@ -125,11 +125,11 @@ pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -
 
 #[utoipa::path(
     post,
-    path = "/api/v1/legal-entities",
+    path = "/api/v1/platform/entities",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create legal entity")
+        (status = 200, description = "Create legal entity", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_legal_entity_handler(
@@ -183,6 +183,17 @@ pub(crate) async fn create_legal_entity_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/entities/{id}/branches",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Assign branch to entity", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn assign_branch_to_entity_handler(
     State(state): State<AppState>,
     Path(entity_id): Path<Uuid>,
@@ -202,6 +213,17 @@ pub(crate) async fn assign_branch_to_entity_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/entities/{id}/invoice-number",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Allocate entity invoice number", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn allocate_entity_invoice_number_handler(
     State(state): State<AppState>,
     Path(entity_id): Path<Uuid>,
@@ -221,6 +243,16 @@ pub(crate) async fn allocate_entity_invoice_number_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/platform/entities/{id}/tax-report",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Entity tax report", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn entity_tax_report_handler(
     State(state): State<AppState>,
     Path(entity_id): Path<Uuid>,
@@ -237,11 +269,11 @@ pub(crate) async fn entity_tax_report_handler(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/approvals/workflows",
+    path = "/api/v1/platform/approval-workflows",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List approval workflows")
+        (status = 200, description = "List approval workflows", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState>) -> Response {
@@ -257,11 +289,11 @@ pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState
 
 #[utoipa::path(
     post,
-    path = "/api/v1/approvals/workflows",
+    path = "/api/v1/platform/approval-workflows",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create approval workflow")
+        (status = 200, description = "Create approval workflow", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_approval_workflow_handler(
@@ -312,6 +344,16 @@ pub(crate) async fn create_approval_workflow_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/approval-requests",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Submit approval request", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn submit_approval_request_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -338,6 +380,17 @@ pub(crate) async fn submit_approval_request_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/approval-requests/{id}/decide",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    request_body = serde_json::Value,
+    responses(
+        (status = 200, description = "Decide approval request", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn decide_approval_request_handler(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
@@ -367,11 +420,11 @@ pub(crate) async fn decide_approval_request_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/admin/public-api-keys",
+    path = "/api/v1/platform/api-keys",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create public API key")
+        (status = 200, description = "Create public API key", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_public_api_key_handler(
@@ -423,12 +476,12 @@ pub(crate) async fn create_public_api_key_handler(
 
 #[utoipa::path(
     post,
-    path = "/api/v1/admin/public-api-keys/{id}/revoke",
+    path = "/api/v1/platform/api-keys/{id}/revoke",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     params(("id" = String, Path, description = "API key UUID")),
     responses(
-        (status = 200, description = "Revoke public API key")
+        (status = 200, description = "Revoke public API key", body = serde_json::Value)
     )
 )]
 pub(crate) async fn revoke_public_api_key_handler(
@@ -451,11 +504,11 @@ pub(crate) async fn revoke_public_api_key_handler(
 
 #[utoipa::path(
     get,
-    path = "/api/v1/admin/webhooks",
+    path = "/api/v1/platform/webhooks",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "List webhook subscriptions")
+        (status = 200, description = "List webhook subscriptions", body = serde_json::Value)
     )
 )]
 pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppState>) -> Response {
@@ -471,11 +524,11 @@ pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppSt
 
 #[utoipa::path(
     post,
-    path = "/api/v1/admin/webhooks",
+    path = "/api/v1/platform/webhooks",
     tag = "Platform Enterprise",
     security(("BearerAuth" = [])),
     responses(
-        (status = 200, description = "Create webhook subscription")
+        (status = 200, description = "Create webhook subscription", body = serde_json::Value)
     )
 )]
 pub(crate) async fn create_webhook_subscription_handler(
@@ -507,6 +560,15 @@ pub(crate) async fn create_webhook_subscription_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/webhooks/dispatch-event",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "Dispatch webhook event", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn dispatch_webhook_event_handler(
     State(state): State<AppState>,
     Json(payload): Json<DispatchWebhookEventPayload>,
@@ -529,6 +591,16 @@ pub(crate) async fn dispatch_webhook_event_handler(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/platform/webhooks/{id}/deliveries",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "List webhook deliveries", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn list_webhook_deliveries_handler(
     State(state): State<AppState>,
     Path(subscription_id): Path<Uuid>,
@@ -543,6 +615,16 @@ pub(crate) async fn list_webhook_deliveries_handler(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/platform/webhooks/deliveries/{id}/attempt",
+    tag = "Platform Enterprise",
+    security(("BearerAuth" = [])),
+    params(("id" = String, Path, description = "id")),
+    responses(
+        (status = 200, description = "Record webhook delivery attempt", body = serde_json::Value)
+    )
+)]
 pub(crate) async fn record_webhook_delivery_attempt_handler(
     State(state): State<AppState>,
     Path(delivery_id): Path<Uuid>,
@@ -580,7 +662,7 @@ pub(crate) struct PublicApiStatusResponse {
     path = "/api/public/v1/openapi.json",
     tag = "Public API",
     responses(
-        (status = 200, description = "OpenAPI 3.1 JSON specification")
+        (status = 200, description = "OpenAPI 3.1 JSON specification", body = serde_json::Value)
     )
 )]
 pub(crate) async fn public_openapi_handler() -> Response {
