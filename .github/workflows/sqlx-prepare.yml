@@ -1,7 +1,9 @@
 name: SQLx Prepare (Temporary)
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - fix/issue-125-mnt-11-sqlx-macros-batch1
 
 env:
   CARGO_TERM_COLOR: always
