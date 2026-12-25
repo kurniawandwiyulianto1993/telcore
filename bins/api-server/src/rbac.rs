@@ -1,8 +1,8 @@
 use axum::{
     extract::{MatchedPath, Request, State},
-    http::{header, StatusCode},
+    http::header,
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::MethodRouter,
 };
 use telcore_core::{AuthContext, AuthzError, TraceId};
@@ -12,7 +12,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, require_db, AppState};
+use crate::{error::ApiError, AppState};
 
 #[derive(Clone)]
 struct PermissionGuard {
@@ -46,32 +46,31 @@ pub(crate) async fn authenticate_middleware(
 ) -> Response {
     // Fail-closed: protected routes require an active JWT service.
     let Some(jwt) = state.jwt.as_ref() else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "auth service not configured",
-        );
+        return ApiError::ServiceUnavailable("auth service not configured".to_string())
+            .into_response();
     };
 
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
+    let Some(pool) = state.db.as_ref() else {
+        return ApiError::ServiceUnavailable("database not configured".to_string()).into_response();
     };
 
     let Some(token) = extract_bearer_token(&req) else {
-        return error_response(StatusCode::UNAUTHORIZED, "missing bearer token");
+        return ApiError::Unauthorized("missing bearer token".to_string()).into_response();
     };
 
     let claims = match jwt.verify_access_token(token) {
         Ok(c) => c,
-        Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid or expired token"),
+        Err(_) => {
+            return ApiError::Unauthorized("invalid or expired token".to_string()).into_response();
+        }
     };
 
     match AuthRepo::is_session_active(pool, claims.sid).await {
         Ok(true) => {}
         Ok(false) => {
-            return error_response(StatusCode::UNAUTHORIZED, "session has been revoked");
+            return ApiError::Unauthorized("session has been revoked".to_string()).into_response();
         }
-        Err(err) => return map_db_error(err),
+        Err(err) => return ApiError::from(err).into_response(),
     }
 
     req.extensions_mut().insert(claims.into_auth_context());
@@ -84,12 +83,12 @@ async fn require_permission_middleware(
     next: Next,
 ) -> Response {
     let Some(auth_ctx) = req.extensions().get::<AuthContext>().cloned() else {
-        return error_response(StatusCode::UNAUTHORIZED, "missing authentication context");
+        return ApiError::Unauthorized("missing authentication context".to_string())
+            .into_response();
     };
 
-    let pool = match require_db(&guard.state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
+    let Some(pool) = guard.state.db.as_ref() else {
+        return ApiError::ServiceUnavailable("database not configured".to_string()).into_response();
     };
 
     let matched_path = req
@@ -133,7 +132,7 @@ async fn require_permission_middleware(
             },
         )
         .await;
-        return error_response(StatusCode::FORBIDDEN, msg);
+        return ApiError::Forbidden(msg.to_string()).into_response();
     }
 
     next.run(req).await

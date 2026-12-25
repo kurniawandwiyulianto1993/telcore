@@ -2,7 +2,7 @@ use axum::{
     extract::{ConnectInfo, Request, State},
     http::{header, HeaderName, HeaderValue, Method, StatusCode},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
-use crate::{error_response, AppState};
+use crate::{error::ApiError, AppState, ErrorBody};
 
 pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024; // 2 MiB
 pub const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 30;
@@ -284,7 +284,13 @@ pub async fn request_timeout_middleware(
     let timeout = StdDuration::from_secs(state.security.request_timeout_secs.max(1));
     match tokio::time::timeout(timeout, next.run(req)).await {
         Ok(resp) => resp,
-        Err(_) => error_response(StatusCode::GATEWAY_TIMEOUT, "request timeout"),
+        Err(_) => (
+            StatusCode::GATEWAY_TIMEOUT,
+            axum::Json(ErrorBody {
+                error: "request timeout".to_string(),
+            }),
+        )
+            .into_response(),
     }
 }
 
@@ -387,7 +393,7 @@ pub async fn public_rate_limit_middleware(
     };
 
     if let Err(retry_after) = check_result {
-        let mut resp = error_response(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded");
+        let mut resp = ApiError::TooManyRequests("rate limit exceeded".to_string()).into_response();
         if let Ok(val) = HeaderValue::from_str(&retry_after.to_string()) {
             resp.headers_mut().insert(header::RETRY_AFTER, val);
         }

@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, patch, post},
@@ -21,7 +22,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, AppState};
 
 pub(crate) fn router(state: &AppState) -> Router<AppState> {
     Router::new()
@@ -122,23 +123,18 @@ pub struct AddCustomerDocumentRequest {
     )
 )]
 pub(crate) async fn create_customer_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateCustomerRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let code = match CustomerCode::parse(&payload.customer_code) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let cust_type = match CustomerType::parse(&payload.customer_type) {
         Ok(t) => t,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let identity = match validate_customer_identity(
         cust_type,
@@ -147,12 +143,12 @@ pub(crate) async fn create_customer_handler(
         payload.npwp.as_deref(),
     ) {
         Ok(id) => id,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let customer = match CustomerRepo::create_in_tx(
@@ -171,7 +167,7 @@ pub(crate) async fn create_customer_handler(
     .await
     {
         Ok(c) => c,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&customer).ok();
@@ -192,7 +188,7 @@ pub(crate) async fn create_customer_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -210,15 +206,15 @@ pub(crate) async fn create_customer_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(customer)).into_response()
+    Ok((StatusCode::CREATED, Json(customer)).into_response())
 }
 
 #[utoipa::path(
@@ -231,25 +227,20 @@ pub(crate) async fn create_customer_handler(
     )
 )]
 pub(crate) async fn list_customers_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Query(query): Query<SearchCustomersQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     if let Some(bid) = query.branch_id {
         if !auth_ctx.can_access_branch(bid) {
-            return error_response(StatusCode::FORBIDDEN, "branch access denied");
+            return Err(ApiError::Forbidden(("branch access denied").to_string()));
         }
     }
 
     let customer_type = match query.customer_type {
         Some(ref raw) => match CustomerType::parse(raw) {
             Ok(t) => Some(t),
-            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
         },
         None => None,
     };
@@ -265,8 +256,8 @@ pub(crate) async fn list_customers_handler(
     )
     .await
     {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -282,18 +273,13 @@ pub(crate) async fn list_customers_handler(
     )
 )]
 pub(crate) async fn get_customer_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match CustomerRepo::get_by_id(pool, id).await {
-        Ok(Some(detail)) => (StatusCode::OK, Json(detail)).into_response(),
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "customer not found"),
-        Err(err) => map_db_error(err),
+        Ok(Some(detail)) => Ok((StatusCode::OK, Json(detail)).into_response()),
+        Ok(None) => Err(ApiError::NotFound(("customer not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -309,37 +295,32 @@ pub(crate) async fn get_customer_handler(
     )
 )]
 pub(crate) async fn update_customer_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateCustomerRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let Some(existing) = (match CustomerRepo::find_raw_by_id_in_tx(&mut tx, id).await {
         Ok(row) => row,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     }) else {
-        return error_response(StatusCode::NOT_FOUND, "customer not found");
+        return Err(ApiError::NotFound(("customer not found").to_string()));
     };
 
     let merged_type = match payload.customer_type {
         Some(ref raw) => match CustomerType::parse(raw) {
             Ok(t) => t,
-            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
         },
         None => match CustomerType::parse(&existing.customer_type) {
             Ok(t) => t,
-            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
         },
     };
     let merged_company = payload
@@ -355,7 +336,7 @@ pub(crate) async fn update_customer_handler(
         merged_npwp.as_deref(),
     ) {
         Ok(id) => id,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let existing_tech: Option<ContactPerson> = existing
@@ -386,8 +367,8 @@ pub(crate) async fn update_customer_handler(
     .await
     {
         Ok(Some(row)) => row,
-        Ok(None) => return error_response(StatusCode::NOT_FOUND, "customer not found"),
-        Err(err) => return map_db_error(err),
+        Ok(None) => return Err(ApiError::NotFound(("customer not found").to_string())),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&updated).ok();
@@ -408,7 +389,7 @@ pub(crate) async fn update_customer_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -426,15 +407,15 @@ pub(crate) async fn update_customer_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::OK, Json(updated)).into_response()
+    Ok((StatusCode::OK, Json(updated)).into_response())
 }
 
 #[utoipa::path(
@@ -448,24 +429,19 @@ pub(crate) async fn update_customer_handler(
     )
 )]
 pub(crate) async fn add_customer_service_location_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(customer_id): Path<Uuid>,
     Json(payload): Json<AddServiceLocationRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     if !auth_ctx.can_access_branch(payload.branch_id) {
-        return error_response(StatusCode::FORBIDDEN, "branch access denied");
+        return Err(ApiError::Forbidden(("branch access denied").to_string()));
     }
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let loc = match CustomerRepo::add_service_location_in_tx(
@@ -481,7 +457,7 @@ pub(crate) async fn add_customer_service_location_handler(
     .await
     {
         Ok(row) => row,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&loc).ok();
@@ -502,14 +478,14 @@ pub(crate) async fn add_customer_service_location_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(loc)).into_response()
+    Ok((StatusCode::CREATED, Json(loc)).into_response())
 }
 
 #[utoipa::path(
@@ -523,25 +499,20 @@ pub(crate) async fn add_customer_service_location_handler(
     )
 )]
 pub(crate) async fn add_customer_document_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(customer_id): Path<Uuid>,
     Json(payload): Json<AddCustomerDocumentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let storage_key = match validate_storage_key(&payload.storage_key) {
         Ok(k) => k,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let doc = match CustomerRepo::add_document_in_tx(
@@ -559,7 +530,7 @@ pub(crate) async fn add_customer_document_handler(
     .await
     {
         Ok(row) => row,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&doc).ok();
@@ -580,12 +551,12 @@ pub(crate) async fn add_customer_document_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(doc)).into_response()
+    Ok((StatusCode::CREATED, Json(doc)).into_response())
 }

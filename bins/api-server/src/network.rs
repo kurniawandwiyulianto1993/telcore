@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Path, State},
+    extract::Path,
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -14,7 +15,7 @@ use telcore_db::network::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::AppState;
 
 #[utoipa::path(
     get,
@@ -25,14 +26,10 @@ use crate::{map_db_error, require_db, AppState};
         (status = 200, description = "List network POPs", body = Vec<crate::openapi_schemas::NetworkPopSchema>)
     )
 )]
-pub(crate) async fn list_pops_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_pops_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_pops(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -46,26 +43,17 @@ pub(crate) async fn list_pops_handler(State(state): State<AppState>) -> Response
     )
 )]
 pub(crate) async fn create_pop_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreatePopInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_pop(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -78,14 +66,10 @@ pub(crate) async fn create_pop_handler(
         (status = 200, description = "List network devices", body = Vec<crate::openapi_schemas::NetworkDeviceSchema>)
     )
 )]
-pub(crate) async fn list_devices_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_devices_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_devices(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -99,26 +83,17 @@ pub(crate) async fn list_devices_handler(State(state): State<AppState>) -> Respo
     )
 )]
 pub(crate) async fn create_device_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreateDeviceInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_device(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -131,14 +106,10 @@ pub(crate) async fn create_device_handler(
         (status = 200, description = "List OLT PON ports", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_pon_ports_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_olt_pon_ports(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -152,26 +123,17 @@ pub(crate) async fn list_pon_ports_handler(State(state): State<AppState>) -> Res
     )
 )]
 pub(crate) async fn create_pon_port_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreateOltPonPortInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_olt_pon_port(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -184,14 +146,10 @@ pub(crate) async fn create_pon_port_handler(
         (status = 200, description = "List ODC cabinets", body = Vec<crate::openapi_schemas::OdcCabinetSchema>)
     )
 )]
-pub(crate) async fn list_odcs_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_odcs_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_odcs(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -205,26 +163,17 @@ pub(crate) async fn list_odcs_handler(State(state): State<AppState>) -> Response
     )
 )]
 pub(crate) async fn create_odc_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreateOdcInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_odc(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -237,14 +186,10 @@ pub(crate) async fn create_odc_handler(
         (status = 200, description = "List ODP boxes", body = Vec<crate::openapi_schemas::OdpBoxSchema>)
     )
 )]
-pub(crate) async fn list_odps_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_odps_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_odps(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -258,26 +203,17 @@ pub(crate) async fn list_odps_handler(State(state): State<AppState>) -> Response
     )
 )]
 pub(crate) async fn create_odp_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreateOdpInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_odp(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -290,14 +226,10 @@ pub(crate) async fn create_odp_handler(
         (status = 200, description = "List ODP port assignments", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_odp_assignments_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_odp_assignments(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -311,26 +243,17 @@ pub(crate) async fn list_odp_assignments_handler(State(state): State<AppState>) 
     )
 )]
 pub(crate) async fn assign_odp_port_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: AssignOdpPortInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match assign_odp_port(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -345,16 +268,12 @@ pub(crate) async fn assign_odp_port_handler(
     )
 )]
 pub(crate) async fn release_odp_assignment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match release_odp_assignment(pool, id).await {
-        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::OK, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -367,14 +286,10 @@ pub(crate) async fn release_odp_assignment_handler(
         (status = 200, description = "List IPAM prefixes", body = Vec<crate::openapi_schemas::IpamPrefixSchema>)
     )
 )]
-pub(crate) async fn list_ipam_prefixes_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_ipam_prefixes_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_ipam_prefixes(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -388,26 +303,17 @@ pub(crate) async fn list_ipam_prefixes_handler(State(state): State<AppState>) ->
     )
 )]
 pub(crate) async fn create_ipam_prefix_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CreateIpamPrefixInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match create_ipam_prefix(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -420,14 +326,10 @@ pub(crate) async fn create_ipam_prefix_handler(
         (status = 200, description = "List IPAM allocations", body = Vec<crate::openapi_schemas::IpamAllocationSchema>)
     )
 )]
-pub(crate) async fn list_ipam_allocations_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_ipam_allocations_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_ipam_allocations(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -441,26 +343,17 @@ pub(crate) async fn list_ipam_allocations_handler(State(state): State<AppState>)
     )
 )]
 pub(crate) async fn allocate_ipam_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: AllocateIpamInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+
     match allocate_ipam(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -475,16 +368,12 @@ pub(crate) async fn allocate_ipam_handler(
     )
 )]
 pub(crate) async fn release_ipam_allocation_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match release_ipam_allocation(pool, id).await {
-        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::OK, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -19,7 +19,7 @@ use telcore_db::inventory::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct WarehousesQuery {
@@ -121,16 +121,12 @@ pub(crate) struct TransitionDeviceBody {
     )
 )]
 pub(crate) async fn list_warehouses_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<WarehousesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_warehouses(pool, q.kind.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_warehouses(&pool, q.kind.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -145,13 +141,9 @@ pub(crate) async fn list_warehouses_handler(
     )
 )]
 pub(crate) async fn create_warehouse_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<CreateWarehouseBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreateWarehouseInput {
         code: body.code,
         name: body.name,
@@ -159,9 +151,9 @@ pub(crate) async fn create_warehouse_handler(
         branch_id: body.branch_id,
         technician_user_id: body.technician_user_id,
     };
-    match create_warehouse(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_warehouse(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -174,14 +166,10 @@ pub(crate) async fn create_warehouse_handler(
         (status = 200, description = "List items", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_inventory_items(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+pub(crate) async fn list_items_handler(Db(pool): Db) -> Result<Response, ApiError> {
+    match list_inventory_items(&pool).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -196,13 +184,9 @@ pub(crate) async fn list_items_handler(State(state): State<AppState>) -> Respons
     )
 )]
 pub(crate) async fn create_item_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<CreateItemBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreateInventoryItemInput {
         sku: body.sku,
         name: body.name,
@@ -211,9 +195,9 @@ pub(crate) async fn create_item_handler(
         uom: body.uom,
         standard_unit_cost: body.standard_unit_cost,
     };
-    match create_inventory_item(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_inventory_item(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -227,16 +211,12 @@ pub(crate) async fn create_item_handler(
     )
 )]
 pub(crate) async fn list_balances_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<BalancesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_stock_balances(pool, q.warehouse_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_stock_balances(&pool, q.warehouse_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -250,16 +230,12 @@ pub(crate) async fn list_balances_handler(
     )
 )]
 pub(crate) async fn list_ledger_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<LedgerQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_stock_ledger(pool, q.item_id, q.limit.unwrap_or(100)).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_stock_ledger(&pool, q.item_id, q.limit.unwrap_or(100)).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -274,15 +250,11 @@ pub(crate) async fn list_ledger_handler(
     )
 )]
 pub(crate) async fn receive_stock_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ReceiveStockBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = ReceiveStockInput {
         warehouse_id: body.warehouse_id,
         item_id: body.item_id,
@@ -292,9 +264,9 @@ pub(crate) async fn receive_stock_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match receive_consumable_stock(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match receive_consumable_stock(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -309,15 +281,11 @@ pub(crate) async fn receive_stock_handler(
     )
 )]
 pub(crate) async fn transfer_stock_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<TransferStockBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransferStockInput {
         from_warehouse_id: body.from_warehouse_id,
         to_warehouse_id: body.to_warehouse_id,
@@ -327,9 +295,9 @@ pub(crate) async fn transfer_stock_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match transfer_consumable_stock(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match transfer_consumable_stock(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -344,15 +312,11 @@ pub(crate) async fn transfer_stock_handler(
     )
 )]
 pub(crate) async fn consume_stock_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ConsumeStockBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = ConsumeStockInput {
         warehouse_id: body.warehouse_id,
         item_id: body.item_id,
@@ -362,9 +326,9 @@ pub(crate) async fn consume_stock_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match consume_consumable_stock(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match consume_consumable_stock(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -378,18 +342,19 @@ pub(crate) async fn consume_stock_handler(
     )
 )]
 pub(crate) async fn list_devices_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<DevicesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_serialized_devices(pool, q.status.as_deref(), q.subscription_id, q.warehouse_id)
-        .await
+) -> Result<Response, ApiError> {
+    match list_serialized_devices(
+        &pool,
+        q.status.as_deref(),
+        q.subscription_id,
+        q.warehouse_id,
+    )
+    .await
     {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -404,15 +369,11 @@ pub(crate) async fn list_devices_handler(
     )
 )]
 pub(crate) async fn register_device_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RegisterDeviceBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = RegisterSerializedDeviceInput {
         item_id: body.item_id,
         warehouse_id: body.warehouse_id,
@@ -424,9 +385,9 @@ pub(crate) async fn register_device_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match register_serialized_device(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match register_serialized_device(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -442,16 +403,12 @@ pub(crate) async fn register_device_handler(
     )
 )]
 pub(crate) async fn transition_device_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(device_id): Path<Uuid>,
     Json(body): Json<TransitionDeviceBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransitionSerializedDeviceInput {
         to_status: body.to_status,
         target_warehouse_id: body.target_warehouse_id,
@@ -462,9 +419,9 @@ pub(crate) async fn transition_device_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match transition_serialized_device(pool, device_id, input).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match transition_serialized_device(&pool, device_id, input).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -479,16 +436,12 @@ pub(crate) async fn transition_device_handler(
     )
 )]
 pub(crate) async fn list_device_history_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(device_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_serialized_device_history(pool, device_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_serialized_device_history(&pool, device_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

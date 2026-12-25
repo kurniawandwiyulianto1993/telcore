@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, patch, post},
@@ -20,7 +21,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, AppState};
 
 pub(crate) fn router(state: &AppState) -> Router<AppState> {
     Router::new()
@@ -138,28 +139,23 @@ pub struct TransitionSubscriptionRequest {
     )
 )]
 pub(crate) async fn create_package_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreatePackageRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let code = match CatalogCode::parse(&payload.code) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let sla_tier = match SlaTier::parse(&payload.sla_tier) {
         Ok(s) => s,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let pkg = match CatalogRepo::create_package_in_tx(
@@ -181,7 +177,7 @@ pub(crate) async fn create_package_handler(
     .await
     {
         Ok(p) => p,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&pkg).ok();
@@ -202,7 +198,7 @@ pub(crate) async fn create_package_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -220,15 +216,15 @@ pub(crate) async fn create_package_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(pkg)).into_response()
+    Ok((StatusCode::CREATED, Json(pkg)).into_response())
 }
 
 #[utoipa::path(
@@ -241,17 +237,12 @@ pub(crate) async fn create_package_handler(
     )
 )]
 pub(crate) async fn list_packages_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Query(query): Query<ListPackagesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match CatalogRepo::list_packages(pool, query.active).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -266,35 +257,32 @@ pub(crate) async fn list_packages_handler(
     )
 )]
 pub(crate) async fn update_package_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdatePackageRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let sla_tier = match payload.sla_tier {
         Some(ref raw) => match SlaTier::parse(raw) {
             Ok(s) => Some(s),
-            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
         },
         None => None,
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let Some(before) = (match CatalogRepo::find_package_for_update_in_tx(&mut tx, id).await {
         Ok(row) => row,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     }) else {
-        return error_response(StatusCode::NOT_FOUND, "service package not found");
+        return Err(ApiError::NotFound(
+            ("service package not found").to_string(),
+        ));
     };
 
     let updated = match CatalogRepo::update_package_in_tx(
@@ -314,8 +302,12 @@ pub(crate) async fn update_package_handler(
     .await
     {
         Ok(Some(row)) => row,
-        Ok(None) => return error_response(StatusCode::NOT_FOUND, "service package not found"),
-        Err(err) => return map_db_error(err),
+        Ok(None) => {
+            return Err(ApiError::NotFound(
+                ("service package not found").to_string(),
+            ))
+        }
+        Err(err) => return Err(err.into()),
     };
 
     let before_json = serde_json::to_value(&before).ok();
@@ -338,7 +330,7 @@ pub(crate) async fn update_package_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -356,15 +348,15 @@ pub(crate) async fn update_package_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::OK, Json(updated)).into_response()
+    Ok((StatusCode::OK, Json(updated)).into_response())
 }
 
 #[utoipa::path(
@@ -377,28 +369,23 @@ pub(crate) async fn update_package_handler(
     )
 )]
 pub(crate) async fn create_addon_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateAddonRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let code = match CatalogCode::parse(&payload.code) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let addon_kind = match AddonKind::parse(&payload.addon_kind) {
         Ok(k) => k,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let addon = match CatalogRepo::create_addon_in_tx(
@@ -415,7 +402,7 @@ pub(crate) async fn create_addon_handler(
     .await
     {
         Ok(a) => a,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     if let Err(err) = AuditRepo::append_in_tx(
@@ -435,14 +422,14 @@ pub(crate) async fn create_addon_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(addon)).into_response()
+    Ok((StatusCode::CREATED, Json(addon)).into_response())
 }
 
 #[utoipa::path(
@@ -454,15 +441,10 @@ pub(crate) async fn create_addon_handler(
         (status = 200, description = "List of service addons", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_addons_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+pub(crate) async fn list_addons_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match CatalogRepo::list_addons(pool).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -476,16 +458,11 @@ pub(crate) async fn list_addons_handler(State(state): State<AppState>) -> Respon
     )
 )]
 pub(crate) async fn create_subscription_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateSubscriptionRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let discount_amount = payload.discount_amount.unwrap_or(Decimal::ZERO);
     if discount_amount > Decimal::ZERO && !auth_ctx.has_permission("package:pricing_override") {
         let _ = AuditRepo::append(
@@ -507,15 +484,14 @@ pub(crate) async fn create_subscription_handler(
             },
         )
         .await;
-        return error_response(
-            StatusCode::FORBIDDEN,
-            "discount exceeds role authority; package:pricing_override required",
-        );
+        return Err(ApiError::Forbidden(
+            ("discount exceeds role authority; package:pricing_override required").to_string(),
+        ));
     }
 
     let code = match CatalogCode::parse(&payload.subscription_code) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let addons = payload
         .addons
@@ -526,7 +502,7 @@ pub(crate) async fn create_subscription_handler(
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let sub = match CatalogRepo::create_subscription_in_tx(
@@ -546,7 +522,7 @@ pub(crate) async fn create_subscription_handler(
     .await
     {
         Ok(s) => s,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&sub).ok();
@@ -567,7 +543,7 @@ pub(crate) async fn create_subscription_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -585,15 +561,15 @@ pub(crate) async fn create_subscription_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::CREATED, Json(sub)).into_response()
+    Ok((StatusCode::CREATED, Json(sub)).into_response())
 }
 
 #[utoipa::path(
@@ -608,18 +584,13 @@ pub(crate) async fn create_subscription_handler(
     )
 )]
 pub(crate) async fn get_subscription_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match CatalogRepo::get_subscription_detail(pool, id).await {
-        Ok(Some(detail)) => (StatusCode::OK, Json(detail)).into_response(),
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "subscription not found"),
-        Err(err) => map_db_error(err),
+        Ok(Some(detail)) => Ok((StatusCode::OK, Json(detail)).into_response()),
+        Ok(None) => Err(ApiError::NotFound(("subscription not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -634,25 +605,20 @@ pub(crate) async fn get_subscription_handler(
     )
 )]
 pub(crate) async fn transition_subscription_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(id): Path<Uuid>,
     Json(payload): Json<TransitionSubscriptionRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let target_status = match SubscriptionStatus::parse(&payload.target_status) {
         Ok(s) => s,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(ApiError::from(DbError::Sqlx(err))),
     };
 
     let (before, after) = match CatalogRepo::transition_subscription_in_tx(
@@ -669,8 +635,8 @@ pub(crate) async fn transition_subscription_handler(
     .await
     {
         Ok(Some(pair)) => pair,
-        Ok(None) => return error_response(StatusCode::NOT_FOUND, "subscription not found"),
-        Err(err) => return map_db_error(err),
+        Ok(None) => return Err(ApiError::NotFound(("subscription not found").to_string())),
+        Err(err) => return Err(err.into()),
     };
 
     let before_json = serde_json::to_value(&before).ok();
@@ -693,7 +659,7 @@ pub(crate) async fn transition_subscription_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -711,13 +677,13 @@ pub(crate) async fn transition_subscription_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(ApiError::from(DbError::Sqlx(err)));
     }
 
-    (StatusCode::OK, Json(after)).into_response()
+    Ok((StatusCode::OK, Json(after)).into_response())
 }

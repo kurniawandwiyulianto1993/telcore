@@ -1,3 +1,4 @@
+use crate::error::{ApiError, Db};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -20,7 +21,7 @@ use telcore_db::{
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, AppState};
 
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new().route("/api/v1/webhooks/payments", post(payment_webhook_handler))
@@ -100,18 +101,13 @@ pub struct CustomerDepositResponse {
     )
 )]
 pub(crate) async fn create_payment_channel_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(invoice_id): Path<Uuid>,
     Json(payload): Json<CreatePaymentChannelRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let channel = match PaymentChannel::parse(&payload.channel) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     match PaymentRepo::upsert_payment_channel(
@@ -126,8 +122,8 @@ pub(crate) async fn create_payment_channel_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -142,15 +138,15 @@ pub(crate) async fn create_payment_channel_handler(
 )]
 pub(crate) async fn payment_webhook_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(trace_id): Extension<TraceId>,
     headers: HeaderMap,
     body: Bytes,
-) -> Response {
+) -> Result<Response, ApiError> {
     let Some(secret) = state.payment_webhook_secret.as_ref() else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "payment webhook secret not configured",
-        );
+        return Err(ApiError::ServiceUnavailable(
+            ("payment webhook secret not configured").to_string(),
+        ));
     };
 
     let Some(signature) = headers
@@ -159,37 +155,29 @@ pub(crate) async fn payment_webhook_handler(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     else {
-        return error_response(
-            StatusCode::UNAUTHORIZED,
-            "missing payment webhook signature",
-        );
+        return Err(ApiError::Unauthorized(
+            ("missing payment webhook signature").to_string(),
+        ));
     };
 
     if !verify_webhook_signature(secret, &body, signature) {
-        return error_response(
-            StatusCode::UNAUTHORIZED,
-            "invalid payment webhook signature",
-        );
+        return Err(ApiError::Unauthorized(
+            ("invalid payment webhook signature").to_string(),
+        ));
     }
-
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
 
     let payload: PaymentWebhookPayload = match serde_json::from_slice(&body) {
         Ok(p) => p,
         Err(err) => {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                format!("invalid webhook JSON payload: {err}"),
-            );
+            return Err(ApiError::BadRequest(
+                (format!("invalid webhook JSON payload: {err}")).to_string(),
+            ));
         }
     };
 
     let channel = match PaymentChannel::parse(&payload.channel) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     match PaymentRepo::settle_gateway_payment(
@@ -206,8 +194,8 @@ pub(crate) async fn payment_webhook_handler(
     )
     .await
     {
-        Ok(res) => (StatusCode::OK, Json(res)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(res) => Ok((StatusCode::OK, Json(res)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -224,15 +212,10 @@ pub(crate) async fn payment_webhook_handler(
     )
 )]
 pub(crate) async fn create_manual_payment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(invoice_id): Path<Uuid>,
     Json(payload): Json<CreateManualPaymentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match PaymentRepo::create_manual_payment(
         pool,
         CreateManualPaymentInput {
@@ -247,8 +230,8 @@ pub(crate) async fn create_manual_payment_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -263,17 +246,12 @@ pub(crate) async fn create_manual_payment_handler(
     )
 )]
 pub(crate) async fn verify_manual_payment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(payment_id): Path<Uuid>,
     Json(payload): Json<VerifyManualPaymentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let res = match PaymentRepo::verify_manual_payment(
         pool,
         VerifyManualPaymentInput {
@@ -287,7 +265,7 @@ pub(crate) async fn verify_manual_payment_handler(
     .await
     {
         Ok(r) => r,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let action = if payload.approve {
@@ -312,7 +290,7 @@ pub(crate) async fn verify_manual_payment_handler(
     )
     .await;
 
-    (StatusCode::OK, Json(res)).into_response()
+    Ok((StatusCode::OK, Json(res)).into_response())
 }
 
 #[utoipa::path(
@@ -326,24 +304,19 @@ pub(crate) async fn verify_manual_payment_handler(
     )
 )]
 pub(crate) async fn get_customer_deposit_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(customer_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let balance = match PaymentRepo::get_customer_deposit_balance(pool, customer_id).await {
         Ok(b) => b,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
     let ledger = match PaymentRepo::list_customer_deposit_ledger(pool, customer_id).await {
         Ok(l) => l,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
-    (
+    Ok((
         StatusCode::OK,
         Json(CustomerDepositResponse {
             customer_id,
@@ -351,5 +324,5 @@ pub(crate) async fn get_customer_deposit_handler(
             ledger,
         }),
     )
-        .into_response()
+        .into_response())
 }

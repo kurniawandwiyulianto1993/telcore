@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -16,7 +16,7 @@ use telcore_db::procurement::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct StatusQuery {
@@ -87,16 +87,12 @@ pub(crate) struct TransitionDismantleBody {
     )
 )]
 pub(crate) async fn list_purchase_requests_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<StatusQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_purchase_requests(pool, q.status.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_purchase_requests(&pool, q.status.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -111,14 +107,10 @@ pub(crate) async fn list_purchase_requests_handler(
     )
 )]
 pub(crate) async fn create_purchase_request_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<CreatePrBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreatePurchaseRequestInput {
         branch_id: body.branch_id,
         target_warehouse_id: body.target_warehouse_id,
@@ -128,9 +120,9 @@ pub(crate) async fn create_purchase_request_handler(
         notes: body.notes,
         requested_by: Some(auth.user_id),
     };
-    match create_purchase_request(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_purchase_request(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -146,23 +138,19 @@ pub(crate) async fn create_purchase_request_handler(
     )
 )]
 pub(crate) async fn transition_purchase_request_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(pr_id): Path<Uuid>,
     Json(body): Json<TransitionPrBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransitionPurchaseRequestInput {
         to_status: body.to_status,
         actor_id: Some(auth.user_id),
         rejection_reason: body.rejection_reason,
     };
-    match transition_purchase_request(pool, pr_id, input).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match transition_purchase_request(&pool, pr_id, input).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -176,16 +164,12 @@ pub(crate) async fn transition_purchase_request_handler(
     )
 )]
 pub(crate) async fn list_purchase_orders_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<StatusQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_purchase_orders(pool, q.status.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_purchase_orders(&pool, q.status.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -200,14 +184,10 @@ pub(crate) async fn list_purchase_orders_handler(
     )
 )]
 pub(crate) async fn create_purchase_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<CreatePoBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreatePurchaseOrderInput {
         purchase_request_id: body.purchase_request_id,
         vendor_name: body.vendor_name,
@@ -215,9 +195,9 @@ pub(crate) async fn create_purchase_order_handler(
         notes: body.notes,
         issued_by: Some(auth.user_id),
     };
-    match create_purchase_order_from_pr(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_purchase_order_from_pr(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -231,16 +211,12 @@ pub(crate) async fn create_purchase_order_handler(
     )
 )]
 pub(crate) async fn list_goods_receipts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<GoodsReceiptsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_goods_receipts(pool, q.purchase_order_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_goods_receipts(&pool, q.purchase_order_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -255,15 +231,11 @@ pub(crate) async fn list_goods_receipts_handler(
     )
 )]
 pub(crate) async fn record_goods_receipt_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RecordGrBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = RecordGoodsReceiptInput {
         purchase_order_id: body.purchase_order_id,
         received_qty: body.received_qty,
@@ -273,9 +245,9 @@ pub(crate) async fn record_goods_receipt_handler(
         received_by: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match record_goods_receipt(pool, input).await {
-        Ok(outcome) => (StatusCode::CREATED, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+    match record_goods_receipt(&pool, input).await {
+        Ok(outcome) => Ok((StatusCode::CREATED, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -289,16 +261,12 @@ pub(crate) async fn record_goods_receipt_handler(
     )
 )]
 pub(crate) async fn list_dismantle_orders_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<DismantleQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_dismantle_orders(pool, q.subscription_id, q.status.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_dismantle_orders(&pool, q.subscription_id, q.status.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -314,16 +282,12 @@ pub(crate) async fn list_dismantle_orders_handler(
     )
 )]
 pub(crate) async fn transition_dismantle_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(order_id): Path<Uuid>,
     Json(body): Json<TransitionDismantleBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransitionDismantleOrderInput {
         to_status: body.to_status,
         assigned_technician_id: body.assigned_technician_id,
@@ -333,9 +297,9 @@ pub(crate) async fn transition_dismantle_order_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match transition_dismantle_order(pool, order_id, input).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match transition_dismantle_order(&pool, order_id, input).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

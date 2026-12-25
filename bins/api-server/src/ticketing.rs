@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -17,7 +17,7 @@ use telcore_db::ticketing::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct UpsertHolidayBody {
@@ -90,14 +90,10 @@ pub(crate) struct AddAttachmentBody {
         (status = 200, description = "List sla policies", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_sla_policies(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+pub(crate) async fn list_sla_policies_handler(Db(pool): Db) -> Result<Response, ApiError> {
+    match list_sla_policies(&pool).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -112,16 +108,12 @@ pub(crate) async fn list_sla_policies_handler(State(state): State<AppState>) -> 
     )
 )]
 pub(crate) async fn upsert_sla_policy_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<UpsertSlaPolicyInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match upsert_sla_policy(pool, body).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match upsert_sla_policy(&pool, body).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -136,16 +128,12 @@ pub(crate) async fn upsert_sla_policy_handler(
     )
 )]
 pub(crate) async fn upsert_sla_holiday_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<UpsertHolidayBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match upsert_sla_holiday(pool, body.holiday_date, &body.description).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match upsert_sla_holiday(&pool, body.holiday_date, &body.description).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -159,15 +147,11 @@ pub(crate) async fn upsert_sla_holiday_handler(
     )
 )]
 pub(crate) async fn list_tickets_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<TicketsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match list_tickets(
-        pool,
+        &pool,
         q.ticket_type.as_deref(),
         q.status.as_deref(),
         q.priority.as_deref(),
@@ -175,8 +159,8 @@ pub(crate) async fn list_tickets_handler(
     )
     .await
     {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -191,14 +175,10 @@ pub(crate) async fn list_tickets_handler(
     )
 )]
 pub(crate) async fn create_ticket_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<CreateTicketBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreateTicketInput {
         ticket_type: body.ticket_type,
         category: body.category,
@@ -214,9 +194,9 @@ pub(crate) async fn create_ticket_handler(
         assigned_to: body.assigned_to,
         created_by: Some(auth.user_id),
     };
-    match create_ticket(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_ticket(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -231,17 +211,13 @@ pub(crate) async fn create_ticket_handler(
     )
 )]
 pub(crate) async fn get_ticket_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(ticket_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match get_ticket(pool, ticket_id).await {
-        Ok(Some(record)) => (StatusCode::OK, Json(record)).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match get_ticket(&pool, ticket_id).await {
+        Ok(Some(record)) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Ok(None) => Ok(StatusCode::NOT_FOUND.into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -257,24 +233,20 @@ pub(crate) async fn get_ticket_handler(
     )
 )]
 pub(crate) async fn transition_ticket_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(ticket_id): Path<Uuid>,
     Json(body): Json<TransitionTicketBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransitionTicketInput {
         to_status: body.to_status,
         assigned_to: body.assigned_to,
         pause_reason: body.pause_reason,
         actor_id: Some(auth.user_id),
     };
-    match transition_ticket(pool, ticket_id, input).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match transition_ticket(&pool, ticket_id, input).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -289,19 +261,15 @@ pub(crate) async fn transition_ticket_handler(
     )
 )]
 pub(crate) async fn evaluate_ticket_sla_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Path(ticket_id): Path<Uuid>,
     Query(q): Query<SlaEvalQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let trace_id = trace_id.as_str().to_string();
-    match evaluate_and_record_ticket_sla(pool, ticket_id, q.as_of, &trace_id).await {
-        Ok(eval) => (StatusCode::OK, Json(eval)).into_response(),
-        Err(err) => map_db_error(err),
+    match evaluate_and_record_ticket_sla(&pool, ticket_id, q.as_of, &trace_id).await {
+        Ok(eval) => Ok((StatusCode::OK, Json(eval)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -316,18 +284,14 @@ pub(crate) async fn evaluate_ticket_sla_handler(
     )
 )]
 pub(crate) async fn list_ticket_comments_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(ticket_id): Path<Uuid>,
     Query(q): Query<CommentsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let include_internal = q.include_internal.unwrap_or(true);
-    match list_ticket_comments(pool, ticket_id, include_internal).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+    match list_ticket_comments(&pool, ticket_id, include_internal).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -343,25 +307,21 @@ pub(crate) async fn list_ticket_comments_handler(
     )
 )]
 pub(crate) async fn add_ticket_comment_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(ticket_id): Path<Uuid>,
     Json(body): Json<AddCommentBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = AddTicketCommentInput {
         visibility: body.visibility,
         body: body.body,
         author_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match add_ticket_comment(pool, ticket_id, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match add_ticket_comment(&pool, ticket_id, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -376,16 +336,12 @@ pub(crate) async fn add_ticket_comment_handler(
     )
 )]
 pub(crate) async fn list_ticket_attachments_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(ticket_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_ticket_attachments(pool, ticket_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_ticket_attachments(&pool, ticket_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -401,15 +357,11 @@ pub(crate) async fn list_ticket_attachments_handler(
     )
 )]
 pub(crate) async fn add_ticket_attachment_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(ticket_id): Path<Uuid>,
     Json(body): Json<AddAttachmentBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = AddTicketAttachmentInput {
         comment_id: body.comment_id,
         file_name: body.file_name,
@@ -418,9 +370,9 @@ pub(crate) async fn add_ticket_attachment_handler(
         size_bytes: body.size_bytes,
         uploaded_by: Some(auth.user_id),
     };
-    match add_ticket_attachment(pool, ticket_id, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match add_ticket_attachment(&pool, ticket_id, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

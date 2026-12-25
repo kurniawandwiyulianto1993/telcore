@@ -1,17 +1,16 @@
 use axum::{
-    extract::{Extension, Query, State},
+    extract::{Extension, Query},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     Json,
 };
 use chrono::{Duration, NaiveDate, Utc};
 use serde::Deserialize;
-use serde_json::json;
 use telcore_core::{AuthContext, CustomerSegmentFilter};
 use telcore_db::analytics::{get_executive_kpis, ExecutiveKpiQuery};
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ExecutiveKpiQueryParams {
@@ -39,31 +38,18 @@ pub(crate) struct ExecutiveKpiQueryParams {
     )
 )]
 pub(crate) async fn get_executive_kpis_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Query(params): Query<ExecutiveKpiQueryParams>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<impl IntoResponse, ApiError> {
     let today = Utc::now().date_naive();
     let period_end = params.period_end.unwrap_or(today);
     let period_start = params
         .period_start
         .unwrap_or_else(|| period_end - Duration::days(30));
 
-    let customer_segment = match CustomerSegmentFilter::parse(params.customer_segment.as_deref()) {
-        Ok(seg) => seg,
-        Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": err.to_string() })),
-            )
-                .into_response();
-        }
-    };
+    let customer_segment = CustomerSegmentFilter::parse(params.customer_segment.as_deref())
+        .map_err(|err| ApiError::BadRequest(err.to_string()))?;
 
     // Enforce branch scope for users without all_branches
     let allowed_branch_ids = if auth.all_branches {
@@ -71,18 +57,14 @@ pub(crate) async fn get_executive_kpis_handler(
     } else {
         if let Some(requested_branch) = params.branch_id {
             if !auth.branch_ids.contains(&requested_branch) {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({ "error": "branch access denied" })),
-                )
-                    .into_response();
+                return Err(ApiError::Forbidden("branch access denied".to_string()));
             }
         }
         Some(auth.branch_ids.clone())
     };
 
-    match get_executive_kpis(
-        pool,
+    let report = get_executive_kpis(
+        &pool,
         ExecutiveKpiQuery {
             period_start,
             period_end,
@@ -91,11 +73,9 @@ pub(crate) async fn get_executive_kpis_handler(
             customer_segment,
         },
     )
-    .await
-    {
-        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+    .await?;
+
+    Ok((StatusCode::OK, Json(report)))
 }
 
 pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {

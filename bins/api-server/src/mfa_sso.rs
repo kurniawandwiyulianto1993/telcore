@@ -1,3 +1,4 @@
+use crate::error::{ApiError, Db};
 use axum::{
     extract::{Extension, State},
     http::StatusCode,
@@ -23,10 +24,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{
-    error_response, map_db_error, require_db, require_jwt, AppState, TokenResponse,
-    REFRESH_TOKEN_TTL_DAYS,
-};
+use crate::{require_jwt, AppState, TokenResponse, REFRESH_TOKEN_TTL_DAYS};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ConfirmTotpRequest {
@@ -94,22 +92,18 @@ pub(crate) struct OidcCallbackRequest {
 )]
 pub(crate) async fn enroll_totp_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let email: String = match sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
         .bind(auth.user_id)
         .fetch_optional(pool)
         .await
     {
         Ok(Some(e)) => e,
-        Ok(None) => return error_response(StatusCode::NOT_FOUND, "user not found"),
-        Err(err) => return map_db_error(err.into()),
+        Ok(None) => return Err(ApiError::NotFound(("user not found").to_string())),
+        Err(err) => return Err(ApiError::from(telcore_db::DbError::from(err))),
     };
 
     match enroll_totp(pool, &state.master_key, auth.user_id, "Telcore", &email).await {
@@ -132,9 +126,9 @@ pub(crate) async fn enroll_totp_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(enrollment)).into_response()
+            Ok((StatusCode::CREATED, Json(enrollment)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -150,15 +144,11 @@ pub(crate) async fn enroll_totp_handler(
 )]
 pub(crate) async fn confirm_totp_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<ConfirmTotpRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let now = Utc::now();
     match confirm_totp_enrollment(
         pool,
@@ -186,10 +176,10 @@ pub(crate) async fn confirm_totp_handler(
                 },
             )
             .await;
-            (StatusCode::OK, Json(json!({ "totp_enabled": true }))).into_response()
+            Ok((StatusCode::OK, Json(json!({ "totp_enabled": true }))).into_response())
         }
-        Ok(false) => error_response(StatusCode::UNAUTHORIZED, "invalid totp code"),
-        Err(err) => map_db_error(err),
+        Ok(false) => Err(ApiError::Unauthorized(("invalid totp code").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -204,25 +194,21 @@ pub(crate) async fn confirm_totp_handler(
 )]
 pub(crate) async fn verify_mfa_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<VerifyMfaRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let jwt = match require_jwt(&state) {
         Ok(j) => j,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     let user_id = match jwt.verify_mfa_challenge_token(&payload.mfa_challenge_token) {
         Ok(uid) => uid,
         Err(_) => {
-            return error_response(
-                StatusCode::UNAUTHORIZED,
-                "invalid or expired mfa challenge token",
-            )
+            return Err(ApiError::Unauthorized(
+                ("invalid or expired mfa challenge token").to_string(),
+            ))
         }
     };
 
@@ -255,9 +241,11 @@ pub(crate) async fn verify_mfa_handler(
                 },
             )
             .await;
-            return error_response(StatusCode::UNAUTHORIZED, "invalid totp or recovery code");
+            return Err(ApiError::Unauthorized(
+                ("invalid totp or recovery code").to_string(),
+            ));
         }
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let refresh_raw = generate_refresh_token();
@@ -275,22 +263,21 @@ pub(crate) async fn verify_mfa_handler(
     .await
     {
         Ok(s) => s,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let auth_ctx = match AuthRepo::load_auth_context(pool, user_id, session.session_id).await {
         Ok(Some(ctx)) => ctx,
-        Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
-        Err(err) => return map_db_error(err),
+        Ok(None) => return Err(ApiError::Unauthorized(("account inactive").to_string())),
+        Err(err) => return Err(err.into()),
     };
 
     let access_token = match jwt.issue_access_token(&auth_ctx, now) {
         Ok(t) => t,
         Err(_) => {
-            return error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to issue access token",
-            )
+            return Err(ApiError::Internal(
+                ("failed to issue access token").to_string(),
+            ))
         }
     };
 
@@ -316,7 +303,7 @@ pub(crate) async fn verify_mfa_handler(
     )
     .await;
 
-    (
+    Ok((
         StatusCode::OK,
         Json(TokenResponse {
             token_type: "Bearer".to_string(),
@@ -326,7 +313,7 @@ pub(crate) async fn verify_mfa_handler(
             mfa_enrollment_required: false,
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 #[utoipa::path(
@@ -341,20 +328,13 @@ pub(crate) async fn verify_mfa_handler(
 )]
 pub(crate) async fn disable_totp_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<DisableTotpRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     if requires_mandatory_2fa(&auth.roles) && !payload.force {
-        return error_response(
-            StatusCode::FORBIDDEN,
-            "mandatory 2FA policy prohibits disabling 2FA for sensitive roles without explicit override",
-        );
+        return Err(ApiError::Forbidden(("mandatory 2FA policy prohibits disabling 2FA for sensitive roles without explicit override").to_string()));
     }
 
     let now = Utc::now();
@@ -370,9 +350,11 @@ pub(crate) async fn disable_totp_handler(
     {
         Ok(Some(_)) => {}
         Ok(None) => {
-            return error_response(StatusCode::UNAUTHORIZED, "invalid totp or recovery code")
+            return Err(ApiError::Unauthorized(
+                ("invalid totp or recovery code").to_string(),
+            ))
         }
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     }
 
     match disable_totp_and_revoke_sessions(pool, auth.user_id).await {
@@ -396,16 +378,16 @@ pub(crate) async fn disable_totp_handler(
                 },
             )
             .await;
-            (
+            Ok((
                 StatusCode::OK,
                 Json(json!({
                     "totp_enabled": false,
                     "revoked_sessions": revoked,
                 })),
             )
-                .into_response()
+                .into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -421,15 +403,11 @@ pub(crate) async fn disable_totp_handler(
 )]
 pub(crate) async fn create_oidc_provider_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateOidcProviderRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match create_oidc_provider(
         pool,
         &state.master_key,
@@ -466,9 +444,9 @@ pub(crate) async fn create_oidc_provider_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(provider)).into_response()
+            Ok((StatusCode::CREATED, Json(provider)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -481,15 +459,10 @@ pub(crate) async fn create_oidc_provider_handler(
         (status = 200, description = "List oidc providers", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+pub(crate) async fn list_oidc_providers_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_oidc_providers(pool).await {
-        Ok(providers) => (StatusCode::OK, Json(providers)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(providers) => Ok((StatusCode::OK, Json(providers)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -504,16 +477,11 @@ pub(crate) async fn list_oidc_providers_handler(State(state): State<AppState>) -
     )
 )]
 pub(crate) async fn create_oidc_mapping_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateOidcMappingRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match add_oidc_role_mapping(
         pool,
         CreateOidcRoleMappingInput {
@@ -550,9 +518,9 @@ pub(crate) async fn create_oidc_mapping_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(mapping)).into_response()
+            Ok((StatusCode::CREATED, Json(mapping)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -567,16 +535,13 @@ pub(crate) async fn create_oidc_mapping_handler(
 )]
 pub(crate) async fn oidc_callback_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<OidcCallbackRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let jwt = match require_jwt(&state) {
         Ok(j) => j,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     let now = Utc::now();
@@ -590,17 +555,16 @@ pub(crate) async fn oidc_callback_handler(
     .await
     {
         Ok(o) => o,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     if outcome.totp_enabled {
         let challenge_token = match jwt.issue_mfa_challenge_token(outcome.user_id, now) {
             Ok(t) => t,
             Err(_) => {
-                return error_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "failed to issue mfa challenge token",
-                )
+                return Err(ApiError::Internal(
+                    ("failed to issue mfa challenge token").to_string(),
+                ))
             }
         };
         let _ = AuditRepo::append(
@@ -623,7 +587,7 @@ pub(crate) async fn oidc_callback_handler(
             },
         )
         .await;
-        return (
+        return Ok((
             StatusCode::OK,
             Json(MfaChallengeResponse {
                 mfa_required: true,
@@ -631,7 +595,7 @@ pub(crate) async fn oidc_callback_handler(
                 expires_in: 300,
             }),
         )
-            .into_response();
+            .into_response());
     }
 
     let refresh_raw = generate_refresh_token();
@@ -649,23 +613,22 @@ pub(crate) async fn oidc_callback_handler(
     .await
     {
         Ok(s) => s,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let auth_ctx =
         match AuthRepo::load_auth_context(pool, outcome.user_id, session.session_id).await {
             Ok(Some(ctx)) => ctx,
-            Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
-            Err(err) => return map_db_error(err),
+            Ok(None) => return Err(ApiError::Unauthorized(("account inactive").to_string())),
+            Err(err) => return Err(err.into()),
         };
 
     let access_token = match jwt.issue_access_token(&auth_ctx, now) {
         Ok(t) => t,
         Err(_) => {
-            return error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to issue access token",
-            )
+            return Err(ApiError::Internal(
+                ("failed to issue access token").to_string(),
+            ))
         }
     };
 
@@ -694,7 +657,7 @@ pub(crate) async fn oidc_callback_handler(
     )
     .await;
 
-    (
+    Ok((
         StatusCode::OK,
         Json(TokenResponse {
             token_type: "Bearer".to_string(),
@@ -704,7 +667,7 @@ pub(crate) async fn oidc_callback_handler(
             mfa_enrollment_required,
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 pub(crate) fn public_router() -> axum::Router<AppState> {

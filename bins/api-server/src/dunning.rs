@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -14,7 +14,7 @@ use telcore_db::dunning::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PromiseToPayQuery {
@@ -57,14 +57,10 @@ pub(crate) struct DunningExecutionsQuery {
         (status = 200, description = "List dunning policies", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_dunning_policies(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+pub(crate) async fn list_dunning_policies_handler(Db(pool): Db) -> Result<Response, ApiError> {
+    match list_dunning_policies(&pool).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -79,16 +75,12 @@ pub(crate) async fn list_dunning_policies_handler(State(state): State<AppState>)
     )
 )]
 pub(crate) async fn upsert_dunning_policy_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<UpsertDunningPolicyInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match upsert_dunning_policy(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match upsert_dunning_policy(&pool, body).await {
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -102,16 +94,12 @@ pub(crate) async fn upsert_dunning_policy_handler(
     )
 )]
 pub(crate) async fn list_promise_to_pay_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<PromiseToPayQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_promise_to_pay(pool, query.subscription_id, query.status.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_promise_to_pay(&pool, query.subscription_id, query.status.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -126,18 +114,14 @@ pub(crate) async fn list_promise_to_pay_handler(
     )
 )]
 pub(crate) async fn create_promise_to_pay_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<CreatePromiseToPayBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let request_id = trace_id.as_str().to_string();
     match create_promise_to_pay(
-        pool,
+        &pool,
         CreatePromiseToPayInput {
             subscription_id: body.subscription_id,
             invoice_id: body.invoice_id,
@@ -150,8 +134,8 @@ pub(crate) async fn create_promise_to_pay_handler(
     )
     .await
     {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -166,17 +150,13 @@ pub(crate) async fn create_promise_to_pay_handler(
     )
 )]
 pub(crate) async fn run_dunning_cycle_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<RunDunningBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let trace_id = trace_id.as_str().to_string();
     match run_dunning_cycle(
-        pool,
+        &pool,
         RunDunningCycleInput {
             run_date: body.run_date,
             policy_code: body.policy_code,
@@ -185,8 +165,8 @@ pub(crate) async fn run_dunning_cycle_handler(
     )
     .await
     {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(summary) => Ok((StatusCode::OK, Json(summary)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -202,23 +182,19 @@ pub(crate) async fn run_dunning_cycle_handler(
     )
 )]
 pub(crate) async fn auto_resume_subscription_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(subscription_id): Path<Uuid>,
     Extension(trace_id): Extension<TraceId>,
     body: Option<Json<AutoResumeBody>>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let trace_id = trace_id.as_str().to_string();
     let reason = body
         .and_then(|Json(b)| b.reason)
         .filter(|r| !r.trim().is_empty())
         .unwrap_or_else(|| "Manual auto-resume trigger".to_string());
-    match trigger_auto_resume_on_payment_settled(pool, subscription_id, &trace_id, &reason).await {
-        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+    match trigger_auto_resume_on_payment_settled(&pool, subscription_id, &trace_id, &reason).await {
+        Ok(outcome) => Ok((StatusCode::OK, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -232,18 +208,15 @@ pub(crate) async fn auto_resume_subscription_handler(
     )
 )]
 pub(crate) async fn list_dunning_executions_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<DunningExecutionsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let limit = query.limit.unwrap_or(100);
-    match list_dunning_executions(pool, query.subscription_id, query.action.as_deref(), limit).await
+    match list_dunning_executions(&pool, query.subscription_id, query.action.as_deref(), limit)
+        .await
     {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

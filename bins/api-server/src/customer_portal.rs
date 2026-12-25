@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Extension, Path, State},
+    extract::{Extension, Path},
     http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -15,7 +16,7 @@ use telcore_db::customer_portal::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, require_db, AppState};
+use crate::AppState;
 
 #[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct InitiatePortalPaymentRequest {
@@ -42,15 +43,15 @@ pub(crate) struct SubmitPortalUpgradeRequest {
     pub reason: Option<String>,
 }
 
-fn map_portal_error(err: PortalDbError) -> Response {
+fn map_portal_error(err: PortalDbError) -> ApiError {
     match err {
-        PortalDbError::Forbidden(msg) => error_response(StatusCode::FORBIDDEN, msg),
-        PortalDbError::NotFound(msg) => error_response(StatusCode::NOT_FOUND, msg),
-        PortalDbError::Validation(msg) => error_response(StatusCode::BAD_REQUEST, msg),
-        PortalDbError::Conflict(msg) => error_response(StatusCode::CONFLICT, msg),
+        PortalDbError::Forbidden(msg) => ApiError::Forbidden(msg),
+        PortalDbError::NotFound(msg) => ApiError::NotFound(msg),
+        PortalDbError::Validation(msg) => ApiError::BadRequest(msg),
+        PortalDbError::Conflict(msg) => ApiError::Conflict(msg),
         PortalDbError::Sqlx(err) => {
             tracing::error!(error = %err, "customer portal database error");
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal database error")
+            ApiError::Internal("internal database error".to_string())
         }
     }
 }
@@ -58,12 +59,11 @@ fn map_portal_error(err: PortalDbError) -> Response {
 async fn require_portal_customer_id(
     pool: &sqlx::PgPool,
     auth: &AuthContext,
-) -> Result<Uuid, Response> {
+) -> Result<Uuid, ApiError> {
     match resolve_portal_customer_id(pool, auth.user_id).await {
         Ok(Some(cid)) => Ok(cid),
-        Ok(None) => Err(error_response(
-            StatusCode::FORBIDDEN,
-            "akun ini tidak terhubung dengan profil pelanggan self-service",
+        Ok(None) => Err(ApiError::Forbidden(
+            "akun ini tidak terhubung dengan profil pelanggan self-service".to_string(),
         )),
         Err(err) => Err(map_portal_error(err)),
     }
@@ -79,21 +79,17 @@ async fn require_portal_customer_id(
     )
 )]
 pub(crate) async fn portal_overview_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match get_portal_overview(pool, customer_id).await {
-        Ok(overview) => (StatusCode::OK, Json(overview)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(overview) => Ok((StatusCode::OK, Json(overview)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -107,21 +103,17 @@ pub(crate) async fn portal_overview_handler(
     )
 )]
 pub(crate) async fn portal_list_invoices_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match list_portal_invoices(pool, customer_id).await {
-        Ok(items) => (StatusCode::OK, Json(json!({ "items": items }))).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(json!({ "items": items }))).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -136,17 +128,13 @@ pub(crate) async fn portal_list_invoices_handler(
     )
 )]
 pub(crate) async fn portal_invoice_pdf_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(invoice_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match get_portal_invoice_pdf(pool, customer_id, invoice_id).await {
@@ -161,9 +149,9 @@ pub(crate) async fn portal_invoice_pdf_handler(
             {
                 resp.headers_mut().insert(header::CONTENT_DISPOSITION, disp);
             }
-            resp
+            Ok(resp)
         }
-        Err(err) => map_portal_error(err),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -178,19 +166,15 @@ pub(crate) async fn portal_invoice_pdf_handler(
     )
 )]
 pub(crate) async fn portal_initiate_payment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(invoice_id): Path<Uuid>,
     Json(req): Json<InitiatePortalPaymentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match initiate_portal_payment(
@@ -202,8 +186,8 @@ pub(crate) async fn portal_initiate_payment_handler(
     )
     .await
     {
-        Ok(intent) => (StatusCode::CREATED, Json(intent)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(intent) => Ok((StatusCode::CREATED, Json(intent)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -217,21 +201,17 @@ pub(crate) async fn portal_initiate_payment_handler(
     )
 )]
 pub(crate) async fn portal_list_tickets_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match list_portal_tickets(pool, customer_id).await {
-        Ok(items) => (StatusCode::OK, Json(json!({ "items": items }))).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(json!({ "items": items }))).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -245,17 +225,13 @@ pub(crate) async fn portal_list_tickets_handler(
     )
 )]
 pub(crate) async fn portal_create_ticket_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(req): Json<CreatePortalTicketRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     let input = PortalCreateTicketInput {
@@ -265,8 +241,8 @@ pub(crate) async fn portal_create_ticket_handler(
         subscription_id: req.subscription_id,
     };
     match create_portal_ticket(pool, customer_id, auth.user_id, input).await {
-        Ok(ticket) => (StatusCode::CREATED, Json(ticket)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(ticket) => Ok((StatusCode::CREATED, Json(ticket)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -281,22 +257,18 @@ pub(crate) async fn portal_create_ticket_handler(
     )
 )]
 pub(crate) async fn portal_ticket_detail_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(ticket_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match get_portal_ticket_detail(pool, customer_id, ticket_id).await {
-        Ok(detail) => (StatusCode::OK, Json(detail)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(detail) => Ok((StatusCode::OK, Json(detail)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -311,23 +283,19 @@ pub(crate) async fn portal_ticket_detail_handler(
     )
 )]
 pub(crate) async fn portal_add_ticket_comment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(ticket_id): Path<Uuid>,
     Json(req): Json<AddPortalCommentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match add_portal_ticket_reply(pool, customer_id, auth.user_id, ticket_id, &req.body).await {
-        Ok(comment) => (StatusCode::CREATED, Json(comment)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(comment) => Ok((StatusCode::CREATED, Json(comment)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -342,22 +310,18 @@ pub(crate) async fn portal_add_ticket_comment_handler(
     )
 )]
 pub(crate) async fn portal_list_upgrade_options_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(subscription_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     match list_portal_upgrade_options(pool, customer_id, subscription_id).await {
-        Ok(items) => (StatusCode::OK, Json(json!({ "items": items }))).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(json!({ "items": items }))).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 
@@ -372,19 +336,15 @@ pub(crate) async fn portal_list_upgrade_options_handler(
     )
 )]
 pub(crate) async fn portal_submit_upgrade_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(subscription_id): Path<Uuid>,
     Json(req): Json<SubmitPortalUpgradeRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let customer_id = match require_portal_customer_id(pool, &auth).await {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     let mode = req.effective_mode.as_deref().unwrap_or("next_cycle");
@@ -400,8 +360,8 @@ pub(crate) async fn portal_submit_upgrade_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_portal_error(err),
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(map_portal_error(err)),
     }
 }
 

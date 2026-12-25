@@ -1,7 +1,7 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     Json,
 };
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use telcore_db::provisioning::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ProvisioningJobsQuery {
@@ -28,15 +28,11 @@ pub(crate) struct ProvisioningJobsQuery {
         (status = 200, description = "List nas coa configs", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_nas_coa_configs(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+pub(crate) async fn list_nas_coa_configs_handler(
+    Db(pool): Db,
+) -> Result<impl IntoResponse, ApiError> {
+    let items = list_nas_coa_configs(&pool).await?;
+    Ok((StatusCode::OK, Json(items)))
 }
 
 #[utoipa::path(
@@ -50,17 +46,11 @@ pub(crate) async fn list_nas_coa_configs_handler(State(state): State<AppState>) 
     )
 )]
 pub(crate) async fn upsert_nas_coa_config_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<UpsertNasCoaConfigInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match upsert_nas_coa_config(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let item = upsert_nas_coa_config(&pool, body).await?;
+    Ok((StatusCode::CREATED, Json(item)))
 }
 
 #[utoipa::path(
@@ -73,17 +63,11 @@ pub(crate) async fn upsert_nas_coa_config_handler(
     )
 )]
 pub(crate) async fn list_provisioning_jobs_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<ProvisioningJobsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_provisioning_jobs(pool, query.status.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let items = list_provisioning_jobs(&pool, query.status.as_deref()).await?;
+    Ok((StatusCode::OK, Json(items)))
 }
 
 #[utoipa::path(
@@ -97,17 +81,11 @@ pub(crate) async fn list_provisioning_jobs_handler(
     )
 )]
 pub(crate) async fn enqueue_provisioning_job_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<EnqueueProvisioningJobInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match enqueue_provisioning_job(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let item = enqueue_provisioning_job(&pool, body).await?;
+    Ok((StatusCode::CREATED, Json(item)))
 }
 
 #[utoipa::path(
@@ -121,17 +99,11 @@ pub(crate) async fn enqueue_provisioning_job_handler(
     )
 )]
 pub(crate) async fn manual_retry_provisioning_job_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match manual_retry_provisioning_job(pool, id).await {
-        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let item = manual_retry_provisioning_job(&pool, id).await?;
+    Ok((StatusCode::OK, Json(item)))
 }
 
 pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {

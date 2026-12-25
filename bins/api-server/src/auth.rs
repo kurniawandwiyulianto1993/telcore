@@ -1,3 +1,4 @@
+use crate::error::{ApiError, Db};
 use axum::{
     body::Bytes,
     extract::{ConnectInfo, Path, Query, State},
@@ -22,10 +23,7 @@ use telcore_db::{
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{
-    error_response, map_db_error, mfa_sso, rbac::require_permission, require_db, require_jwt,
-    AppState, REFRESH_TOKEN_TTL_DAYS,
-};
+use crate::{mfa_sso, rbac::require_permission, require_jwt, AppState, REFRESH_TOKEN_TTL_DAYS};
 
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new()
@@ -213,15 +211,13 @@ pub(crate) async fn login_handler(
     headers: HeaderMap,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(payload): Json<LoginRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    let jwt = match require_jwt(&state) {
-        Ok(j) => j,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
+    // Check DB after body extraction so oversized payloads still return 413 before 503.
+    let pool = state
+        .db
+        .as_ref()
+        .ok_or_else(|| ApiError::ServiceUnavailable("database not configured".to_string()))?;
+    let jwt = require_jwt(&state)?;
 
     let normalized_identifier = payload.identifier.trim().to_ascii_lowercase();
     let client_ip = crate::security::extract_client_ip_from_parts(
@@ -238,17 +234,17 @@ pub(crate) async fn login_handler(
     for key in [&pair_key, &ip_key] {
         match AuthRepo::check_login_rate_limit(pool, key, now).await {
             Ok(Some(retry_after_seconds)) => {
-                let mut resp = error_response(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "too many failed login attempts; try again later",
-                );
+                let mut resp = ApiError::TooManyRequests(
+                    "too many failed login attempts; try again later".to_string(),
+                )
+                .into_response();
                 if let Ok(val) = HeaderValue::from_str(&retry_after_seconds.to_string()) {
                     resp.headers_mut().insert(header::RETRY_AFTER, val);
                 }
-                return resp;
+                return Ok(resp);
             }
             Ok(None) => {}
-            Err(err) => return map_db_error(err),
+            Err(err) => return Err(err.into()),
         }
     }
 
@@ -265,7 +261,7 @@ pub(crate) async fn login_handler(
                 &trace_id,
             )
             .await;
-            return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+            return Err(ApiError::Unauthorized(("invalid credentials").to_string()));
         }
     };
 
@@ -282,9 +278,9 @@ pub(crate) async fn login_handler(
                 &trace_id,
             )
             .await;
-            return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+            return Err(ApiError::Unauthorized(("invalid credentials").to_string()));
         }
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let verified = verify_password(&password_secret, &user.password_hash).unwrap_or(false);
@@ -299,7 +295,7 @@ pub(crate) async fn login_handler(
             &trace_id,
         )
         .await;
-        return error_response(StatusCode::UNAUTHORIZED, "invalid credentials");
+        return Err(ApiError::Unauthorized(("invalid credentials").to_string()));
     }
 
     // Only clear the (identifier, IP) pair bucket on success so a valid login
@@ -308,16 +304,15 @@ pub(crate) async fn login_handler(
 
     let totp_enabled = match telcore_db::mfa_sso::is_totp_enabled(pool, user.id).await {
         Ok(v) => v,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
     if totp_enabled {
         let challenge_token = match jwt.issue_mfa_challenge_token(user.id, now) {
             Ok(t) => t,
             Err(_) => {
-                return error_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "failed to issue mfa challenge token",
-                )
+                return Err(ApiError::Internal(
+                    ("failed to issue mfa challenge token").to_string(),
+                ))
             }
         };
         let _ = AuditRepo::append(
@@ -336,7 +331,7 @@ pub(crate) async fn login_handler(
             },
         )
         .await;
-        return (
+        return Ok((
             StatusCode::OK,
             Json(mfa_sso::MfaChallengeResponse {
                 mfa_required: true,
@@ -344,7 +339,7 @@ pub(crate) async fn login_handler(
                 expires_in: 300,
             }),
         )
-            .into_response();
+            .into_response());
     }
 
     let refresh_raw = generate_refresh_token();
@@ -362,22 +357,21 @@ pub(crate) async fn login_handler(
     .await
     {
         Ok(s) => s,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let auth_ctx = match AuthRepo::load_auth_context(pool, user.id, session.session_id).await {
         Ok(Some(ctx)) => ctx,
-        Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
-        Err(err) => return map_db_error(err),
+        Ok(None) => return Err(ApiError::Unauthorized(("account inactive").to_string())),
+        Err(err) => return Err(err.into()),
     };
 
     let access_token = match jwt.issue_access_token(&auth_ctx, now) {
         Ok(t) => t,
         Err(_) => {
-            return error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to issue access token",
-            )
+            return Err(ApiError::Internal(
+                ("failed to issue access token").to_string(),
+            ))
         }
     };
 
@@ -401,7 +395,7 @@ pub(crate) async fn login_handler(
             state.security.is_production,
         ),
     );
-    resp
+    Ok(resp)
 }
 
 #[utoipa::path(
@@ -416,34 +410,41 @@ pub(crate) async fn login_handler(
 )]
 pub(crate) async fn refresh_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     headers: HeaderMap,
     body: Bytes,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let jwt = match require_jwt(&state) {
         Ok(j) => j,
-        Err(resp) => return resp,
+        Err(err) => return Err(err),
     };
 
     let raw_refresh = match extract_refresh_cookie(&headers) {
         Some(cookie_token) => cookie_token,
         None => {
             if body.is_empty() {
-                return error_response(StatusCode::UNAUTHORIZED, "missing refresh token");
+                return Err(ApiError::Unauthorized(
+                    ("missing refresh token").to_string(),
+                ));
             }
             match serde_json::from_slice::<RefreshRequest>(&body) {
                 Ok(payload) => payload.refresh_token,
-                Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid refresh token"),
+                Err(_) => {
+                    return Err(ApiError::Unauthorized(
+                        ("invalid refresh token").to_string(),
+                    ))
+                }
             }
         }
     };
 
     let old_secret = match SecretString::new(raw_refresh) {
         Ok(s) => s,
-        Err(_) => return error_response(StatusCode::UNAUTHORIZED, "invalid refresh token"),
+        Err(_) => {
+            return Err(ApiError::Unauthorized(
+                ("invalid refresh token").to_string(),
+            ))
+        }
     };
 
     let now = Utc::now();
@@ -460,16 +461,15 @@ pub(crate) async fn refresh_handler(
         }) => {
             let auth_ctx = match AuthRepo::load_auth_context(pool, user_id, session_id).await {
                 Ok(Some(ctx)) => ctx,
-                Ok(None) => return error_response(StatusCode::UNAUTHORIZED, "account inactive"),
-                Err(err) => return map_db_error(err),
+                Ok(None) => return Err(ApiError::Unauthorized(("account inactive").to_string())),
+                Err(err) => return Err(err.into()),
             };
             let access_token = match jwt.issue_access_token(&auth_ctx, now) {
                 Ok(t) => t,
                 Err(_) => {
-                    return error_response(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "failed to issue access token",
-                    )
+                    return Err(ApiError::Internal(
+                        ("failed to issue access token").to_string(),
+                    ))
                 }
             };
             let mut resp = (
@@ -491,7 +491,7 @@ pub(crate) async fn refresh_handler(
                     state.security.is_production,
                 ),
             );
-            resp
+            Ok(resp)
         }
         Ok(RefreshRotationOutcome::TokenReuseDetected { family_id, user_id }) => {
             tracing::warn!(
@@ -499,26 +499,25 @@ pub(crate) async fn refresh_handler(
                 %user_id,
                 "refresh token reuse detected; revoked entire session chain"
             );
-            let mut resp = error_response(
-                StatusCode::UNAUTHORIZED,
-                "refresh token reuse detected; session revoked",
-            );
+            let mut resp =
+                ApiError::Unauthorized("refresh token reuse detected; session revoked".to_string())
+                    .into_response();
             attach_set_cookie(
                 &mut resp,
                 build_clear_refresh_cookie(state.security.is_production),
             );
-            resp
+            Ok(resp)
         }
         Ok(RefreshRotationOutcome::InvalidOrExpired) => {
-            let mut resp =
-                error_response(StatusCode::UNAUTHORIZED, "invalid or expired refresh token");
+            let mut resp = ApiError::Unauthorized("invalid or expired refresh token".to_string())
+                .into_response();
             attach_set_cookie(
                 &mut resp,
                 build_clear_refresh_cookie(state.security.is_production),
             );
-            resp
+            Ok(resp)
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -566,13 +565,9 @@ pub(crate) async fn me_handler(Extension(auth): Extension<AuthContext>) -> impl 
 )]
 pub(crate) async fn logout_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match AuthRepo::revoke_session(pool, auth_ctx.session_id, "user_logout").await {
         Ok(_) => {
             let mut resp = StatusCode::NO_CONTENT.into_response();
@@ -580,9 +575,9 @@ pub(crate) async fn logout_handler(
                 &mut resp,
                 build_clear_refresh_cookie(state.security.is_production),
             );
-            resp
+            Ok(resp)
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -597,16 +592,11 @@ pub(crate) async fn logout_handler(
     )
 )]
 pub(crate) async fn force_logout_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(user_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match AuthRepo::force_logout_user(pool, user_id, "admin_force_logout").await {
         Ok(revoked_sessions) => {
             let _ = AuditRepo::append(
@@ -629,13 +619,13 @@ pub(crate) async fn force_logout_handler(
             )
             .await;
 
-            (
+            Ok((
                 StatusCode::OK,
                 Json(ForceLogoutResponse { revoked_sessions }),
             )
-                .into_response()
+                .into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -656,15 +646,10 @@ pub struct AuditLogQuery {
     )
 )]
 pub(crate) async fn list_audit_logs_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Query(query): Query<AuditLogQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match AuditRepo::list(
         pool,
         AuditLogFilter {
@@ -684,9 +669,9 @@ pub(crate) async fn list_audit_logs_handler(
                         .unwrap_or(false)
                 });
             }
-            (StatusCode::OK, Json(rows)).into_response()
+            Ok((StatusCode::OK, Json(rows)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -699,15 +684,10 @@ pub(crate) async fn list_audit_logs_handler(
         (status = 200, description = "List dead-letter outbox events", body = Vec<telcore_db::outbox::OutboxEventRecord>)
     )
 )]
-pub(crate) async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+pub(crate) async fn list_outbox_dlq_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match OutboxRepo::list_dlq(pool, 100).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -722,16 +702,11 @@ pub(crate) async fn list_outbox_dlq_handler(State(state): State<AppState>) -> Re
     )
 )]
 pub(crate) async fn requeue_outbox_dlq_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match OutboxRepo::requeue_dlq(pool, id).await {
         Ok(Some(event)) => {
             let _ = AuditRepo::append(
@@ -751,9 +726,9 @@ pub(crate) async fn requeue_outbox_dlq_handler(
             )
             .await;
 
-            (StatusCode::OK, Json(event)).into_response()
+            Ok((StatusCode::OK, Json(event)).into_response())
         }
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "dlq event not found"),
-        Err(err) => map_db_error(err),
+        Ok(None) => Err(ApiError::NotFound(("dlq event not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
