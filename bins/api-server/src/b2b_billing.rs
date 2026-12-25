@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Extension, Path, State},
+    extract::{Extension, Path},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -24,7 +25,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::AppState;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateQuotationPayload {
@@ -134,15 +135,11 @@ pub(crate) struct ImportBankStatementPayload {
     )
 )]
 pub(crate) async fn create_quotation_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateQuotationPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_quotation_version(
         pool,
         CreateQuotationInput {
@@ -177,9 +174,9 @@ pub(crate) async fn create_quotation_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(rec)).into_response()
+            Ok((StatusCode::CREATED, Json(rec)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -194,21 +191,17 @@ pub(crate) async fn create_quotation_handler(
     )
 )]
 pub(crate) async fn get_quotation_pdf_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(quotation_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match generate_quotation_pdf_bytes(pool, quotation_id).await {
-        Ok(bytes) => (
+        Ok(bytes) => Ok((
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/pdf")],
             bytes,
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -224,16 +217,12 @@ pub(crate) async fn get_quotation_pdf_handler(
     )
 )]
 pub(crate) async fn convert_quotation_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(quotation_id): Path<Uuid>,
     Json(payload): Json<ConvertQuotationPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match convert_quotation_to_contract(
         pool,
         quotation_id,
@@ -263,9 +252,9 @@ pub(crate) async fn convert_quotation_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(contract)).into_response()
+            Ok((StatusCode::CREATED, Json(contract)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -280,13 +269,9 @@ pub(crate) async fn convert_quotation_handler(
     )
 )]
 pub(crate) async fn create_partner_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<CreatePartnerPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_sales_partner(
         pool,
         CreatePartnerInput {
@@ -298,8 +283,8 @@ pub(crate) async fn create_partner_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -315,14 +300,10 @@ pub(crate) async fn create_partner_handler(
     )
 )]
 pub(crate) async fn accrue_partner_commission_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(partner_id): Path<Uuid>,
     Json(payload): Json<AccrueCommissionPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match accrue_partner_commission(
         pool,
         partner_id,
@@ -332,8 +313,8 @@ pub(crate) async fn accrue_partner_commission_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -348,16 +329,12 @@ pub(crate) async fn accrue_partner_commission_handler(
     )
 )]
 pub(crate) async fn customer_churn_risk_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(customer_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match compute_customer_churn_risk(pool, customer_id).await {
-        Ok(eval) => (StatusCode::OK, Json(eval)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(eval) => Ok((StatusCode::OK, Json(eval)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -372,13 +349,9 @@ pub(crate) async fn customer_churn_risk_handler(
     )
 )]
 pub(crate) async fn upsert_fx_rate_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<UpsertFxRatePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match upsert_fx_rate(
         pool,
         UpsertFxRateInput {
@@ -390,8 +363,8 @@ pub(crate) async fn upsert_fx_rate_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -406,13 +379,9 @@ pub(crate) async fn upsert_fx_rate_handler(
     )
 )]
 pub(crate) async fn convert_fx_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<ConvertFxPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match convert_amount_with_latest_fx(
         pool,
         &payload.currency,
@@ -421,8 +390,8 @@ pub(crate) async fn convert_fx_handler(
     )
     .await
     {
-        Ok(conv) => (StatusCode::OK, Json(conv)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(conv) => Ok((StatusCode::OK, Json(conv)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -437,13 +406,9 @@ pub(crate) async fn convert_fx_handler(
     )
 )]
 pub(crate) async fn create_billing_group_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<CreateBillingGroupPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_billing_group(
         pool,
         CreateBillingGroupInput {
@@ -456,8 +421,8 @@ pub(crate) async fn create_billing_group_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -473,17 +438,13 @@ pub(crate) async fn create_billing_group_handler(
     )
 )]
 pub(crate) async fn split_billing_group_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(group_id): Path<Uuid>,
     Json(payload): Json<SplitBillPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match calculate_billing_group_split(pool, group_id, payload.total_amount).await {
-        Ok(splits) => (StatusCode::OK, Json(splits)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(splits) => Ok((StatusCode::OK, Json(splits)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -498,13 +459,9 @@ pub(crate) async fn split_billing_group_handler(
     )
 )]
 pub(crate) async fn create_promo_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<CreatePromoPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_promo_campaign(
         pool,
         CreatePromoCampaignInput {
@@ -518,8 +475,8 @@ pub(crate) async fn create_promo_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -535,21 +492,17 @@ pub(crate) async fn create_promo_handler(
     )
 )]
 pub(crate) async fn assign_promo_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(subscription_id): Path<Uuid>,
     Json(payload): Json<AssignPromoPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match assign_promo_to_subscription(pool, subscription_id, &payload.promo_code).await {
-        Ok(id) => (
+        Ok(id) => Ok((
             StatusCode::CREATED,
             Json(json!({ "subscription_promo_id": id })),
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -565,18 +518,14 @@ pub(crate) async fn assign_promo_handler(
     )
 )]
 pub(crate) async fn apply_promo_cycle_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(subscription_promo_id): Path<Uuid>,
     Json(payload): Json<ApplyPromoCyclePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match apply_subscription_promo_for_cycle(pool, subscription_promo_id, payload.base_amount).await
     {
-        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(outcome) => Ok((StatusCode::OK, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -591,13 +540,9 @@ pub(crate) async fn apply_promo_cycle_handler(
     )
 )]
 pub(crate) async fn create_autodebit_mandate_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<CreateAutodebitPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_autodebit_mandate(
         pool,
         CreateAutodebitMandateInput {
@@ -609,8 +554,8 @@ pub(crate) async fn create_autodebit_mandate_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -625,14 +570,10 @@ pub(crate) async fn create_autodebit_mandate_handler(
     )
 )]
 pub(crate) async fn import_bank_statement_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(payload): Json<ImportBankStatementPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match import_bank_statement_and_match(
         pool,
         &payload.bank_name,
@@ -643,8 +584,8 @@ pub(crate) async fn import_bank_statement_handler(
     )
     .await
     {
-        Ok(outcome) => (StatusCode::CREATED, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(outcome) => Ok((StatusCode::CREATED, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -659,15 +600,11 @@ pub(crate) async fn import_bank_statement_handler(
     )
 )]
 pub(crate) async fn confirm_bank_statement_line_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(line_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match confirm_bank_statement_match(pool, line_id, Some(auth.user_id)).await {
         Ok(line) => {
             let _ = AuditRepo::append(
@@ -689,9 +626,9 @@ pub(crate) async fn confirm_bank_statement_line_handler(
                 },
             )
             .await;
-            (StatusCode::OK, Json(line)).into_response()
+            Ok((StatusCode::OK, Json(line)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 

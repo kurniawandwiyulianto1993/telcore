@@ -1,5 +1,6 @@
+use crate::error::{ApiError, Db};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -23,7 +24,7 @@ use telcore_db::{
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, AppState};
 
 pub(crate) fn router(state: &AppState) -> Router<AppState> {
     Router::new()
@@ -123,14 +124,10 @@ pub struct CoretaxExportQuery {
         (status = 200, description = "Get active tax config", body = serde_json::Value)
     )
 )]
-pub(crate) async fn get_active_tax_config_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn get_active_tax_config_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match TaxConfigRepo::get_active(pool).await {
-        Ok(cfg) => (StatusCode::OK, Json(cfg)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(cfg) => Ok((StatusCode::OK, Json(cfg)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -145,23 +142,18 @@ pub(crate) async fn get_active_tax_config_handler(State(state): State<AppState>)
     )
 )]
 pub(crate) async fn upsert_tax_config_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<UpsertTaxConfigRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let tax_mode = match TaxMode::parse(&payload.tax_mode) {
         Ok(m) => m,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
     let dpp_mode = match DppMode::parse(&payload.dpp_mode) {
         Ok(m) => m,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let record = match TaxConfigRepo::upsert_config(
@@ -185,7 +177,7 @@ pub(crate) async fn upsert_tax_config_handler(
     .await
     {
         Ok(r) => r,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let _ = AuditRepo::append(
@@ -205,7 +197,7 @@ pub(crate) async fn upsert_tax_config_handler(
     )
     .await;
 
-    (StatusCode::CREATED, Json(record)).into_response()
+    Ok((StatusCode::CREATED, Json(record)).into_response())
 }
 
 #[utoipa::path(
@@ -219,20 +211,15 @@ pub(crate) async fn upsert_tax_config_handler(
     )
 )]
 pub(crate) async fn create_billing_adjustment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(invoice_id): Path<Uuid>,
     Json(payload): Json<CreateBillingAdjustmentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let adjustment_type = match AdjustmentType::parse(&payload.adjustment_type) {
         Ok(t) => t,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
     };
 
     let resolved_amount = match payload.amount {
@@ -244,16 +231,12 @@ pub(crate) async fn create_billing_adjustment_handler(
                 payload.sla_downtime_minutes,
                 payload.sla_period_minutes,
             ) else {
-                return error_response(
-                    StatusCode::BAD_REQUEST,
-                    "sla_restitution requires either amount or sla_mrc_amount + sla_target_percent + sla_downtime_minutes + sla_period_minutes",
-                );
+                return Err(ApiError::BadRequest(("sla_restitution requires either amount or sla_mrc_amount + sla_target_percent + sla_downtime_minutes + sla_period_minutes").to_string()));
             };
             if downtime < 0 || period <= 0 {
-                return error_response(
-                    StatusCode::BAD_REQUEST,
-                    "invalid SLA downtime or period minutes",
-                );
+                return Err(ApiError::BadRequest(
+                    ("invalid SLA downtime or period minutes").to_string(),
+                ));
             }
             match calculate_sla_restitution(&SlaRestitutionInput {
                 mrc_amount: mrc,
@@ -263,11 +246,11 @@ pub(crate) async fn create_billing_adjustment_handler(
                 period_total_minutes: period as u32,
             }) {
                 Ok(calc) => calc.restitution_amount,
-                Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+                Err(err) => return Err(ApiError::BadRequest((err.to_string()).to_string())),
             }
         }
         None => {
-            return error_response(StatusCode::BAD_REQUEST, "amount is required");
+            return Err(ApiError::BadRequest(("amount is required").to_string()));
         }
     };
 
@@ -289,7 +272,7 @@ pub(crate) async fn create_billing_adjustment_handler(
     .await
     {
         Ok(r) => r,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let _ = AuditRepo::append(
@@ -309,7 +292,7 @@ pub(crate) async fn create_billing_adjustment_handler(
     )
     .await;
 
-    (StatusCode::CREATED, Json(record)).into_response()
+    Ok((StatusCode::CREATED, Json(record)).into_response())
 }
 
 #[utoipa::path(
@@ -323,17 +306,12 @@ pub(crate) async fn create_billing_adjustment_handler(
     )
 )]
 pub(crate) async fn get_invoice_receivable_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(invoice_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match AdjustmentRepo::get_invoice_receivable_summary(pool, invoice_id).await {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(summary) => Ok((StatusCode::OK, Json(summary)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -349,17 +327,12 @@ pub(crate) async fn get_invoice_receivable_handler(
     )
 )]
 pub(crate) async fn decide_billing_adjustment_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(adjustment_id): Path<Uuid>,
     Json(payload): Json<DecideAdjustmentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let record = match AdjustmentRepo::decide_adjustment(
         pool,
         DecideAdjustmentInput {
@@ -373,7 +346,7 @@ pub(crate) async fn decide_billing_adjustment_handler(
     .await
     {
         Ok(r) => r,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let action = if payload.approve {
@@ -398,7 +371,7 @@ pub(crate) async fn decide_billing_adjustment_handler(
     )
     .await;
 
-    (StatusCode::OK, Json(record)).into_response()
+    Ok((StatusCode::OK, Json(record)).into_response())
 }
 
 #[utoipa::path(
@@ -411,14 +384,9 @@ pub(crate) async fn decide_billing_adjustment_handler(
     )
 )]
 pub(crate) async fn export_coretax_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Query(query): Query<CoretaxExportQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match AdjustmentRepo::generate_coretax_export(
         pool,
         &query.period,
@@ -426,8 +394,8 @@ pub(crate) async fn export_coretax_handler(
     )
     .await
     {
-        Ok(export) => (StatusCode::OK, Json(export)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(export) => Ok((StatusCode::OK, Json(export)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -461,16 +429,12 @@ pub struct RunBillingResponse {
     )
 )]
 pub(crate) async fn list_invoices_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Query(query): Query<ListInvoicesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match BillingRepo::list_invoices(pool, query.limit.unwrap_or(100)).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -486,18 +450,14 @@ pub(crate) async fn list_invoices_handler(
     )
 )]
 pub(crate) async fn run_billing_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(req): Json<RunBillingRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let due_days = req.due_days.unwrap_or(14).clamp(1, 90);
     let run = match BillingRepo::create_billing_run(pool, req.run_date, trace_id.as_str()).await {
         Ok(r) => r,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let mut after_id: Option<Uuid> = None;
@@ -518,7 +478,7 @@ pub(crate) async fn run_billing_handler(
                     skipped_duplicate_count as i32,
                 )
                 .await;
-                return map_db_error(err);
+                return Err(err.into());
             }
         };
         if chunk.is_empty() {
@@ -546,7 +506,7 @@ pub(crate) async fn run_billing_handler(
                         skipped_duplicate_count as i32,
                     )
                     .await;
-                    return error_response(StatusCode::UNPROCESSABLE_ENTITY, err.to_string());
+                    return Err(ApiError::UnprocessableEntity((err.to_string()).to_string()));
                 }
             };
             match calculate_invoice_draft(item, period, req.run_date, due_days) {
@@ -561,7 +521,7 @@ pub(crate) async fn run_billing_handler(
                         skipped_duplicate_count as i32,
                     )
                     .await;
-                    return error_response(StatusCode::UNPROCESSABLE_ENTITY, err.to_string());
+                    return Err(ApiError::UnprocessableEntity((err.to_string()).to_string()));
                 }
             }
         }
@@ -584,7 +544,7 @@ pub(crate) async fn run_billing_handler(
                         skipped_duplicate_count as i32,
                     )
                     .await;
-                    return map_db_error(err);
+                    return Err(err.into());
                 }
             }
         }
@@ -600,10 +560,10 @@ pub(crate) async fn run_billing_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
-    (
+    Ok((
         StatusCode::CREATED,
         Json(RunBillingResponse {
             billing_run_id: run.id,
@@ -613,5 +573,5 @@ pub(crate) async fn run_billing_handler(
             skipped_duplicate_count,
         }),
     )
-        .into_response()
+        .into_response())
 }

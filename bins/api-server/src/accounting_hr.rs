@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -21,7 +21,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PostManualJournalPayload {
@@ -131,18 +131,14 @@ pub(crate) struct PayrollRecapQuery {
     )
 )]
 pub(crate) async fn post_manual_journal_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<PostManualJournalPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let entry_number = payload.entry_number.clone();
     match post_manual_journal(
-        pool,
+        &pool,
         PostManualJournalInput {
             entry_number: payload.entry_number,
             entry_date: payload.entry_date,
@@ -155,7 +151,7 @@ pub(crate) async fn post_manual_journal_handler(
     {
         Ok(id) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username),
@@ -170,9 +166,9 @@ pub(crate) async fn post_manual_journal_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(json!({ "journal_entry_id": id }))).into_response()
+            Ok((StatusCode::CREATED, Json(json!({ "journal_entry_id": id }))).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -187,17 +183,13 @@ pub(crate) async fn post_manual_journal_handler(
     )
 )]
 pub(crate) async fn close_accounting_period_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<ClosePeriodPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match close_accounting_period(
-        pool,
+        &pool,
         &payload.period_ym,
         payload.start_date,
         payload.end_date,
@@ -207,7 +199,7 @@ pub(crate) async fn close_accounting_period_handler(
     {
         Ok(rec) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username),
@@ -222,9 +214,9 @@ pub(crate) async fn close_accounting_period_handler(
                 },
             )
             .await;
-            (StatusCode::OK, Json(rec)).into_response()
+            Ok((StatusCode::OK, Json(rec)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -238,16 +230,12 @@ pub(crate) async fn close_accounting_period_handler(
     )
 )]
 pub(crate) async fn get_financial_statements_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<FinancialStatementsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match get_financial_statements(pool, query.as_of_date).await {
-        Ok(st) => (StatusCode::OK, Json(st)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match get_financial_statements(&pool, query.as_of_date).await {
+        Ok(st) => Ok((StatusCode::OK, Json(st)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -262,15 +250,11 @@ pub(crate) async fn get_financial_statements_handler(
     )
 )]
 pub(crate) async fn create_ap_bill_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<CreateApBillPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_ap_bill(
-        pool,
+        &pool,
         CreateApBillInput {
             bill_number: payload.bill_number,
             vendor_name: payload.vendor_name,
@@ -282,8 +266,8 @@ pub(crate) async fn create_ap_bill_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -299,17 +283,13 @@ pub(crate) async fn create_ap_bill_handler(
     )
 )]
 pub(crate) async fn pay_ap_bill_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(bill_id): Path<Uuid>,
     Json(payload): Json<PayApBillPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match pay_ap_bill(pool, bill_id, payload.payment_date).await {
-        Ok(rec) => (StatusCode::OK, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match pay_ap_bill(&pool, bill_id, payload.payment_date).await {
+        Ok(rec) => Ok((StatusCode::OK, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -324,15 +304,11 @@ pub(crate) async fn pay_ap_bill_handler(
     )
 )]
 pub(crate) async fn register_fixed_asset_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<RegisterFixedAssetPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match register_fixed_asset(
-        pool,
+        &pool,
         RegisterFixedAssetInput {
             asset_code: payload.asset_code,
             name: payload.name,
@@ -345,8 +321,8 @@ pub(crate) async fn register_fixed_asset_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -361,16 +337,12 @@ pub(crate) async fn register_fixed_asset_handler(
     )
 )]
 pub(crate) async fn run_monthly_depreciation_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<RunDepreciationPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match run_monthly_depreciation(pool, &payload.period_ym, payload.depreciation_date).await {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match run_monthly_depreciation(&pool, &payload.period_ym, payload.depreciation_date).await {
+        Ok(summary) => Ok((StatusCode::OK, Json(summary)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -385,15 +357,11 @@ pub(crate) async fn run_monthly_depreciation_handler(
     )
 )]
 pub(crate) async fn create_employee_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<CreateEmployeePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_employee(
-        pool,
+        &pool,
         CreateEmployeeInput {
             employee_code: payload.employee_code,
             user_id: payload.user_id,
@@ -407,8 +375,8 @@ pub(crate) async fn create_employee_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -423,15 +391,11 @@ pub(crate) async fn create_employee_handler(
     )
 )]
 pub(crate) async fn schedule_employee_shift_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<CreateShiftPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match schedule_employee_shift(
-        pool,
+        &pool,
         CreateShiftScheduleInput {
             employee_id: payload.employee_id,
             shift_date: payload.shift_date,
@@ -442,8 +406,8 @@ pub(crate) async fn schedule_employee_shift_handler(
     )
     .await
     {
-        Ok(id) => (StatusCode::CREATED, Json(json!({ "shift_id": id }))).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(id) => Ok((StatusCode::CREATED, Json(json!({ "shift_id": id }))).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -458,15 +422,11 @@ pub(crate) async fn schedule_employee_shift_handler(
     )
 )]
 pub(crate) async fn record_employee_attendance_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<RecordAttendancePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match record_employee_attendance(
-        pool,
+        &pool,
         RecordAttendanceInput {
             employee_id: payload.employee_id,
             shift_schedule_id: payload.shift_schedule_id,
@@ -479,8 +439,8 @@ pub(crate) async fn record_employee_attendance_handler(
     )
     .await
     {
-        Ok(id) => (StatusCode::CREATED, Json(json!({ "attendance_id": id }))).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(id) => Ok((StatusCode::CREATED, Json(json!({ "attendance_id": id }))).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -494,16 +454,12 @@ pub(crate) async fn record_employee_attendance_handler(
     )
 )]
 pub(crate) async fn get_payroll_recap_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<PayrollRecapQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match get_monthly_payroll_recap(pool, query.start_date, query.end_date).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match get_monthly_payroll_recap(&pool, query.start_date, query.end_date).await {
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

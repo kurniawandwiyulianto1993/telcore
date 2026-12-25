@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -16,7 +16,7 @@ use telcore_db::field_service::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ListWorkOrdersQuery {
@@ -88,21 +88,17 @@ fn is_field_technician_scoped(auth: &AuthContext) -> bool {
     )
 )]
 pub(crate) async fn list_work_orders_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Query(q): Query<ListWorkOrdersQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let (tech_scope, team_scope) = if is_field_technician_scoped(&auth) {
         (Some(auth.user_id), q.team_id)
     } else {
         (None, q.team_id)
     };
     match list_work_orders(
-        pool,
+        &pool,
         q.status.as_deref(),
         q.wo_kind.as_deref(),
         tech_scope,
@@ -110,8 +106,8 @@ pub(crate) async fn list_work_orders_handler(
     )
     .await
     {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -125,14 +121,10 @@ pub(crate) async fn list_work_orders_handler(
     )
 )]
 pub(crate) async fn create_work_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<CreateWorkOrderBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreateWorkOrderInput {
         wo_kind: body.wo_kind,
         branch_id: body.branch_id,
@@ -144,9 +136,9 @@ pub(crate) async fn create_work_order_handler(
         notes: body.notes,
         created_by: Some(auth.user_id),
     };
-    match create_work_order(pool, input).await {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_work_order(&pool, input).await {
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -161,17 +153,13 @@ pub(crate) async fn create_work_order_handler(
     )
 )]
 pub(crate) async fn accept_work_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(wo_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match accept_work_order(pool, wo_id, Some(auth.user_id)).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match accept_work_order(&pool, wo_id, Some(auth.user_id)).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -186,27 +174,18 @@ pub(crate) async fn accept_work_order_handler(
     )
 )]
 pub(crate) async fn checkin_work_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(wo_id): Path<Uuid>,
     Json(raw_body): Json<serde_json::Value>,
-) -> Response {
+) -> Result<Response, ApiError> {
     let body: CheckinWorkOrderInput = match serde_json::from_value(raw_body) {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(serde_json::json!({ "error": err.to_string() })),
-            )
-                .into_response()
-        }
+        Err(err) => return Err(ApiError::UnprocessableEntity(err.to_string())),
     };
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match checkin_work_order(pool, wo_id, body).await {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+
+    match checkin_work_order(&pool, wo_id, body).await {
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -221,16 +200,12 @@ pub(crate) async fn checkin_work_order_handler(
     )
 )]
 pub(crate) async fn complete_psb_work_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(wo_id): Path<Uuid>,
     Json(body): Json<CompletePsbBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CompletePsbWorkOrderInput {
         cpe_serial_number: body.cpe_serial_number,
         odp_id: body.odp_id,
@@ -244,9 +219,9 @@ pub(crate) async fn complete_psb_work_order_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match complete_psb_work_order(pool, wo_id, input).await {
-        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+    match complete_psb_work_order(&pool, wo_id, input).await {
+        Ok(outcome) => Ok((StatusCode::OK, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -261,16 +236,12 @@ pub(crate) async fn complete_psb_work_order_handler(
     )
 )]
 pub(crate) async fn complete_replacement_work_order_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(wo_id): Path<Uuid>,
     Json(body): Json<CompleteReplacementBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CompleteIncidentReplacementInput {
         old_cpe_serial_number: body.old_cpe_serial_number,
         new_cpe_serial_number: body.new_cpe_serial_number,
@@ -281,9 +252,9 @@ pub(crate) async fn complete_replacement_work_order_handler(
         actor_id: Some(auth.user_id),
         trace_id: trace_id.as_str().to_string(),
     };
-    match complete_incident_ont_replacement(pool, wo_id, input).await {
-        Ok(outcome) => (StatusCode::OK, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+    match complete_incident_ont_replacement(&pool, wo_id, input).await {
+        Ok(outcome) => Ok((StatusCode::OK, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

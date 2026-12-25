@@ -1,3 +1,4 @@
+use crate::error::{ApiError, Db};
 use axum::{
     extract::{Extension, Path, State},
     http::{HeaderMap, StatusCode},
@@ -25,7 +26,7 @@ use telcore_db::{
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, require_db, AppState};
+use crate::AppState;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct CreateLegalEntityRequest {
@@ -112,14 +113,10 @@ pub(crate) struct RecordWebhookAttemptPayload {
         (status = 200, description = "List legal entities", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_legal_entities_handler(Db(ref pool): Db) -> Result<Response, ApiError> {
     match list_legal_entities(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -133,15 +130,11 @@ pub(crate) async fn list_legal_entities_handler(State(state): State<AppState>) -
     )
 )]
 pub(crate) async fn create_legal_entity_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateLegalEntityRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_legal_entity(
         pool,
         CreateLegalEntityInput {
@@ -177,9 +170,9 @@ pub(crate) async fn create_legal_entity_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(record)).into_response()
+            Ok((StatusCode::CREATED, Json(record)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -195,21 +188,17 @@ pub(crate) async fn create_legal_entity_handler(
     )
 )]
 pub(crate) async fn assign_branch_to_entity_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(entity_id): Path<Uuid>,
     Json(payload): Json<AssignBranchRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match assign_branch_to_entity(pool, entity_id, payload.branch_id).await {
-        Ok(()) => (
+        Ok(()) => Ok((
             StatusCode::OK,
             Json(json!({ "legal_entity_id": entity_id, "branch_id": payload.branch_id })),
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -225,21 +214,17 @@ pub(crate) async fn assign_branch_to_entity_handler(
     )
 )]
 pub(crate) async fn allocate_entity_invoice_number_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(entity_id): Path<Uuid>,
     Json(payload): Json<AllocateInvoiceNumberRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match allocate_entity_invoice_number(pool, entity_id, &payload.period_ym).await {
-        Ok(invoice_number) => (
+        Ok(invoice_number) => Ok((
             StatusCode::CREATED,
             Json(json!({ "legal_entity_id": entity_id, "invoice_number": invoice_number })),
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -254,16 +239,12 @@ pub(crate) async fn allocate_entity_invoice_number_handler(
     )
 )]
 pub(crate) async fn entity_tax_report_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(entity_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match entity_tax_report_summary(pool, entity_id).await {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(summary) => Ok((StatusCode::OK, Json(summary)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -276,14 +257,12 @@ pub(crate) async fn entity_tax_report_handler(
         (status = 200, description = "List approval workflows", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_approval_workflows_handler(
+    Db(ref pool): Db,
+) -> Result<Response, ApiError> {
     match list_approval_workflows(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -297,15 +276,11 @@ pub(crate) async fn list_approval_workflows_handler(State(state): State<AppState
     )
 )]
 pub(crate) async fn create_approval_workflow_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateApprovalWorkflowRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_approval_workflow(
         pool,
         CreateApprovalWorkflowInput {
@@ -338,9 +313,9 @@ pub(crate) async fn create_approval_workflow_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(record)).into_response()
+            Ok((StatusCode::CREATED, Json(record)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -355,14 +330,10 @@ pub(crate) async fn create_approval_workflow_handler(
     )
 )]
 pub(crate) async fn submit_approval_request_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(payload): Json<SubmitApprovalRequestPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match submit_approval_request(
         pool,
         SubmitApprovalRequestInput {
@@ -375,8 +346,8 @@ pub(crate) async fn submit_approval_request_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -392,15 +363,11 @@ pub(crate) async fn submit_approval_request_handler(
     )
 )]
 pub(crate) async fn decide_approval_request_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(request_id): Path<Uuid>,
     Json(payload): Json<DecideApprovalPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match decide_approval_request(
         pool,
         request_id,
@@ -413,8 +380,8 @@ pub(crate) async fn decide_approval_request_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -428,15 +395,11 @@ pub(crate) async fn decide_approval_request_handler(
     )
 )]
 pub(crate) async fn create_public_api_key_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreatePublicApiKeyPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_public_api_key(
         pool,
         CreatePublicApiKeyInput {
@@ -468,9 +431,9 @@ pub(crate) async fn create_public_api_key_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(record)).into_response()
+            Ok((StatusCode::CREATED, Json(record)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -485,20 +448,16 @@ pub(crate) async fn create_public_api_key_handler(
     )
 )]
 pub(crate) async fn revoke_public_api_key_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(key_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match revoke_public_api_key(pool, key_id).await {
-        Ok(()) => (
+        Ok(()) => Ok((
             StatusCode::OK,
             Json(json!({ "id": key_id, "revoked": true })),
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -511,14 +470,12 @@ pub(crate) async fn revoke_public_api_key_handler(
         (status = 200, description = "List webhook subscriptions", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+pub(crate) async fn list_webhook_subscriptions_handler(
+    Db(ref pool): Db,
+) -> Result<Response, ApiError> {
     match list_webhook_subscriptions(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -533,13 +490,10 @@ pub(crate) async fn list_webhook_subscriptions_handler(State(state): State<AppSt
 )]
 pub(crate) async fn create_webhook_subscription_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(payload): Json<CreateWebhookSubscriptionPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_webhook_subscription(
         pool,
         &state.master_key,
@@ -555,8 +509,8 @@ pub(crate) async fn create_webhook_subscription_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::CREATED, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::CREATED, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -571,12 +525,9 @@ pub(crate) async fn create_webhook_subscription_handler(
 )]
 pub(crate) async fn dispatch_webhook_event_handler(
     State(state): State<AppState>,
+    Db(ref pool): Db,
     Json(payload): Json<DispatchWebhookEventPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match enqueue_webhook_event(
         pool,
         &state.master_key,
@@ -586,8 +537,8 @@ pub(crate) async fn dispatch_webhook_event_handler(
     )
     .await
     {
-        Ok(deliveries) => (StatusCode::CREATED, Json(deliveries)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(deliveries) => Ok((StatusCode::CREATED, Json(deliveries)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -602,16 +553,12 @@ pub(crate) async fn dispatch_webhook_event_handler(
     )
 )]
 pub(crate) async fn list_webhook_deliveries_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(subscription_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match list_webhook_deliveries(pool, subscription_id).await {
-        Ok(deliveries) => (StatusCode::OK, Json(deliveries)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(deliveries) => Ok((StatusCode::OK, Json(deliveries)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -626,14 +573,10 @@ pub(crate) async fn list_webhook_deliveries_handler(
     )
 )]
 pub(crate) async fn record_webhook_delivery_attempt_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     Path(delivery_id): Path<Uuid>,
     Json(payload): Json<RecordWebhookAttemptPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match record_webhook_delivery_attempt(
         pool,
         delivery_id,
@@ -642,8 +585,8 @@ pub(crate) async fn record_webhook_delivery_attempt_handler(
     )
     .await
     {
-        Ok(record) => (StatusCode::OK, Json(record)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(record) => Ok((StatusCode::OK, Json(record)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -665,8 +608,8 @@ pub(crate) struct PublicApiStatusResponse {
         (status = 200, description = "OpenAPI 3.1 JSON specification", body = serde_json::Value)
     )
 )]
-pub(crate) async fn public_openapi_handler() -> Response {
-    (StatusCode::OK, Json(crate::openapi::openapi_spec())).into_response()
+pub(crate) async fn public_openapi_handler() -> Result<Response, ApiError> {
+    Ok((StatusCode::OK, Json(crate::openapi::openapi_spec())).into_response())
 }
 
 #[utoipa::path(
@@ -680,24 +623,22 @@ pub(crate) async fn public_openapi_handler() -> Response {
     )
 )]
 pub(crate) async fn public_api_status_handler(
-    State(state): State<AppState>,
+    Db(ref pool): Db,
     headers: HeaderMap,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let Some(raw_key) = headers
         .get("x-api-key")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
     else {
-        return error_response(StatusCode::UNAUTHORIZED, "missing X-API-Key header");
+        return Err(ApiError::Unauthorized(
+            ("missing X-API-Key header").to_string(),
+        ));
     };
 
     match verify_public_api_key(pool, raw_key).await {
-        Ok(Some(verified)) => (
+        Ok(Some(verified)) => Ok((
             StatusCode::OK,
             Json(PublicApiStatusResponse {
                 status: "ok".to_string(),
@@ -708,9 +649,11 @@ pub(crate) async fn public_api_status_handler(
                 scopes: verified.scopes,
             }),
         )
-            .into_response(),
-        Ok(None) => error_response(StatusCode::UNAUTHORIZED, "invalid or revoked X-API-Key"),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Ok(None) => Err(ApiError::Unauthorized(
+            ("invalid or revoked X-API-Key").to_string(),
+        )),
+        Err(err) => Err(err.into()),
     }
 }
 

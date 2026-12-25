@@ -11,6 +11,7 @@ mod crm_pipeline;
 mod customer_portal;
 mod customers;
 mod dunning;
+pub mod error;
 mod field_service;
 mod inventory;
 mod inventory_advanced;
@@ -32,6 +33,7 @@ pub mod security;
 mod ticketing;
 
 pub use auth::{AuthProfileResponse, LoginRequest, RefreshRequest, TokenResponse};
+pub use error::{ApiError, Db};
 pub use security::{HttpSecurityConfig, IpCidr, PublicRateLimiter};
 
 use axum::{
@@ -51,7 +53,7 @@ use std::time::Instant;
 use telcore_core::{
     JwtService, LoginRateLimiter, MasterKey, SecretString, TraceId, TRACE_ID_HEADER,
 };
-use telcore_db::{radius::RadiusPools, DbError};
+use telcore_db::radius::RadiusPools;
 use telcore_events::JetStreamBus;
 use tracing::Instrument;
 use utoipa::ToSchema;
@@ -453,41 +455,11 @@ async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
-pub(crate) fn require_jwt(state: &AppState) -> Result<&JwtService, Response> {
-    state.jwt.as_ref().ok_or_else(|| {
-        error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "auth service not configured",
-        )
-    })
-}
-
-pub(crate) fn error_response(status: StatusCode, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(ErrorBody {
-            error: message.into(),
-        }),
-    )
-        .into_response()
-}
-
-pub(crate) fn map_db_error(err: DbError) -> Response {
-    match err {
-        DbError::Conflict(msg) => error_response(StatusCode::CONFLICT, msg),
-        DbError::Validation(msg) => error_response(StatusCode::BAD_REQUEST, msg),
-        other => {
-            tracing::error!(error = %other, "database error in api-server");
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
-        }
-    }
-}
-
-pub(crate) fn require_db(state: &AppState) -> Result<&PgPool, Response> {
+pub(crate) fn require_jwt(state: &AppState) -> Result<&JwtService, ApiError> {
     state
-        .db
+        .jwt
         .as_ref()
-        .ok_or_else(|| error_response(StatusCode::SERVICE_UNAVAILABLE, "database not configured"))
+        .ok_or_else(|| ApiError::ServiceUnavailable("auth service not configured".to_string()))
 }
 
 #[cfg(test)]

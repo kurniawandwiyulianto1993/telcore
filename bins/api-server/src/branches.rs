@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
@@ -16,7 +16,7 @@ use telcore_db::{
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, ApiError, AppState, Db};
 
 pub(crate) fn router(state: &AppState) -> Router<AppState> {
     Router::new()
@@ -85,24 +85,19 @@ pub struct ListBranchesQuery {
     )
 )]
 pub(crate) async fn create_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth_ctx): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateBranchRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let code = match BranchCode::parse(&payload.code) {
         Ok(c) => c,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest(err.to_string())),
     };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(err) => return map_db_error(DbError::Sqlx(err)),
+        Err(err) => return Err(DbError::Sqlx(err).into()),
     };
 
     let branch = match BranchRepo::create_in_tx(
@@ -117,7 +112,7 @@ pub(crate) async fn create_branch_handler(
     .await
     {
         Ok(b) => b,
-        Err(err) => return map_db_error(err),
+        Err(err) => return Err(err.into()),
     };
 
     let after_json = serde_json::to_value(&branch).ok();
@@ -138,7 +133,7 @@ pub(crate) async fn create_branch_handler(
     )
     .await
     {
-        return map_db_error(err);
+        return Err(err.into());
     }
 
     if let Some(payload_json) = after_json {
@@ -156,15 +151,15 @@ pub(crate) async fn create_branch_handler(
         )
         .await
         {
-            return map_db_error(err);
+            return Err(err.into());
         }
     }
 
     if let Err(err) = tx.commit().await {
-        return map_db_error(DbError::Sqlx(err));
+        return Err(DbError::Sqlx(err).into());
     }
 
-    (StatusCode::CREATED, Json(branch)).into_response()
+    Ok((StatusCode::CREATED, Json(branch)).into_response())
 }
 
 #[utoipa::path(
@@ -178,25 +173,20 @@ pub(crate) async fn create_branch_handler(
     )
 )]
 pub(crate) async fn list_branches_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     auth_ctx: Option<Extension<AuthContext>>,
     Query(query): Query<ListBranchesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match BranchRepo::list(pool, query.active).await {
+) -> Result<Response, ApiError> {
+    match BranchRepo::list(&pool, query.active).await {
         Ok(mut branches) => {
             if let Some(Extension(ctx)) = auth_ctx {
                 if !ctx.all_branches {
                     branches.retain(|b| ctx.can_access_branch(b.id));
                 }
             }
-            (StatusCode::OK, Json(branches)).into_response()
+            Ok((StatusCode::OK, Json(branches)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -211,18 +201,13 @@ pub(crate) async fn list_branches_handler(
     )
 )]
 pub(crate) async fn get_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match BranchRepo::get_by_id(pool, id).await {
-        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match BranchRepo::get_by_id(&pool, id).await {
+        Ok(Some(branch)) => Ok((StatusCode::OK, Json(branch)).into_response()),
+        Ok(None) => Err(ApiError::NotFound(("branch not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -237,25 +222,20 @@ pub(crate) async fn get_branch_handler(
     )
 )]
 pub(crate) async fn update_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateBranchRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let code = match payload.code {
         Some(raw) => match BranchCode::parse(&raw) {
             Ok(c) => Some(c),
-            Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+            Err(err) => return Err(ApiError::BadRequest(err.to_string())),
         },
         None => None,
     };
 
     match BranchRepo::update(
-        pool,
+        &pool,
         id,
         UpdateBranchInput {
             code,
@@ -267,9 +247,9 @@ pub(crate) async fn update_branch_handler(
     )
     .await
     {
-        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
-        Err(err) => map_db_error(err),
+        Ok(Some(branch)) => Ok((StatusCode::OK, Json(branch)).into_response()),
+        Ok(None) => Err(ApiError::NotFound(("branch not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -284,10 +264,10 @@ pub(crate) async fn update_branch_handler(
     )
 )]
 pub(crate) async fn activate_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    set_branch_active_handler(state, id, true).await
+) -> Result<Response, ApiError> {
+    set_branch_active_handler(pool, id, true).await
 }
 
 #[utoipa::path(
@@ -301,22 +281,21 @@ pub(crate) async fn activate_branch_handler(
     )
 )]
 pub(crate) async fn deactivate_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    set_branch_active_handler(state, id, false).await
+) -> Result<Response, ApiError> {
+    set_branch_active_handler(pool, id, false).await
 }
 
-async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match BranchRepo::set_active(pool, id, is_active).await {
-        Ok(Some(branch)) => (StatusCode::OK, Json(branch)).into_response(),
-        Ok(None) => error_response(StatusCode::NOT_FOUND, "branch not found"),
-        Err(err) => map_db_error(err),
+async fn set_branch_active_handler(
+    pool: sqlx::PgPool,
+    id: Uuid,
+    is_active: bool,
+) -> Result<Response, ApiError> {
+    match BranchRepo::set_active(&pool, id, is_active).await {
+        Ok(Some(branch)) => Ok((StatusCode::OK, Json(branch)).into_response()),
+        Ok(None) => Err(ApiError::NotFound(("branch not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -331,17 +310,12 @@ async fn set_branch_active_handler(state: AppState, id: Uuid, is_active: bool) -
     )
 )]
 pub(crate) async fn delete_branch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match BranchRepo::delete(pool, id).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => error_response(StatusCode::NOT_FOUND, "branch not found"),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match BranchRepo::delete(&pool, id).await {
+        Ok(true) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Ok(false) => Err(ApiError::NotFound(("branch not found").to_string())),
+        Err(err) => Err(err.into()),
     }
 }

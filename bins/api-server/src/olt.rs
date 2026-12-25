@@ -19,7 +19,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(utoipa::ToSchema, Debug, Deserialize)]
 pub(crate) struct DiscoverUnconfiguredOntsRequest {
@@ -80,18 +80,13 @@ pub(crate) struct RecordTrafficSampleRequest {
     )
 )]
 pub(crate) async fn discover_unconfigured_onts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<DiscoverUnconfiguredOntsRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match discover_unconfigured_onts(
-        pool,
+        &pool,
         payload.olt_device_id,
         &payload.raw_olt_output,
         Utc::now(),
@@ -100,7 +95,7 @@ pub(crate) async fn discover_unconfigured_onts_handler(
     {
         Ok(list) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username.clone()),
@@ -115,9 +110,9 @@ pub(crate) async fn discover_unconfigured_onts_handler(
                 },
             )
             .await;
-            (StatusCode::OK, Json(list)).into_response()
+            Ok((StatusCode::OK, Json(list)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -131,23 +126,18 @@ pub(crate) async fn discover_unconfigured_onts_handler(
     )
 )]
 pub(crate) async fn list_unconfigured_onts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(params): Query<ListUnconfiguredOntsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match list_unconfigured_onts(
-        pool,
+        &pool,
         params.olt_device_id,
         params.only_discovered.unwrap_or(true),
     )
     .await
     {
-        Ok(list) => (StatusCode::OK, Json(list)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(list) => Ok((StatusCode::OK, Json(list)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -161,18 +151,13 @@ pub(crate) async fn list_unconfigured_onts_handler(
     )
 )]
 pub(crate) async fn auto_provision_ont_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<AutoProvisionOntRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match execute_olt_auto_provision(
-        pool,
+        &pool,
         ExecuteOltProvisionInput {
             olt_device_id: payload.olt_device_id,
             subscription_id: payload.subscription_id,
@@ -196,7 +181,7 @@ pub(crate) async fn auto_provision_ont_handler(
     {
         Ok(log) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username.clone()),
@@ -219,9 +204,9 @@ pub(crate) async fn auto_provision_ont_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(log)).into_response()
+            Ok((StatusCode::CREATED, Json(log)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -235,17 +220,12 @@ pub(crate) async fn auto_provision_ont_handler(
     )
 )]
 pub(crate) async fn list_olt_provisioning_logs_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(params): Query<ListProvisioningLogsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match list_olt_provisioning_logs(pool, params.subscription_id, params.work_order_id).await {
-        Ok(logs) => (StatusCode::OK, Json(logs)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_olt_provisioning_logs(&pool, params.subscription_id, params.work_order_id).await {
+        Ok(logs) => Ok((StatusCode::OK, Json(logs)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -259,17 +239,12 @@ pub(crate) async fn list_olt_provisioning_logs_handler(
     )
 )]
 pub(crate) async fn record_optical_telemetry_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(subscription_id): Path<Uuid>,
     Json(payload): Json<RecordOpticalTelemetryRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match record_ont_optical_telemetry(
-        pool,
+        &pool,
         subscription_id,
         payload.olt_device_id,
         &payload.onu_serial,
@@ -278,8 +253,8 @@ pub(crate) async fn record_optical_telemetry_handler(
     )
     .await
     {
-        Ok(snap) => (StatusCode::CREATED, Json(snap)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(snap) => Ok((StatusCode::CREATED, Json(snap)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -293,17 +268,12 @@ pub(crate) async fn record_optical_telemetry_handler(
     )
 )]
 pub(crate) async fn record_traffic_sample_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(subscription_id): Path<Uuid>,
     Json(payload): Json<RecordTrafficSampleRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match record_service_traffic_sample(
-        pool,
+        &pool,
         subscription_id,
         payload.rx_mbps,
         payload.tx_mbps,
@@ -311,8 +281,8 @@ pub(crate) async fn record_traffic_sample_handler(
     )
     .await
     {
-        Ok(sample) => (StatusCode::CREATED, Json(sample)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(sample) => Ok((StatusCode::CREATED, Json(sample)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -328,23 +298,20 @@ pub(crate) async fn record_traffic_sample_handler(
 )]
 pub(crate) async fn get_subscription_diagnostics_handler(
     State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(subscription_id): Path<Uuid>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let radius_read = state.radius_db.as_ref().map(|r| &r.read);
 
-    match get_subscription_diagnostics(pool, radius_read, subscription_id).await {
+    match get_subscription_diagnostics(&pool, radius_read, subscription_id).await {
         Ok(report) => {
             if !auth.all_branches && !auth.branch_ids.contains(&report.branch_id) {
-                return error_response(StatusCode::FORBIDDEN, "branch access denied");
+                return Err(ApiError::Forbidden(("branch access denied").to_string()));
             }
-            (StatusCode::OK, Json(report)).into_response()
+            Ok((StatusCode::OK, Json(report)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 

@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -18,7 +18,7 @@ use telcore_db::inventory_advanced::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SubmitVendorBillBody {
@@ -95,14 +95,10 @@ pub(crate) struct FinalizeStockOpnameBody {
     )
 )]
 pub(crate) async fn submit_vendor_bill_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<SubmitVendorBillBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = SubmitVendorBillInput {
         bill_number: body.bill_number,
         purchase_order_id: body.purchase_order_id,
@@ -111,9 +107,9 @@ pub(crate) async fn submit_vendor_bill_handler(
         price_tolerance_percent: body.price_tolerance_percent,
         submitted_by: Some(auth.user_id),
     };
-    match submit_vendor_bill_and_three_way_match(pool, input).await {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+    match submit_vendor_bill_and_three_way_match(&pool, input).await {
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -129,17 +125,13 @@ pub(crate) async fn submit_vendor_bill_handler(
     )
 )]
 pub(crate) async fn review_vendor_bill_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<Uuid>,
     Json(body): Json<ReviewVendorBillBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match review_vendor_bill(
-        pool,
+        &pool,
         id,
         body.approve,
         Some(auth.user_id),
@@ -147,8 +139,8 @@ pub(crate) async fn review_vendor_bill_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::OK, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::OK, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -162,16 +154,12 @@ pub(crate) async fn review_vendor_bill_handler(
     )
 )]
 pub(crate) async fn list_vendor_price_history_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<VendorPriceHistoryQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_vendor_price_history(pool, q.item_id, q.vendor_name.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_vendor_price_history(&pool, q.item_id, q.vendor_name.as_deref()).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -187,23 +175,19 @@ pub(crate) async fn list_vendor_price_history_handler(
     )
 )]
 pub(crate) async fn register_device_warranty_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
     Json(body): Json<RegisterWarrantyBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = RegisterWarrantyInput {
         warranty_start_date: body.warranty_start_date,
         warranty_end_date: body.warranty_end_date,
         manufacturer_name: body.manufacturer_name,
         distributor_name: body.distributor_name,
     };
-    match register_device_warranty(pool, id, input).await {
-        Ok(rec) => (StatusCode::OK, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+    match register_device_warranty(&pool, id, input).await {
+        Ok(rec) => Ok((StatusCode::OK, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -218,23 +202,19 @@ pub(crate) async fn register_device_warranty_handler(
     )
 )]
 pub(crate) async fn create_rma_ticket_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<CreateRmaBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = CreateRmaTicketInput {
         serialized_device_id: body.serialized_device_id,
         distributor_name: body.distributor_name,
         fault_description: body.fault_description,
         created_by: Some(auth.user_id),
     };
-    match create_rma_ticket(pool, input).await {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+    match create_rma_ticket(&pool, input).await {
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -250,22 +230,18 @@ pub(crate) async fn create_rma_ticket_handler(
     )
 )]
 pub(crate) async fn transition_rma_ticket_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
     Json(body): Json<TransitionRmaBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = TransitionRmaInput {
         to_status: body.to_status,
         replacement_serial_number: body.replacement_serial_number,
         notes: body.notes,
     };
-    match transition_rma_ticket(pool, id, input).await {
-        Ok(rec) => (StatusCode::OK, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+    match transition_rma_ticket(&pool, id, input).await {
+        Ok(rec) => Ok((StatusCode::OK, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -280,13 +256,9 @@ pub(crate) async fn transition_rma_ticket_handler(
     )
 )]
 pub(crate) async fn upsert_reorder_policy_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<UpsertReorderPolicyBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = UpsertReorderPolicyInput {
         warehouse_id: body.warehouse_id,
         item_id: body.item_id,
@@ -294,9 +266,9 @@ pub(crate) async fn upsert_reorder_policy_handler(
         reorder_qty: body.reorder_qty,
         notify_channel: body.notify_channel,
     };
-    match upsert_reorder_policy(pool, input).await {
-        Ok(()) => (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response(),
-        Err(err) => map_db_error(err),
+    match upsert_reorder_policy(&pool, input).await {
+        Ok(()) => Ok((StatusCode::OK, Json(json!({ "status": "ok" }))).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -310,17 +282,13 @@ pub(crate) async fn upsert_reorder_policy_handler(
     )
 )]
 pub(crate) async fn evaluate_reorder_alerts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(trace_id): Extension<TraceId>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let trace_id = trace_id.as_str().to_string();
-    match evaluate_and_dispatch_reorder_alerts(pool, &trace_id).await {
-        Ok(alerts) => (StatusCode::OK, Json(alerts)).into_response(),
-        Err(err) => map_db_error(err),
+    match evaluate_and_dispatch_reorder_alerts(&pool, &trace_id).await {
+        Ok(alerts) => Ok((StatusCode::OK, Json(alerts)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -334,16 +302,12 @@ pub(crate) async fn evaluate_reorder_alerts_handler(
     )
 )]
 pub(crate) async fn list_reorder_alerts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<ReorderAlertsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_reorder_alerts(pool, q.status.as_deref()).await {
-        Ok(alerts) => (StatusCode::OK, Json(alerts)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_reorder_alerts(&pool, q.status.as_deref()).await {
+        Ok(alerts) => Ok((StatusCode::OK, Json(alerts)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -358,23 +322,19 @@ pub(crate) async fn list_reorder_alerts_handler(
     )
 )]
 pub(crate) async fn finalize_stock_opname_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(body): Json<FinalizeStockOpnameBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let input = FinalizeStockOpnameInput {
         warehouse_id: body.warehouse_id,
         notes: body.notes,
         performed_by: Some(auth.user_id),
         lines: body.lines,
     };
-    match finalize_barcode_stock_opname(pool, input).await {
-        Ok(session) => (StatusCode::CREATED, Json(session)).into_response(),
-        Err(err) => map_db_error(err),
+    match finalize_barcode_stock_opname(&pool, input).await {
+        Ok(session) => Ok((StatusCode::CREATED, Json(session)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

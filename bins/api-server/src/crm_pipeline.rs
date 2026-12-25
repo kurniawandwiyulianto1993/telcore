@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -19,7 +19,7 @@ use telcore_db::crm_pipeline::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct OdpCoverageQuery {
@@ -92,18 +92,14 @@ pub(crate) struct GenerateBaaBody {
     )
 )]
 pub(crate) async fn check_odp_coverage_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<OdpCoverageQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let radius = q.max_radius_meters.unwrap_or(1000.0);
     let limit = q.limit.unwrap_or(10);
-    match check_odp_coverage(pool, q.lat, q.lon, radius, limit).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+    match check_odp_coverage(&pool, q.lat, q.lon, radius, limit).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -117,16 +113,12 @@ pub(crate) async fn check_odp_coverage_handler(
     )
 )]
 pub(crate) async fn list_leads_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<LeadsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_leads(pool, q.status.as_deref(), q.assigned_sales_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_leads(&pool, q.status.as_deref(), q.assigned_sales_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -141,16 +133,12 @@ pub(crate) async fn list_leads_handler(
     )
 )]
 pub(crate) async fn create_lead_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(body): Json<CreateLeadInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match create_lead(pool, body).await {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match create_lead(&pool, body).await {
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -166,17 +154,13 @@ pub(crate) async fn create_lead_handler(
     )
 )]
 pub(crate) async fn transition_lead_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
     Json(body): Json<TransitionLeadInput>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match transition_lead(pool, id, body).await {
-        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match transition_lead(&pool, id, body).await {
+        Ok(item) => Ok((StatusCode::OK, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -192,19 +176,15 @@ pub(crate) async fn transition_lead_handler(
     )
 )]
 pub(crate) async fn convert_lead_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(id): Path<Uuid>,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<ConvertLeadBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let request_id = trace_id.as_str().to_string();
     match convert_lead_to_subscription(
-        pool,
+        &pool,
         id,
         ConvertLeadInput {
             package_id: body.package_id,
@@ -218,8 +198,8 @@ pub(crate) async fn convert_lead_handler(
     )
     .await
     {
-        Ok(outcome) => (StatusCode::CREATED, Json(outcome)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(outcome) => Ok((StatusCode::CREATED, Json(outcome)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -233,16 +213,12 @@ pub(crate) async fn convert_lead_handler(
     )
 )]
 pub(crate) async fn list_service_changes_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<ServiceChangesQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_service_changes(pool, q.subscription_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_service_changes(&pool, q.subscription_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -257,18 +233,14 @@ pub(crate) async fn list_service_changes_handler(
     )
 )]
 pub(crate) async fn submit_service_change_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<SubmitServiceChangeBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let request_id = trace_id.as_str().to_string();
     match submit_service_change(
-        pool,
+        &pool,
         SubmitServiceChangeInput {
             subscription_id: body.subscription_id,
             change_type: body.change_type,
@@ -287,8 +259,8 @@ pub(crate) async fn submit_service_change_handler(
     )
     .await
     {
-        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(item) => Ok((StatusCode::CREATED, Json(item)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -303,20 +275,16 @@ pub(crate) async fn submit_service_change_handler(
     )
 )]
 pub(crate) async fn early_termination_penalty_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Path(subscription_id): Path<Uuid>,
     Query(q): Query<PenaltyQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let term_date = q
         .termination_date
         .unwrap_or_else(|| Utc::now().date_naive());
-    match calculate_subscription_early_termination(pool, subscription_id, term_date).await {
-        Ok(penalty) => (StatusCode::OK, Json(penalty)).into_response(),
-        Err(err) => map_db_error(err),
+    match calculate_subscription_early_termination(&pool, subscription_id, term_date).await {
+        Ok(penalty) => Ok((StatusCode::OK, Json(penalty)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -330,16 +298,12 @@ pub(crate) async fn early_termination_penalty_handler(
     )
 )]
 pub(crate) async fn list_baa_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(q): Query<BaaQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_baa_certificates(pool, q.subscription_id).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_baa_certificates(&pool, q.subscription_id).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -354,16 +318,12 @@ pub(crate) async fn list_baa_handler(
     )
 )]
 pub(crate) async fn generate_baa_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
     Extension(trace_id): Extension<TraceId>,
     Json(body): Json<GenerateBaaBody>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let request_id = trace_id.as_str().to_string();
     let wants_pdf = headers
         .get(header::ACCEPT)
@@ -371,7 +331,7 @@ pub(crate) async fn generate_baa_handler(
         .is_some_and(|a| a.contains("application/pdf"));
 
     match generate_baa_certificate(
-        pool,
+        &pool,
         GenerateBaaInput {
             subscription_id: body.subscription_id,
             activation_date: body.activation_date,
@@ -387,25 +347,25 @@ pub(crate) async fn generate_baa_handler(
     {
         Ok((record, pdf_bytes)) => {
             if wants_pdf {
-                (
+                Ok((
                     StatusCode::CREATED,
                     [(header::CONTENT_TYPE, "application/pdf")],
                     pdf_bytes,
                 )
-                    .into_response()
+                    .into_response())
             } else {
                 let pdf_base64 = encode_base64(&pdf_bytes);
-                (
+                Ok((
                     StatusCode::CREATED,
                     Json(json!({
                         "certificate": record,
                         "pdf_base64": pdf_base64,
                     })),
                 )
-                    .into_response()
+                    .into_response())
             }
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 

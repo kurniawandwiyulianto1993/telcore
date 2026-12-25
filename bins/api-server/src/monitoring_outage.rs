@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -20,7 +20,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ListAlertsQuery {
@@ -55,24 +55,19 @@ pub(crate) struct CloseParentIncidentRequest {
     )
 )]
 pub(crate) async fn zabbix_webhook_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<serde_json::Value>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let now = Utc::now();
     let alert = match parse_zabbix_webhook(&payload, now) {
         Ok(a) => a,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest(err.to_string())),
     };
 
-    match ingest_monitoring_alert(pool, &alert, payload, trace_id.as_str(), now).await {
-        Ok(res) => (StatusCode::ACCEPTED, Json(res)).into_response(),
-        Err(err) => map_db_error(err),
+    match ingest_monitoring_alert(&pool, &alert, payload, trace_id.as_str(), now).await {
+        Ok(res) => Ok((StatusCode::ACCEPTED, Json(res)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -85,30 +80,26 @@ pub(crate) async fn zabbix_webhook_handler(
     )
 )]
 pub(crate) async fn prometheus_webhook_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<serde_json::Value>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let now = Utc::now();
     let alerts = match parse_prometheus_alertmanager_webhook(&payload, now) {
         Ok(a) => a,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest(err.to_string())),
     };
 
     let mut results = Vec::with_capacity(alerts.len());
     for alert in alerts {
-        match ingest_monitoring_alert(pool, &alert, payload.clone(), trace_id.as_str(), now).await {
+        match ingest_monitoring_alert(&pool, &alert, payload.clone(), trace_id.as_str(), now).await
+        {
             Ok(res) => results.push(res),
-            Err(err) => return map_db_error(err),
+            Err(err) => return Err(err.into()),
         }
     }
 
-    (StatusCode::ACCEPTED, Json(json!({ "ingested": results }))).into_response()
+    Ok((StatusCode::ACCEPTED, Json(json!({ "ingested": results }))).into_response())
 }
 
 #[utoipa::path(
@@ -121,17 +112,12 @@ pub(crate) async fn prometheus_webhook_handler(
     )
 )]
 pub(crate) async fn list_monitoring_alerts_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(params): Query<ListAlertsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match list_monitoring_alerts(pool, params.status.as_deref()).await {
-        Ok(alerts) => (StatusCode::OK, Json(alerts)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match list_monitoring_alerts(&pool, params.status.as_deref()).await {
+        Ok(alerts) => Ok((StatusCode::OK, Json(alerts)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -145,21 +131,16 @@ pub(crate) async fn list_monitoring_alerts_handler(
     )
 )]
 pub(crate) async fn get_topology_impact_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(params): Query<TopologyImpactQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     let target_kind = match AlertTargetKind::parse(&params.target_kind) {
         Ok(k) => k,
-        Err(err) => return error_response(StatusCode::BAD_REQUEST, err.to_string()),
+        Err(err) => return Err(ApiError::BadRequest(err.to_string())),
     };
 
     match analyze_topology_impact(
-        pool,
+        &pool,
         target_kind,
         params.olt_code.as_deref(),
         params.pon_slot,
@@ -168,8 +149,8 @@ pub(crate) async fn get_topology_impact_handler(
     )
     .await
     {
-        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(report) => Ok((StatusCode::OK, Json(report)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -185,21 +166,16 @@ pub(crate) async fn get_topology_impact_handler(
     )
 )]
 pub(crate) async fn link_child_tickets_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(parent_ticket_id): Path<Uuid>,
     Json(payload): Json<LinkChildrenRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
-    match link_child_tickets_to_parent(pool, parent_ticket_id, &payload.child_ticket_ids).await {
+) -> Result<Response, ApiError> {
+    match link_child_tickets_to_parent(&pool, parent_ticket_id, &payload.child_ticket_ids).await {
         Ok(linked_count) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username.clone()),
@@ -217,16 +193,16 @@ pub(crate) async fn link_child_tickets_handler(
                 },
             )
             .await;
-            (
+            Ok((
                 StatusCode::OK,
                 Json(json!({
                     "parent_ticket_id": parent_ticket_id,
                     "linked_count": linked_count,
                 })),
             )
-                .into_response()
+                .into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -242,19 +218,14 @@ pub(crate) async fn link_child_tickets_handler(
     )
 )]
 pub(crate) async fn close_parent_incident_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Path(parent_ticket_id): Path<Uuid>,
     Json(payload): Json<CloseParentIncidentRequest>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-
+) -> Result<Response, ApiError> {
     match close_parent_incident_and_cascade(
-        pool,
+        &pool,
         parent_ticket_id,
         &payload.resolution_note,
         Some(auth.user_id),
@@ -265,7 +236,7 @@ pub(crate) async fn close_parent_incident_handler(
     {
         Ok(result) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username.clone()),
@@ -284,9 +255,9 @@ pub(crate) async fn close_parent_incident_handler(
                 },
             )
             .await;
-            (StatusCode::OK, Json(result)).into_response()
+            Ok((StatusCode::OK, Json(result)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 

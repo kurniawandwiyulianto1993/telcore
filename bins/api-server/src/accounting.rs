@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Query, State},
+    extract::Query,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
@@ -11,7 +11,7 @@ use telcore_core::{export_accounting_xlsx, export_ar_aging_csv, export_journals_
 use telcore_db::accounting::{AccountingRepo, ArAgingFilter};
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, rbac::require_permission, require_db, AppState};
+use crate::{rbac::require_permission, ApiError, AppState, Db};
 
 pub(crate) fn router(state: &AppState) -> Router<AppState> {
     Router::new()
@@ -70,16 +70,12 @@ pub struct ListJournalsQuery {
     )
 )]
 pub(crate) async fn list_journals_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<ListJournalsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match AccountingRepo::list_journal_export_rows(pool, query.from_date, query.to_date).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match AccountingRepo::list_journal_export_rows(&pool, query.from_date, query.to_date).await {
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -92,14 +88,10 @@ pub(crate) async fn list_journals_handler(
         (status = 200, description = "List chart of accounts", body = Vec<telcore_db::accounting::ChartOfAccountRecord>)
     )
 )]
-pub(crate) async fn list_coa_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match AccountingRepo::list_coa(pool).await {
-        Ok(rows) => (StatusCode::OK, Json(rows)).into_response(),
-        Err(err) => map_db_error(err),
+pub(crate) async fn list_coa_handler(Db(pool): Db) -> Result<Response, ApiError> {
+    match AccountingRepo::list_coa(&pool).await {
+        Ok(rows) => Ok((StatusCode::OK, Json(rows)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -112,14 +104,10 @@ pub(crate) async fn list_coa_handler(State(state): State<AppState>) -> Response 
         (status = 200, description = "Get AR reconciliation summary", body = telcore_db::accounting::ArReconciliationSummary)
     )
 )]
-pub(crate) async fn ar_reconciliation_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match AccountingRepo::reconcile_ar_subledger(pool).await {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
+pub(crate) async fn ar_reconciliation_handler(Db(pool): Db) -> Result<Response, ApiError> {
+    match AccountingRepo::reconcile_ar_subledger(&pool).await {
+        Ok(summary) => Ok((StatusCode::OK, Json(summary)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -133,15 +121,11 @@ pub(crate) async fn ar_reconciliation_handler(State(state): State<AppState>) -> 
     )
 )]
 pub(crate) async fn ar_aging_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<ArAgingQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match AccountingRepo::ar_aging_report(
-        pool,
+        &pool,
         ArAgingFilter {
             as_of_date: query.as_of,
             customer_segment: query.segment,
@@ -151,8 +135,8 @@ pub(crate) async fn ar_aging_handler(
     )
     .await
     {
-        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(report) => Ok((StatusCode::OK, Json(report)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -166,13 +150,9 @@ pub(crate) async fn ar_aging_handler(
     )
 )]
 pub(crate) async fn export_accounting_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<AccountingExportQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let format = query
         .format
         .as_deref()
@@ -190,7 +170,7 @@ pub(crate) async fn export_accounting_handler(
         "csv" => {
             if dataset == "ar_aging" {
                 let aging = match AccountingRepo::ar_aging_report(
-                    pool,
+                    &pool,
                     ArAgingFilter {
                         as_of_date: query.as_of,
                         ..Default::default()
@@ -199,10 +179,10 @@ pub(crate) async fn export_accounting_handler(
                 .await
                 {
                     Ok(a) => a,
-                    Err(err) => return map_db_error(err),
+                    Err(err) => return Err(err.into()),
                 };
                 let csv = export_ar_aging_csv(&aging.rows);
-                (
+                Ok((
                     StatusCode::OK,
                     [
                         (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
@@ -213,20 +193,20 @@ pub(crate) async fn export_accounting_handler(
                     ],
                     csv,
                 )
-                    .into_response()
+                    .into_response())
             } else {
                 let journals = match AccountingRepo::list_journal_export_rows(
-                    pool,
+                    &pool,
                     query.from_date,
                     query.to_date,
                 )
                 .await
                 {
                     Ok(j) => j,
-                    Err(err) => return map_db_error(err),
+                    Err(err) => return Err(err.into()),
                 };
                 let csv = export_journals_csv(&journals);
-                (
+                Ok((
                     StatusCode::OK,
                     [
                         (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
@@ -237,32 +217,32 @@ pub(crate) async fn export_accounting_handler(
                     ],
                     csv,
                 )
-                    .into_response()
+                    .into_response())
             }
         }
         "xlsx" => {
             let journals = match AccountingRepo::list_journal_export_rows(
-                pool,
+                &pool,
                 query.from_date,
                 query.to_date,
             )
             .await
             {
                 Ok(j) => j,
-                Err(err) => return map_db_error(err),
+                Err(err) => return Err(err.into()),
             };
             let invoices = match AccountingRepo::list_invoice_export_rows(
-                pool,
+                &pool,
                 query.from_date,
                 query.to_date,
             )
             .await
             {
                 Ok(i) => i,
-                Err(err) => return map_db_error(err),
+                Err(err) => return Err(err.into()),
             };
             let aging = match AccountingRepo::ar_aging_report(
-                pool,
+                &pool,
                 ArAgingFilter {
                     as_of_date: query.as_of,
                     ..Default::default()
@@ -271,10 +251,10 @@ pub(crate) async fn export_accounting_handler(
             .await
             {
                 Ok(a) => a,
-                Err(err) => return map_db_error(err),
+                Err(err) => return Err(err.into()),
             };
             let bytes = export_accounting_xlsx(&journals, &invoices, &aging.rows);
-            (
+            Ok((
                 StatusCode::OK,
                 [
                     (
@@ -288,11 +268,10 @@ pub(crate) async fn export_accounting_handler(
                 ],
                 bytes,
             )
-                .into_response()
+                .into_response())
         }
-        other => error_response(
-            StatusCode::BAD_REQUEST,
-            format!("unsupported export format: {other}; expected csv or xlsx"),
-        ),
+        other => Err(ApiError::BadRequest(
+            (format!("unsupported export format: {other}; expected csv or xlsx")).to_string(),
+        )),
     }
 }

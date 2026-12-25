@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Extension, Query, State},
+    extract::{Extension, Query},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -18,7 +18,7 @@ use telcore_db::{
 };
 use uuid::Uuid;
 
-use crate::{map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateCarrierServicePayload {
@@ -118,17 +118,13 @@ pub(crate) struct CsatAnalyticsQuery {
     )
 )]
 pub(crate) async fn create_carrier_service_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Extension(trace_id): Extension<TraceId>,
     Json(payload): Json<CreateCarrierServicePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_carrier_service(
-        pool,
+        &pool,
         CreateCarrierServiceInput {
             subscription_id: payload.subscription_id,
             service_type: payload.service_type,
@@ -147,7 +143,7 @@ pub(crate) async fn create_carrier_service_handler(
     {
         Ok(rec) => {
             let _ = AuditRepo::append(
-                pool,
+                &pool,
                 NewAuditLog {
                     actor_id: Some(auth.user_id),
                     actor_username: Some(auth.username),
@@ -166,9 +162,9 @@ pub(crate) async fn create_carrier_service_handler(
                 },
             )
             .await;
-            (StatusCode::CREATED, Json(rec)).into_response()
+            Ok((StatusCode::CREATED, Json(rec)).into_response())
         }
-        Err(err) => map_db_error(err),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -183,15 +179,11 @@ pub(crate) async fn create_carrier_service_handler(
     )
 )]
 pub(crate) async fn upsert_technician_profile_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<UpsertTechnicianProfilePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match upsert_technician_profile(
-        pool,
+        &pool,
         UpsertTechnicianProfileInput {
             user_id: payload.user_id,
             latitude: payload.latitude,
@@ -202,12 +194,12 @@ pub(crate) async fn upsert_technician_profile_handler(
     )
     .await
     {
-        Ok(()) => (
+        Ok(()) => Ok((
             StatusCode::OK,
             Json(json!({ "user_id": payload.user_id, "updated": true })),
         )
-            .into_response(),
-        Err(err) => map_db_error(err),
+            .into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -221,16 +213,12 @@ pub(crate) async fn upsert_technician_profile_handler(
     )
 )]
 pub(crate) async fn recommend_auto_dispatch_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<AutoDispatchQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match recommend_auto_dispatch(pool, query.lat, query.lon, &query.skill).await {
-        Ok(recs) => (StatusCode::OK, Json(recs)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match recommend_auto_dispatch(&pool, query.lat, query.lon, &query.skill).await {
+        Ok(recs) => Ok((StatusCode::OK, Json(recs)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -245,16 +233,12 @@ pub(crate) async fn recommend_auto_dispatch_handler(
     )
 )]
 pub(crate) async fn create_kb_article_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(payload): Json<CreateKbArticlePayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match create_kb_article(
-        pool,
+        &pool,
         CreateKbArticleInput {
             slug: payload.slug,
             title: payload.title,
@@ -266,8 +250,8 @@ pub(crate) async fn create_kb_article_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -281,16 +265,12 @@ pub(crate) async fn create_kb_article_handler(
     )
 )]
 pub(crate) async fn suggest_kb_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<SuggestKbQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match suggest_kb_for_ticket(pool, &query.category, &query.q, query.limit.unwrap_or(5)).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match suggest_kb_for_ticket(&pool, &query.category, &query.q, query.limit.unwrap_or(5)).await {
+        Ok(items) => Ok((StatusCode::OK, Json(items)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -305,18 +285,14 @@ pub(crate) async fn suggest_kb_handler(
     )
 )]
 pub(crate) async fn offline_wo_sync_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Extension(auth): Extension<AuthContext>,
     Json(payload): Json<OfflineSyncBatchPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     let mut outcomes = Vec::with_capacity(payload.items.len());
     for item in payload.items {
         match sync_offline_work_order_submission(
-            pool,
+            &pool,
             OfflineWoSyncItemInput {
                 client_sync_id: item.client_sync_id,
                 work_order_id: item.work_order_id,
@@ -328,10 +304,10 @@ pub(crate) async fn offline_wo_sync_handler(
         .await
         {
             Ok(out) => outcomes.push(out),
-            Err(err) => return map_db_error(err),
+            Err(err) => return Err(err.into()),
         }
     }
-    (StatusCode::OK, Json(json!({ "synced": outcomes }))).into_response()
+    Ok((StatusCode::OK, Json(json!({ "synced": outcomes }))).into_response())
 }
 
 #[utoipa::path(
@@ -345,15 +321,11 @@ pub(crate) async fn offline_wo_sync_handler(
     )
 )]
 pub(crate) async fn submit_csat_nps_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Json(payload): Json<SubmitCsatNpsPayload>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
+) -> Result<Response, ApiError> {
     match submit_csat_nps_survey(
-        pool,
+        &pool,
         SubmitCsatNpsInput {
             ticket_id: payload.ticket_id,
             technician_id: payload.technician_id,
@@ -366,8 +338,8 @@ pub(crate) async fn submit_csat_nps_handler(
     )
     .await
     {
-        Ok(rec) => (StatusCode::CREATED, Json(rec)).into_response(),
-        Err(err) => map_db_error(err),
+        Ok(rec) => Ok((StatusCode::CREATED, Json(rec)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -381,16 +353,12 @@ pub(crate) async fn submit_csat_nps_handler(
     )
 )]
 pub(crate) async fn csat_nps_analytics_handler(
-    State(state): State<AppState>,
+    Db(pool): Db,
     Query(query): Query<CsatAnalyticsQuery>,
-) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match get_csat_nps_analytics(pool, query.technician_id).await {
-        Ok(analytics) => (StatusCode::OK, Json(analytics)).into_response(),
-        Err(err) => map_db_error(err),
+) -> Result<Response, ApiError> {
+    match get_csat_nps_analytics(&pool, query.technician_id).await {
+        Ok(analytics) => Ok((StatusCode::OK, Json(analytics)).into_response()),
+        Err(err) => Err(err.into()),
     }
 }
 

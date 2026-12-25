@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     Json,
 };
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use telcore_db::radius::{
 };
 use uuid::Uuid;
 
-use crate::{error_response, map_db_error, require_db, AppState};
+use crate::{ApiError, AppState, Db};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateRadiusAccountRequest {
@@ -43,15 +43,11 @@ pub(crate) struct SessionsQuery {
         (status = 200, description = "List radius accounts", body = serde_json::Value)
     )
 )]
-pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) -> Response {
-    let pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    match list_subscription_radius_accounts(pool).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+pub(crate) async fn list_radius_accounts_handler(
+    Db(pool): Db,
+) -> Result<impl IntoResponse, ApiError> {
+    let items = list_subscription_radius_accounts(&pool).await?;
+    Ok((StatusCode::OK, Json(items)))
 }
 
 #[utoipa::path(
@@ -66,14 +62,11 @@ pub(crate) async fn list_radius_accounts_handler(State(state): State<AppState>) 
 )]
 pub(crate) async fn upsert_radius_account_handler(
     State(state): State<AppState>,
+    Db(erp_pool): Db,
     Json(body): Json<CreateRadiusAccountRequest>,
-) -> Response {
-    let erp_pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    let account = match upsert_subscription_radius_account(
-        erp_pool,
+) -> Result<impl IntoResponse, ApiError> {
+    let account = upsert_subscription_radius_account(
+        &erp_pool,
         UpsertRadiusAccountInput {
             subscription_id: body.subscription_id,
             username: body.username,
@@ -82,26 +75,19 @@ pub(crate) async fn upsert_radius_account_handler(
             isolation_group: body.isolation_group,
         },
     )
-    .await
-    {
-        Ok(acc) => acc,
-        Err(err) => return map_db_error(err),
-    };
+    .await?;
 
     if let Some(ref radius_pools) = state.radius_db {
-        if let Err(err) = sync_subscription_to_radius(
-            erp_pool,
+        sync_subscription_to_radius(
+            &erp_pool,
             &radius_pools.write,
             account.subscription_id,
             body.password_plaintext.as_deref(),
         )
-        .await
-        {
-            return map_db_error(err);
-        }
+        .await?;
     }
 
-    (StatusCode::CREATED, Json(account)).into_response()
+    Ok((StatusCode::CREATED, Json(account)))
 }
 
 #[utoipa::path(
@@ -117,31 +103,23 @@ pub(crate) async fn upsert_radius_account_handler(
 )]
 pub(crate) async fn sync_radius_account_handler(
     State(state): State<AppState>,
+    Db(erp_pool): Db,
     Path(subscription_id): Path<Uuid>,
     Json(body): Json<SyncRadiusRequest>,
-) -> Response {
-    let erp_pool = match require_db(&state) {
-        Ok(p) => p,
-        Err(resp) => return resp,
-    };
-    let Some(ref radius_pools) = state.radius_db else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "isolated RADIUS database not configured",
-        );
-    };
+) -> Result<impl IntoResponse, ApiError> {
+    let radius_pools = state.radius_db.as_ref().ok_or_else(|| {
+        ApiError::ServiceUnavailable("isolated RADIUS database not configured".to_string())
+    })?;
 
-    match sync_subscription_to_radius(
-        erp_pool,
+    let plan = sync_subscription_to_radius(
+        &erp_pool,
         &radius_pools.write,
         subscription_id,
         body.password_plaintext.as_deref(),
     )
-    .await
-    {
-        Ok(plan) => (StatusCode::OK, Json(plan)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+    .await?;
+
+    Ok((StatusCode::OK, Json(plan)))
 }
 
 #[utoipa::path(
@@ -156,17 +134,12 @@ pub(crate) async fn sync_radius_account_handler(
 pub(crate) async fn list_radius_sessions_handler(
     State(state): State<AppState>,
     Query(query): Query<SessionsQuery>,
-) -> Response {
-    let Some(ref radius_pools) = state.radius_db else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "isolated RADIUS database not configured",
-        );
-    };
-    match list_active_radacct_sessions(&radius_pools.read, query.username.as_deref()).await {
-        Ok(items) => (StatusCode::OK, Json(items)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let radius_pools = state.radius_db.as_ref().ok_or_else(|| {
+        ApiError::ServiceUnavailable("isolated RADIUS database not configured".to_string())
+    })?;
+    let items = list_active_radacct_sessions(&radius_pools.read, query.username.as_deref()).await?;
+    Ok((StatusCode::OK, Json(items)))
 }
 
 #[utoipa::path(
@@ -182,17 +155,12 @@ pub(crate) async fn list_radius_sessions_handler(
 pub(crate) async fn get_radius_usage_handler(
     State(state): State<AppState>,
     Path(username): Path<String>,
-) -> Response {
-    let Some(ref radius_pools) = state.radius_db else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "isolated RADIUS database not configured",
-        );
-    };
-    match get_username_quota_usage(&radius_pools.read, &username).await {
-        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
-        Err(err) => map_db_error(err),
-    }
+) -> Result<impl IntoResponse, ApiError> {
+    let radius_pools = state.radius_db.as_ref().ok_or_else(|| {
+        ApiError::ServiceUnavailable("isolated RADIUS database not configured".to_string())
+    })?;
+    let summary = get_username_quota_usage(&radius_pools.read, &username).await?;
+    Ok((StatusCode::OK, Json(summary)))
 }
 
 pub(crate) fn router(state: &AppState) -> axum::Router<AppState> {
