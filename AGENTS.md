@@ -10,7 +10,7 @@ Dokumen ini adalah kontrak wajib bagi setiap AI coding agent dan kontributor yan
 ## 2. Arsitektur Target
 - **Backend (Rust Cargo Workspace)**:
   - `crates/core`: Pure domain logic (state machines, prorata, pajak, SLA timer, accounting invariants) — **bebas I/O**.
-  - `crates/db`: SQLx PostgreSQL repositories, migrations, compile-time checked queries.
+  - `crates/db`: SQLx PostgreSQL repositories, migrations, compile-time checked queries (`sqlx::query!`/`query_as!`/`query_scalar!`; query runtime wajib disertai komentar alasan tertulis jika query memang dinamis).
   - `crates/events`: Domain event schemas, Transactional Outbox, NATS JetStream publisher/consumer.
   - `bins/api-server`: Axum HTTP API, auth/RBAC middleware, `/healthz`, `/metrics`.
   - `bins/billing-worker`: Batch billing, PDF/notification dispatch, dunning engine.
