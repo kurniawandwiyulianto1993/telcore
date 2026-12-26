@@ -604,13 +604,13 @@ pub async fn transition_rma_ticket(
         RmaTicketRecord,
         r#"
         UPDATE rma_tickets
-        SET status = $2,
+        SET status = $2::text,
             replacement_device_id = COALESCE($3, replacement_device_id),
             replacement_serial_number = COALESCE($4, replacement_serial_number),
             notes = COALESCE($5, notes),
-            shipped_at = CASE WHEN $2 = 'shipped_to_distributor' THEN NOW() ELSE shipped_at END,
-            received_at = CASE WHEN $2 = 'replacement_received' THEN NOW() ELSE received_at END,
-            closed_at = CASE WHEN $2 = 'closed' THEN NOW() ELSE closed_at END,
+            shipped_at = CASE WHEN $2::text = 'shipped_to_distributor' THEN NOW() ELSE shipped_at END,
+            received_at = CASE WHEN $2::text = 'replacement_received' THEN NOW() ELSE received_at END,
+            closed_at = CASE WHEN $2::text = 'closed' THEN NOW() ELSE closed_at END,
             updated_at = NOW()
         WHERE id = $1
         RETURNING id, rma_number, serialized_device_id, distributor_name,
